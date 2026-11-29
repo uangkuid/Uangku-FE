@@ -44,12 +44,19 @@ describe('HomeView', () => {
 
   it('expands and collapses the navigation', async () => {
     const wrapper = mountHome()
-    expect(wrapper.get('nav').text()).not.toContain('Orata Family')
+    expect(wrapper.get('nav').text()).not.toContain('Shared')
 
     await wrapper.get('[aria-label="Expand navigation"]').trigger('click')
-    expect(wrapper.get('nav').text()).toContain('Orata Family')
+    expect(wrapper.get('nav').text()).toContain('Shared')
 
     await wrapper.get('[aria-label="Collapse navigation"]').trigger('click')
-    expect(wrapper.get('nav').text()).not.toContain('Orata Family')
+    expect(wrapper.get('nav').text()).not.toContain('Shared')
+  })
+
+  it('has the notifications and the account at the end of the header', () => {
+    const header = mountHome().get('main header')
+
+    expect(header.find('[aria-label="Notifications, 1 unread"]').exists()).toBe(true)
+    expect(header.get('[aria-label="Account, Orata"]').text()).toBe('O')
   })
 })

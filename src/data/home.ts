@@ -53,7 +53,7 @@ export interface SpendingCategory {
 }
 
 export const homeData = {
-  user: { name: 'Orata', family: 'Orata Family', initials: 'UK' },
+  user: { name: 'Orata', family: 'Orata Family', initials: 'O' },
   today: 'Sunday, 5 January 2025',
   greeting: 'Good evening',
   totalBalance: 10_000_000,

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import IconChevronLeft from '@/components/icons/IconChevronLeft.vue'
 import IconChevronRight from '@/components/icons/IconChevronRight.vue'
+import OraHeaderActions from '@/components/layout/OraHeaderActions.vue'
 import OraPageShell from '@/components/layout/OraPageShell.vue'
 import BiggestExpenses from '@/components/report/BiggestExpenses.vue'
 import MonthComparison from '@/components/report/MonthComparison.vue'
@@ -57,12 +58,15 @@ const kind = ref<ReportKind>('expense')
               </OraIconButton>
             </div>
           </div>
-          <OraButtonGroup
-            label="Period"
-            :options="periods"
-            :selected="period"
-            @select="period = $event"
-          />
+          <div class="ml-auto flex flex-wrap items-center justify-end gap-4">
+            <OraButtonGroup
+              label="Period"
+              :options="periods"
+              :selected="period"
+              @select="period = $event"
+            />
+            <OraHeaderActions />
+          </div>
         </header>
 
         <ReportSummary />

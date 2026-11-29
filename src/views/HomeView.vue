@@ -3,19 +3,15 @@ import BalanceCard from '@/components/home/BalanceCard.vue'
 import MonthSummaryCard from '@/components/home/MonthSummaryCard.vue'
 import RecentTransactions from '@/components/home/RecentTransactions.vue'
 import TopSpending from '@/components/home/TopSpending.vue'
-import IconBell from '@/components/icons/IconBell.vue'
-import OraNavRail from '@/components/layout/OraNavRail.vue'
-import OraBadge from '@/components/ui/badge/OraBadge.vue'
-import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
+import OraHeaderActions from '@/components/layout/OraHeaderActions.vue'
+import OraPageShell from '@/components/layout/OraPageShell.vue'
 import { homeData } from '@/data/home'
 
 const { user, today, greeting, month } = homeData
 </script>
 
 <template>
-  <div class="flex min-h-dvh">
-    <OraNavRail :user="user" />
-
+  <OraPageShell>
     <main class="min-w-0 flex-1 px-4 pt-8 pb-14 sm:px-10">
       <div class="mx-auto flex max-w-310 flex-col gap-6">
         <header class="flex items-center justify-between gap-4">
@@ -29,10 +25,7 @@ const { user, today, greeting, month } = homeData
               {{ greeting }}, {{ user.name }}
             </h1>
           </div>
-          <OraIconButton label="Notifications" class="bg-surface-container-high">
-            <IconBell />
-            <OraBadge class="absolute top-2 right-2" />
-          </OraIconButton>
+          <OraHeaderActions />
         </header>
 
         <div class="flex flex-wrap items-stretch gap-6">
@@ -58,5 +51,5 @@ const { user, today, greeting, month } = homeData
         </div>
       </div>
     </main>
-  </div>
+  </OraPageShell>
 </template>
