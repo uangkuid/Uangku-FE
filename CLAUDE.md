@@ -29,6 +29,8 @@ bun x oxlint . && bun x eslint .                          # lint without changin
 bun run format               # Prettier on src/ (no semicolons, single quotes, width 100)
 ```
 
+CI (`.github/workflows/ci.yml`, setup in `.github/actions/setup`) runs on every pull request and push to `main`: lint, `prettier --check src/` and type-check, Vitest on Ubuntu, one build, then Playwright on Ubuntu (chromium, firefox, webkit), Windows (chromium, firefox) and macOS (chromium, webkit). Bun is pinned there; bump it with the local version. Run `bun run format` before pushing, or the Prettier check fails.
+
 Run `npx playwright install` before the first e2e run. Unit tests live in `__tests__/` folders next to the code (`*.spec.ts`): the views (`HomeView`, `LoginView`), `transaction/NewTransactionSheet`, `stores/transactionFilters` and several `ui/` components. E2E specs live in `e2e/` (`login.spec.ts`, `new-transaction.spec.ts`, `side-sheets.spec.ts`).
 
 ## Architecture
