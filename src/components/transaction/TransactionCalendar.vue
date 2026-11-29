@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import IconChevronDown from '@/components/icons/IconChevronDown.vue'
+import CalendarMonth from '@/components/transaction/CalendarMonth.vue'
+import { useSwipePager } from '@/components/transaction/useSwipePager'
 import OraButton from '@/components/ui/button/OraButton.vue'
 import OraMonthStrip from '@/components/ui/month-strip/OraMonthStrip.vue'
-import { dateParts, FULL_MONTH_NAMES, monthWeeks, WEEKDAY_NAMES, type IsoDate } from '@/utils/date'
+import { readSpring } from '@/components/ui/shared/useListMotion'
+import { FULL_MONTH_NAMES, WEEKDAY_NAMES, type IsoDate } from '@/utils/date'
 
 const props = defineProps<{
   year: number
   today: IsoDate
-  /** The transactions to mark on the days. */
+  /** The transactions to mark on the days, of any month. */
   entries: { date: IsoDate; amount: number }[]
 }>()
 
@@ -21,50 +24,81 @@ const expanded = ref(false)
 
 const gridLabel = computed(() => `${FULL_MONTH_NAMES[month.value]} ${props.year}`)
 
-const weeks = computed(() =>
-  monthWeeks(props.year, month.value).map((week) =>
-    week.map((cell) => {
-      const own = props.entries.filter((entry) => entry.date === cell.date)
-      return {
-        ...cell,
-        count: own.length,
-        income: own.some((entry) => entry.amount > 0),
-        spending: own.some((entry) => entry.amount < 0),
-      }
-    }),
-  ),
-)
-
-/** Collapsed, the calendar shows the week of the selected day, or else of today. */
-const shownWeeks = computed(() => {
-  if (expanded.value) return weeks.value
-  const now = dateParts(props.today)
-  const isCurrent = now.year === props.year && now.month === month.value
-  const focus = day.value ?? (isCurrent ? props.today : undefined)
-  const week = weeks.value.find((cells) =>
-    cells.some((cell) => cell.inMonth && cell.date === focus),
-  )
-  return [week ?? weeks.value[0]!]
-})
-
-function dayLabel(cell: { date: IsoDate; day: number; count: number }) {
-  return [
-    `${cell.day} ${FULL_MONTH_NAMES[month.value]}`,
-    cell.date === props.today && 'today',
-    cell.count && `${cell.count} ${cell.count === 1 ? 'transaction' : 'transactions'}`,
-  ]
-    .filter(Boolean)
-    .join(', ')
+function hasMonth(index: number) {
+  return index >= 0 && index <= 11
 }
 
 function showMonth(next: number) {
-  if (next < 0 || next > 11) return
+  if (!hasMonth(next)) return
   month.value = next
   day.value = undefined
 }
+
+const pager = useTemplateRef('pager')
+
+/** How far a swipe had dragged the page as it turned it; 0 for other changes of month. */
+let swiped = 0
+
+const swipe = useSwipePager(() => pager.value, {
+  canTurn: (step) => hasMonth(month.value + step),
+  turn: (step, offset) => {
+    swiped = offset
+    showMonth(month.value + step)
+  },
+})
+const peeking = swipe.peeking
+
+/** The months on either side of the shown one, which a swipe brings into sight. */
+const neighbours = computed(() =>
+  [-1, 1]
+    .map((step) => ({ step, month: month.value + step }))
+    .filter((neighbour) => hasMonth(neighbour.month)),
+)
+
+/** Whether the next page comes in from the right, as for a later month, or from the left. */
+const forward = ref(true)
+// Runs before the DOM is patched, so the pages that are about to move know which way to go.
+watch(
+  () => props.year * 12 + month.value,
+  (next, previous) => {
+    forward.value = next > previous
+    // Set on the element itself, as the pages read it before Vue would have patched a style.
+    pager.value?.style.setProperty('--swiped', `${swiped}px`)
+    swiped = 0
+  },
+)
+
+/** The height of the pager as the last page started to leave. */
+let leavingHeight = 0
+
+function leavePage(page: Element) {
+  const parent = page.parentElement!
+  leavingHeight = parent.offsetHeight
+  // After quick turns, only the page that was just current stays in sight.
+  for (const older of parent.querySelectorAll(':scope > [data-leaving]')) {
+    older.classList.add('invisible')
+  }
+  page.setAttribute('data-leaving', '')
+  page.setAttribute('inert', '')
+  page.setAttribute('aria-hidden', 'true')
+}
+
+/** Months differ in their number of weeks, so the pager's height follows the page coming in. */
+function enterPage(page: Element) {
+  const parent = page.parentElement
+  if (!parent || typeof parent.animate !== 'function') return
+  const to = (page as HTMLElement).offsetHeight
+  parent.animate(
+    [{ height: `${leavingHeight}px` }, { height: `${to}px` }],
+    readSpring(parent, '--motion-default-spatial'),
+  )
+}
 </script>
 
-<!-- The month's days, as one week or in full. Pressing a day lists only that day. -->
+<!--
+  The month's days, as one week or in full. Pressing a day lists only that day, and swiping the days
+  sideways changes the month.
+-->
 <template>
   <section
     aria-label="Calendar"
@@ -79,7 +113,7 @@ function showMonth(next: number) {
       @step="showMonth(month + $event)"
     />
 
-    <div role="grid" :aria-label="gridLabel" class="flex flex-col gap-0.5">
+    <div role="grid" :aria-label="gridLabel" class="flex flex-col">
       <div role="row" class="grid grid-cols-7">
         <span
           v-for="weekday in WEEKDAY_NAMES"
@@ -90,47 +124,59 @@ function showMonth(next: number) {
           {{ weekday }}
         </span>
       </div>
-      <div v-for="week in shownWeeks" :key="week[0]?.date" role="row" class="grid grid-cols-7">
-        <template v-for="cell in week" :key="cell.date">
-          <button
-            v-if="cell.inMonth"
-            type="button"
-            role="gridcell"
-            :aria-selected="cell.date === day"
-            :aria-current="cell.date === today ? 'date' : undefined"
-            :aria-label="dayLabel(cell)"
-            class="group focus-ring flex h-13.5 cursor-pointer flex-col items-center gap-0.75 rounded-corner-md pt-1"
-            @click="day = cell.date === day ? undefined : cell.date"
+      <!--
+        Each month is a page, and the pages slide past one another. They reach the card's edges, and
+        the room around them keeps the focus rings whole.
+      -->
+      <div
+        class="-mx-3 -my-1.5 touch-pan-y touch-pinch-zoom overflow-clip px-3 py-1.5 select-none sm:-mx-5 sm:px-5"
+        @pointerdown="swipe.pointerdown"
+        @pointermove="swipe.pointermove"
+        @pointerup="swipe.pointerup"
+        @pointercancel="swipe.pointercancel"
+        @click.capture="swipe.click"
+      >
+        <div ref="pager" class="relative">
+          <Transition
+            enter-active-class="[transition:translate_var(--motion-default-spatial)]"
+            :enter-from-class="
+              forward
+                ? 'translate-x-[calc(100%+var(--swiped,0px))]'
+                : 'translate-x-[calc(-100%+var(--swiped,0px))]'
+            "
+            leave-active-class="absolute inset-x-0 top-0 [transition:translate_var(--motion-default-spatial)]"
+            leave-from-class="translate-x-[var(--swiped,0px)]"
+            :leave-to-class="forward ? '-translate-x-full' : 'translate-x-full'"
+            @before-leave="leavePage"
+            @enter="enterPage"
           >
-            <span
-              class="transition-morph flex size-9 items-center justify-center text-body-medium font-semibold tabular-nums"
-              :class="[
-                cell.date === day
-                  ? 'rounded-corner-md bg-primary text-on-primary'
-                  : 'rounded-[18px] text-on-surface group-hover:bg-surface-container-high',
-                cell.date === today && cell.date !== day && 'inset-ring-[1.5px] inset-ring-primary',
-              ]"
-            >
-              {{ cell.day }}
-            </span>
-            <span aria-hidden="true" class="flex h-1.5 gap-0.75">
-              <span v-if="cell.income" class="size-1.5 rounded-full bg-success"></span>
-              <span v-if="cell.spending" class="size-1.5 rounded-full bg-error"></span>
-            </span>
-          </button>
-          <span
-            v-else
-            role="gridcell"
-            aria-disabled="true"
-            class="flex h-13.5 flex-col items-center pt-1"
-          >
-            <span
-              class="flex size-9 items-center justify-center text-body-medium font-semibold text-outline-variant tabular-nums"
-            >
-              {{ cell.day }}
-            </span>
-          </span>
-        </template>
+            <CalendarMonth
+              :key="gridLabel"
+              :year="year"
+              :month="month"
+              :today="today"
+              :entries="entries"
+              :day="day"
+              :expanded="expanded"
+              @press="day = $event === day ? undefined : $event"
+            />
+          </Transition>
+          <template v-if="peeking">
+            <CalendarMonth
+              v-for="neighbour in neighbours"
+              :key="`neighbour-${neighbour.month}`"
+              inert
+              aria-hidden="true"
+              class="absolute inset-x-0 top-0"
+              :class="neighbour.step < 0 ? '-translate-x-full' : 'translate-x-full'"
+              :year="year"
+              :month="neighbour.month"
+              :today="today"
+              :entries="entries"
+              :expanded="expanded"
+            />
+          </template>
+        </div>
       </div>
     </div>
 
