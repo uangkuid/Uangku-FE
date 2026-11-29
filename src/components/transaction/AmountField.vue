@@ -2,7 +2,7 @@
 import { computed, ref, useId, useTemplateRef } from 'vue'
 import IconAlert from '@/components/icons/IconAlert.vue'
 import OraButton from '@/components/ui/button/OraButton.vue'
-import RollingNumber from './RollingNumber.vue'
+import OraRollingNumber from '@/components/ui/rolling-number/OraRollingNumber.vue'
 import type { TransactionType } from '@/data/newTransaction'
 import { formatDigits } from '@/utils/rupiah'
 
@@ -82,7 +82,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
             :class="[digitClasses, roll && 'text-transparent motion-reduce:text-inherit']"
             @input="onInput"
           />
-          <RollingNumber
+          <OraRollingNumber
             v-if="roll"
             :key="roll.id"
             :from="roll.from"

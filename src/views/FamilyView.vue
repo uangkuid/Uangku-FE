@@ -20,6 +20,7 @@ import ComingSoonLink from '@/components/ui/coming-soon-link/ComingSoonLink.vue'
 import FamilyIcon from '@/components/ui/family-icon/FamilyIcon.vue'
 import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
 import OraList from '@/components/ui/list/OraList.vue'
+import OraMaskedAmount from '@/components/ui/masked-amount/OraMaskedAmount.vue'
 import OraOverlay from '@/components/ui/overlay/OraOverlay.vue'
 import { useOverlay } from '@/components/ui/shared/useOverlay'
 import OraSleepingIcon from '@/components/ui/sleeping-icon/OraSleepingIcon.vue'
@@ -34,7 +35,8 @@ const create = useOverlay()
 
 /** Hides the amounts from onlookers. */
 const hidden = ref(false)
-const amount = (value: number) => (hidden.value ? 'Rp ••••••' : formatRupiah(value))
+const MASK = 'Rp ••••••'
+const amount = (value: number) => (hidden.value ? MASK : formatRupiah(value))
 
 const shared = computed(() => wallets.list.filter((wallet) => wallet.family))
 const total = computed(() => shared.value.reduce((sum, wallet) => sum + wallet.balance, 0))
@@ -94,11 +96,12 @@ function showWallet(id: string) {
         <div class="relative flex flex-col gap-2">
           <span class="text-title-medium opacity-85">Total balance</span>
           <div class="flex items-center gap-2">
-            <span
+            <OraMaskedAmount
               class="font-display text-headline-large font-bold tabular-nums sm:text-display-medium sm:font-bold"
-            >
-              {{ amount(total) }}
-            </span>
+              :value="formatRupiah(total)"
+              :mask="MASK"
+              :masked="hidden"
+            />
             <OraIconButton
               :label="hidden ? 'Show balance' : 'Hide balance'"
               :selected="hidden"
@@ -163,9 +166,12 @@ function showWallet(id: string) {
               </span>
               <span class="flex flex-col gap-0.5">
                 <span class="text-label-medium text-on-surface-variant">{{ wallet.kind }}</span>
-                <span class="font-display text-headline-small font-bold tabular-nums">
-                  {{ amount(wallet.balance) }}
-                </span>
+                <OraMaskedAmount
+                  class="font-display text-headline-small font-bold tabular-nums"
+                  :value="formatRupiah(wallet.balance)"
+                  :mask="MASK"
+                  :masked="hidden"
+                />
               </span>
             </RouterLink>
           </li>

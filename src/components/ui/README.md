@@ -78,6 +78,8 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraAvatar`                  | — (Uangku)                          | `initials`, `size` xs/sm/md                                         |
 | `CategoryIcon`, `FamilyIcon` | — (Uangku)                          | `category`; `labelled`                                              |
 | `OraSleepingIcon`            | — (Uangku)                          |                                                                     |
+| `OraMaskedAmount`            | — (Uangku)                          | `value`, `mask`, `masked`; the digits roll both ways                |
+| `OraRollingNumber`           | — (Uangku)                          | `from`, `to`, `morph`; emits `done`                                 |
 
 ## Overlays
 

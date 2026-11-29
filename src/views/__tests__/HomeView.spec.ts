@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 import { mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -22,14 +22,18 @@ describe('HomeView', () => {
   })
 
   it('hides and shows the balances', async () => {
+    vi.useFakeTimers()
     const wrapper = mountHome()
 
     await wrapper.get('[aria-label="Hide balance"]').trigger('click')
+    // The reels turn to the mask first.
+    await vi.runAllTimersAsync()
     expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp ••••••••')
     expect(wrapper.text()).not.toContain('Rp 1.250.000')
 
     await wrapper.get('[aria-label="Show balance"]').trigger('click')
     expect(wrapper.text()).toContain('Rp 1.250.000')
+    vi.useRealTimers()
   })
 
   it('opens the new transaction form from the navigation', async () => {
