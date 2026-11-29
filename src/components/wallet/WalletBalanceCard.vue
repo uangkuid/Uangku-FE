@@ -2,6 +2,7 @@
 import IconEye from '@/components/icons/IconEye.vue'
 import ShapeBurst from '@/components/shapes/ShapeBurst.vue'
 import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
+import OraMaskedAmount from '@/components/ui/masked-amount/OraMaskedAmount.vue'
 import { formatRupiah, formatSignedRupiah } from '@/utils/rupiah'
 
 defineProps<{
@@ -23,11 +24,12 @@ const hidden = defineModel<boolean>('hidden', { required: true })
     <div class="relative flex flex-[1_1_280px] flex-col gap-1">
       <span class="text-title-small font-semibold">Balance</span>
       <div class="flex flex-wrap items-center gap-3">
-        <span
+        <OraMaskedAmount
           class="font-display text-headline-large font-bold tracking-[-0.5px] tabular-nums sm:text-display-medium sm:font-bold"
-        >
-          {{ hidden ? 'Rp ••••••' : formatRupiah(balance) }}
-        </span>
+          :value="formatRupiah(balance)"
+          mask="Rp ••••••"
+          :masked="hidden"
+        />
         <OraIconButton
           :label="hidden ? 'Show balance' : 'Hide balance'"
           :selected="hidden"
@@ -44,7 +46,12 @@ const hidden = defineModel<boolean>('hidden', { required: true })
       >
         <dt class="text-label-medium text-on-surface-variant">In this month</dt>
         <dd class="text-title-medium font-semibold text-success tabular-nums">
-          {{ hidden ? '••••••' : formatSignedRupiah(income) }}
+          <OraMaskedAmount
+            class="block"
+            :value="formatSignedRupiah(income)"
+            mask="••••••"
+            :masked="hidden"
+          />
         </dd>
       </div>
       <div
@@ -52,7 +59,12 @@ const hidden = defineModel<boolean>('hidden', { required: true })
       >
         <dt class="text-label-medium text-on-surface-variant">Out this month</dt>
         <dd class="text-title-medium font-semibold text-error tabular-nums">
-          {{ hidden ? '••••••' : formatSignedRupiah(-spending) }}
+          <OraMaskedAmount
+            class="block"
+            :value="formatSignedRupiah(-spending)"
+            mask="••••••"
+            :masked="hidden"
+          />
         </dd>
       </div>
     </dl>

@@ -6,6 +6,7 @@ import IconChevronRight from '@/components/icons/IconChevronRight.vue'
 import OraButton from '@/components/ui/button/OraButton.vue'
 import OraCard from '@/components/ui/card/OraCard.vue'
 import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
+import OraMaskedAmount from '@/components/ui/masked-amount/OraMaskedAmount.vue'
 import OraTag from '@/components/ui/tag/OraTag.vue'
 import FamilyIcon from '@/components/ui/family-icon/FamilyIcon.vue'
 import type { Wallet } from '@/data/home'
@@ -45,12 +46,13 @@ const hidden = ref(false)
     <div class="relative flex flex-col gap-1">
       <h2 id="balance-title" class="text-[15px] leading-5 font-medium opacity-90">Total balance</h2>
       <div class="flex flex-wrap items-center gap-2.5">
-        <span
+        <OraMaskedAmount
           class="font-display text-headline-small font-bold tracking-[-1px] whitespace-nowrap tabular-nums sm:text-[48px] sm:leading-14"
           data-testid="total-balance"
-        >
-          {{ hidden ? 'Rp ••••••••' : formatRupiah(total) }}
-        </span>
+          :value="formatRupiah(total)"
+          mask="Rp ••••••••"
+          :masked="hidden"
+        />
         <OraIconButton
           :label="hidden ? 'Show balance' : 'Hide balance'"
           :selected="hidden"
@@ -78,9 +80,12 @@ const hidden = ref(false)
           <span class="truncate text-title-small font-semibold">{{ wallet.name }}</span>
           <FamilyIcon v-if="wallet.family" />
         </span>
-        <span class="truncate font-display text-headline-small font-medium tabular-nums">
-          {{ hidden ? 'Rp ••••••' : formatRupiah(wallet.balance) }}
-        </span>
+        <OraMaskedAmount
+          class="-mr-3 truncate font-display text-headline-small font-medium tabular-nums"
+          :value="formatRupiah(wallet.balance)"
+          mask="Rp ••••••"
+          :masked="hidden"
+        />
       </RouterLink>
       <OraButton
         :as="RouterLink"

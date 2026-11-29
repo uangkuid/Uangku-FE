@@ -180,7 +180,7 @@ const emptyText = computed(() => {
             class="max-w-115 flex-[1_1_340px] split:sticky split:top-6"
             :year="year"
             :today="today"
-            :entries="inMonth"
+            :entries="transactions.entries"
           />
 
           <section

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 import { mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -22,14 +22,18 @@ describe('HomeView', () => {
   })
 
   it('hides and shows the balances', async () => {
+    vi.useFakeTimers()
     const wrapper = mountHome()
 
     await wrapper.get('[aria-label="Hide balance"]').trigger('click')
+    // The reels turn to the mask first.
+    await vi.runAllTimersAsync()
     expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp ••••••••')
     expect(wrapper.text()).not.toContain('Rp 1.250.000')
 
     await wrapper.get('[aria-label="Show balance"]').trigger('click')
     expect(wrapper.text()).toContain('Rp 1.250.000')
+    vi.useRealTimers()
   })
 
   it('opens the new transaction form from the navigation', async () => {
@@ -44,12 +48,19 @@ describe('HomeView', () => {
 
   it('expands and collapses the navigation', async () => {
     const wrapper = mountHome()
-    expect(wrapper.get('nav').text()).not.toContain('Orata Family')
+    expect(wrapper.get('nav').text()).not.toContain('Shared')
 
     await wrapper.get('[aria-label="Expand navigation"]').trigger('click')
-    expect(wrapper.get('nav').text()).toContain('Orata Family')
+    expect(wrapper.get('nav').text()).toContain('Shared')
 
     await wrapper.get('[aria-label="Collapse navigation"]').trigger('click')
-    expect(wrapper.get('nav').text()).not.toContain('Orata Family')
+    expect(wrapper.get('nav').text()).not.toContain('Shared')
+  })
+
+  it('has the notifications and the account at the end of the header', () => {
+    const header = mountHome().get('main header')
+
+    expect(header.find('[aria-label="Notifications, 1 unread"]').exists()).toBe(true)
+    expect(header.get('[aria-label="Account, Orata"]').text()).toBe('O')
   })
 })

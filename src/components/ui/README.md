@@ -78,6 +78,8 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraAvatar`                  | — (Uangku)                          | `initials`, `size` xs/sm/md                                         |
 | `CategoryIcon`, `FamilyIcon` | — (Uangku)                          | `category`; `labelled`                                              |
 | `OraSleepingIcon`            | — (Uangku)                          |                                                                     |
+| `OraMaskedAmount`            | — (Uangku)                          | `value`, `mask`, `masked`; the digits roll both ways                |
+| `OraRollingNumber`           | — (Uangku)                          | `from`, `to`, `morph`; emits `done`                                 |
 
 ## Overlays
 
@@ -140,7 +142,9 @@ leading check) and the multi-line field (label inside a 24px filled container).
 The other screens follow the same rule: M3 button and icon button sizes replace the canvas's odd
 heights (36px to 48px buttons become 40px with a 48px touch target), the filter badge keeps the
 canvas's primary color, side sheets share one 480px width and a 32% scrim, and the sleep and wake
-dialogs use the dialog component's own motion.
+dialogs use the dialog component's own motion. That covers the header actions too
+(`layout/OraHeaderActions`): the account is a 40px icon button holding an initial, and the unread
+dot is the M3 small badge, without the canvas's ring.
 
 The components that no screen uses yet follow M3, with these simplifications: carousel items keep
 their size while scrolling; the wavy indicators and the loading indicator approximate the M3 shapes

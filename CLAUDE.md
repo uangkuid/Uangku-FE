@@ -42,7 +42,7 @@ Run `npx playwright install` before the first e2e run. Unit tests live in `__tes
 - `src/components/` is grouped by purpose:
   - `ui/`: the design system (`OraButton`, `OraIconButton`, `OraTextField`, `OraCard`, `OraList`, `OraSheet`, `OraMenu`, `OraSlider`, `OraDatePicker`, ...). Each component has its own kebab-case folder (`ui/button/OraButton.vue`), with its tests in a `__tests__/` folder inside it; helpers used by more than one component (`button.ts`, `radioGroup.ts`, `menuKeys.ts`, `dismissOnOutsidePress.ts`, `useModalFocus.ts`, ...) are in `ui/shared/`. New design system components take the `Ora` prefix, never `App`; `CategoryIcon`, `FamilyIcon` and `ComingSoonLink` predate that rule. `ui/README.md` lists every component with its main props and the departures from M3: check it before writing new UI.
   - `design-system/`: the demo sections of `/design-system` that `DesignSystemView` composes.
-  - `layout/`: app chrome (`OraNavRail`, `OraPageShell`, `OraPageHeader`).
+  - `layout/`: app chrome (`OraNavRail`, `OraPageShell`, `OraPageHeader`, `OraHeaderActions`). Every signed-in screen ends its heading with `OraHeaderActions` (notifications and account); `OraPageHeader` and `FamilyFlowLayout` already include it.
   - `auth/`, `family/`, `home/`, `report/`, `transaction/`, `wallet/`: components for one feature each. `transaction/categories.ts` holds the category picker's logic (`CategoryChoice`, `gridChoices`).
   - `chart/` (`CumulativeChart`, used by the wallet and family screens) and `shapes/` (decorative SVG shapes).
   - `icons/`: one SVG component per icon (`IconXxx.vue`). Category icons are vector paths in `ui/category-icon/categoryIcons.ts`, drawn by `CategoryIcon`.

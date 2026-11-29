@@ -15,7 +15,7 @@ interface Snapshot {
 const ITEM = '[data-motion-key]'
 
 /** Reads a motion token, `<duration> <easing>`. */
-function readSpring(element: Element, token: string) {
+export function readSpring(element: Element, token: string) {
   const value = getComputedStyle(element).getPropertyValue(token).trim()
   const [, amount, unit, easing] = /^([\d.]+)(ms|s)\s+(.+)$/.exec(value) ?? []
   return { duration: Number(amount ?? 0) * (unit === 's' ? 1000 : 1), easing: easing ?? 'linear' }

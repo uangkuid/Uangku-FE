@@ -12,7 +12,6 @@ import IconReport from '@/components/icons/IconReport.vue'
 import IconTransactions from '@/components/icons/IconTransactions.vue'
 import IconUser from '@/components/icons/IconUser.vue'
 import IconWallet from '@/components/icons/IconWallet.vue'
-import OraAvatar from '@/components/ui/avatar/OraAvatar.vue'
 import OraDivider from '@/components/ui/divider/OraDivider.vue'
 import OraFab from '@/components/ui/fab/OraFab.vue'
 import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
@@ -21,10 +20,6 @@ import ComingSoonLink from '@/components/ui/coming-soon-link/ComingSoonLink.vue'
 import type { NavSection } from '@/router'
 import { useNavRailStore } from '@/stores/navRail'
 import { useTransactionFormStore } from '@/stores/transactionForm'
-
-defineProps<{
-  user: { name: string; family: string; initials: string }
-}>()
 
 interface NavItem {
   label: string
@@ -123,31 +118,20 @@ const { expanded } = storeToRefs(useNavRailStore())
       </template>
     </div>
 
-    <div class="mt-auto flex w-full flex-col gap-2.5" :class="{ 'items-center': !expanded }">
-      <div
-        class="flex items-center gap-3 bg-surface-container-lowest text-primary"
-        :class="
-          expanded
-            ? 'rounded-corner-lg-inc px-3.5 py-3'
-            : 'size-12 justify-center rounded-corner-lg'
-        "
-        title="End-to-end encrypted — only your devices can read your data."
-      >
-        <IconLock class="flex-none" width="20" height="20" />
-        <span v-if="expanded" class="flex flex-col gap-0.5">
-          <span class="text-label-medium font-semibold text-on-surface">End-to-end encrypted</span>
-          <span class="text-body-small text-on-surface-variant">
-            Only your devices can read your data.
-          </span>
+    <div
+      class="mt-auto flex flex-none items-center gap-3 bg-surface-container-lowest text-primary"
+      :class="
+        expanded ? 'rounded-corner-lg-inc px-3.5 py-3' : 'size-12 justify-center rounded-corner-lg'
+      "
+      title="End-to-end encrypted — only your devices can read your data."
+    >
+      <IconLock class="flex-none" width="20" height="20" />
+      <span v-if="expanded" class="flex flex-col gap-0.5">
+        <span class="text-label-medium font-semibold text-on-surface">End-to-end encrypted</span>
+        <span class="text-body-small text-on-surface-variant">
+          Only your devices can read your data.
         </span>
-      </div>
-      <div class="flex items-center gap-3" :class="{ 'px-2 py-1': expanded }">
-        <OraAvatar :initials="user.initials" />
-        <span v-if="expanded" class="flex flex-col">
-          <span class="text-title-small font-semibold">{{ user.name }}</span>
-          <span class="text-body-small text-on-surface-variant">{{ user.family }}</span>
-        </span>
-      </div>
+      </span>
     </div>
   </nav>
 </template>

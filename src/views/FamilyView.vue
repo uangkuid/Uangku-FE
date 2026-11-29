@@ -7,6 +7,7 @@ import IconChevronRight from '@/components/icons/IconChevronRight.vue'
 import IconEye from '@/components/icons/IconEye.vue'
 import IconPencil from '@/components/icons/IconPencil.vue'
 import IconUserPlus from '@/components/icons/IconUserPlus.vue'
+import OraHeaderActions from '@/components/layout/OraHeaderActions.vue'
 import OraPageShell from '@/components/layout/OraPageShell.vue'
 import ShapeBlob from '@/components/shapes/ShapeBlob.vue'
 import TransactionRow from '@/components/transaction/TransactionRow.vue'
@@ -19,6 +20,7 @@ import ComingSoonLink from '@/components/ui/coming-soon-link/ComingSoonLink.vue'
 import FamilyIcon from '@/components/ui/family-icon/FamilyIcon.vue'
 import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
 import OraList from '@/components/ui/list/OraList.vue'
+import OraMaskedAmount from '@/components/ui/masked-amount/OraMaskedAmount.vue'
 import OraOverlay from '@/components/ui/overlay/OraOverlay.vue'
 import { useOverlay } from '@/components/ui/shared/useOverlay'
 import OraSleepingIcon from '@/components/ui/sleeping-icon/OraSleepingIcon.vue'
@@ -33,7 +35,8 @@ const create = useOverlay()
 
 /** Hides the amounts from onlookers. */
 const hidden = ref(false)
-const amount = (value: number) => (hidden.value ? 'Rp ••••••' : formatRupiah(value))
+const MASK = 'Rp ••••••'
+const amount = (value: number) => (hidden.value ? MASK : formatRupiah(value))
 
 const shared = computed(() => wallets.list.filter((wallet) => wallet.family))
 const total = computed(() => shared.value.reduce((sum, wallet) => sum + wallet.balance, 0))
@@ -58,7 +61,7 @@ function showWallet(id: string) {
 <template>
   <OraPageShell>
     <main class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-8 pb-14 sm:px-10">
-      <header class="flex flex-wrap items-end justify-between gap-4">
+      <header class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex flex-col gap-1">
           <span class="inline-flex items-center gap-2 text-label-large text-on-surface-variant">
             <FamilyIcon />
@@ -66,19 +69,22 @@ function showWallet(id: string) {
           </span>
           <h1 class="font-display text-display-small font-bold">{{ familyData.name }}</h1>
         </div>
-        <div class="flex gap-2">
-          <OraButton variant="tonal" aria-haspopup="dialog" @click="invite.open()">
-            <IconUserPlus />
-            Invite member
-          </OraButton>
-          <OraIconButton
-            :as="ComingSoonLink"
-            label="Edit family"
-            title="Edit family"
-            class="bg-surface-container-high text-on-surface!"
-          >
-            <IconPencil />
-          </OraIconButton>
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-4">
+          <div class="flex gap-2">
+            <OraButton variant="tonal" aria-haspopup="dialog" @click="invite.open()">
+              <IconUserPlus />
+              Invite member
+            </OraButton>
+            <OraIconButton
+              :as="ComingSoonLink"
+              label="Edit family"
+              title="Edit family"
+              class="bg-surface-container-high text-on-surface!"
+            >
+              <IconPencil />
+            </OraIconButton>
+          </div>
+          <OraHeaderActions />
         </div>
       </header>
 
@@ -90,11 +96,12 @@ function showWallet(id: string) {
         <div class="relative flex flex-col gap-2">
           <span class="text-title-medium opacity-85">Total balance</span>
           <div class="flex items-center gap-2">
-            <span
+            <OraMaskedAmount
               class="font-display text-headline-large font-bold tabular-nums sm:text-display-medium sm:font-bold"
-            >
-              {{ amount(total) }}
-            </span>
+              :value="formatRupiah(total)"
+              :mask="MASK"
+              :masked="hidden"
+            />
             <OraIconButton
               :label="hidden ? 'Show balance' : 'Hide balance'"
               :selected="hidden"
@@ -159,9 +166,12 @@ function showWallet(id: string) {
               </span>
               <span class="flex flex-col gap-0.5">
                 <span class="text-label-medium text-on-surface-variant">{{ wallet.kind }}</span>
-                <span class="font-display text-headline-small font-bold tabular-nums">
-                  {{ amount(wallet.balance) }}
-                </span>
+                <OraMaskedAmount
+                  class="font-display text-headline-small font-bold tabular-nums"
+                  :value="formatRupiah(wallet.balance)"
+                  :mask="MASK"
+                  :masked="hidden"
+                />
               </span>
             </RouterLink>
           </li>

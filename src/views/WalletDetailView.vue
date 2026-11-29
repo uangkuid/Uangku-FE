@@ -7,6 +7,7 @@ import IconFamily from '@/components/icons/IconFamily.vue'
 import IconPencil from '@/components/icons/IconPencil.vue'
 import IconPlus from '@/components/icons/IconPlus.vue'
 import IconSummary from '@/components/icons/IconSummary.vue'
+import OraHeaderActions from '@/components/layout/OraHeaderActions.vue'
 import OraPageShell from '@/components/layout/OraPageShell.vue'
 import AddMemberSheet from '@/components/wallet/AddMemberSheet.vue'
 import WalletBalanceCard from '@/components/wallet/WalletBalanceCard.vue'
@@ -141,25 +142,28 @@ function invite(emails: string[]) {
           Family
         </span>
         <OraSleepingIcon v-if="wallet.sleeping" />
-        <div class="ml-auto flex flex-wrap gap-2">
-          <OraButton
-            variant="outlined"
-            class="text-on-surface!"
-            aria-haspopup="dialog"
-            @click="editing.open()"
-          >
-            <IconPencil />
-            Edit wallet
-          </OraButton>
-          <OraButton
-            aria-haspopup="dialog"
-            :disabled="wallet.sleeping"
-            :title="wallet.sleeping ? 'Wake the wallet up to add a transaction' : undefined"
-            @click="transactionForm.open()"
-          >
-            <IconPlus stroke-width="2.4" />
-            Add transaction
-          </OraButton>
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-4">
+          <div class="flex flex-wrap gap-2">
+            <OraButton
+              variant="outlined"
+              class="text-on-surface!"
+              aria-haspopup="dialog"
+              @click="editing.open()"
+            >
+              <IconPencil />
+              Edit wallet
+            </OraButton>
+            <OraButton
+              aria-haspopup="dialog"
+              :disabled="wallet.sleeping"
+              :title="wallet.sleeping ? 'Wake the wallet up to add a transaction' : undefined"
+              @click="transactionForm.open()"
+            >
+              <IconPlus stroke-width="2.4" />
+              Add transaction
+            </OraButton>
+          </div>
+          <OraHeaderActions />
         </div>
       </header>
 
