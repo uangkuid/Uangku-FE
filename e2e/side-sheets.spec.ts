@@ -47,7 +47,9 @@ test('closes the dialog, then the sheet, then leaves the page on Back', async ({
   await page.goto('/wallets')
   await page.getByRole('link', { name: /Bank BCA/ }).click()
   const opener = page.getByRole('button', { name: 'Edit wallet' })
-  await opener.click()
+  // Opened from the keyboard: Safari on macOS doesn't focus a button that is clicked, so there
+  // would be no focus to return to.
+  await opener.press('Enter')
   const sheet = page.getByRole('dialog', { name: 'Edit Wallet' })
   await sheet.getByRole('button', { name: 'Put to sleep' }).click()
   const dialog = page.getByRole('alertdialog', { name: 'Put wallet to sleep?' })

@@ -73,3 +73,24 @@ bun test:e2e --debug
 ```sh
 bun lint
 ```
+
+## Continuous Integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and on every push to `main`:
+
+- **checks**: `oxlint`, ESLint, Prettier (`--check`) and `vue-tsc`, without fixing anything.
+- **unit**: Vitest, once, on Ubuntu.
+- **build**: `vite build`; the `dist/` folder is shared with the e2e jobs.
+- **e2e**: Playwright against `vite preview`, per OS and browser engine:
+
+  | OS      | Browsers                  |
+  | ------- | ------------------------- |
+  | Ubuntu  | chromium, firefox, webkit |
+  | Windows | chromium, firefox         |
+  | macOS   | chromium, webkit          |
+
+Each e2e job uploads its HTML report, plus traces when it fails. To match the checks before pushing:
+
+```sh
+bun x oxlint . && bun x eslint . && bun x prettier --check --experimental-cli src/ && bun run type-check
+```
