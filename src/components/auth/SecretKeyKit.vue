@@ -61,7 +61,9 @@ async function copy() {
 <!-- The step that hands a secret key over: what it is, the key itself and saving a copy of it. -->
 <template>
   <div class="flex flex-col gap-4">
-    <h1 class="text-headline-medium font-semibold">{{ title }}</h1>
+    <h1 class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold">
+      {{ title }}
+    </h1>
     <p class="text-body-large text-on-surface-variant">{{ intro }}</p>
     <ol class="flex flex-col gap-3">
       <li v-for="(step, index) in steps" :key="step" class="flex items-center gap-3.5">

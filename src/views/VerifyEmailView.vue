@@ -46,19 +46,25 @@ function resend() {
   <AuthLayout>
     <template #art><VerifyEmailArt /></template>
 
-    <OraIconButton
-      :as="RouterLink"
-      :to="{ name: 'register' }"
-      label="Back to create account"
-      class="-mb-2 -ml-2 self-start text-on-surface!"
-    >
-      <IconArrowLeft />
-    </OraIconButton>
+    <template #back>
+      <OraIconButton
+        :as="RouterLink"
+        :to="{ name: 'register' }"
+        label="Back to create account"
+        class="text-on-surface!"
+      >
+        <IconArrowLeft />
+      </OraIconButton>
+    </template>
 
     <StepProgress :current="2" :total="4" />
 
     <form class="flex flex-col gap-4" novalidate @submit.prevent="verify">
-      <h1 class="text-headline-medium font-semibold">Verify Your Email</h1>
+      <h1
+        class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+      >
+        Verify Your Email
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         We've sent a 6-digit code to your email. Enter the code below to verify your account and
         continue.

@@ -50,8 +50,13 @@ function clearEverything() {
 
 <!-- What the transaction screen shows while filters are in force. -->
 <template>
-  <div class="flex flex-col gap-5">
-    <div role="group" aria-label="Applied filters" class="flex flex-wrap items-center gap-2">
+  <div class="flex flex-col gap-5 max-sm:gap-4">
+    <!-- One row that scrolls on a phone; the padding leaves room for focus rings. -->
+    <div
+      role="group"
+      aria-label="Applied filters"
+      class="flex flex-wrap items-center gap-2 max-sm:-mx-4 max-sm:-my-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] max-sm:*:flex-none"
+    >
       <OraButton
         v-for="chip in filters.chips"
         :key="chip.group"
@@ -66,7 +71,7 @@ function clearEverything() {
       <OraButton variant="text" @click="filters.clear()">Clear all</OraButton>
     </div>
 
-    <div class="flex flex-wrap items-start gap-6">
+    <div class="flex flex-wrap items-start gap-6 max-sm:gap-4">
       <section
         ref="list"
         aria-labelledby="results-title"
@@ -114,7 +119,7 @@ function clearEverything() {
       <OraCard
         as="aside"
         variant="tertiary"
-        class="max-w-105 flex-[1_1_320px] gap-4.5 p-6 split:sticky split:top-6"
+        class="max-w-105 flex-[1_1_320px] gap-4.5 p-6 max-sm:order-first max-sm:max-w-none max-sm:p-5 split:sticky split:top-6"
         aria-labelledby="summary-title"
       >
         <div class="flex flex-col gap-1">
@@ -147,7 +152,8 @@ function clearEverything() {
             <dd class="text-label-large font-semibold tabular-nums">{{ count }}</dd>
           </div>
         </dl>
-        <div class="flex gap-2.5">
+        <!-- On a phone the filter button and the chips above do the same. -->
+        <div class="flex gap-2.5 max-sm:hidden">
           <OraButton class="flex-1!" aria-haspopup="dialog" @click="$emit('editFilters')">
             Edit filters
           </OraButton>

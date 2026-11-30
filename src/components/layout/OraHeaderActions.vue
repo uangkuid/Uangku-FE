@@ -5,6 +5,11 @@ import ComingSoonLink from '@/components/ui/coming-soon-link/ComingSoonLink.vue'
 import OraIconButton from '@/components/ui/icon-button/OraIconButton.vue'
 import { homeData } from '@/data/home'
 
+defineProps<{
+  /** Smaller buttons, for a phone header that is short of room. */
+  compact?: boolean
+}>()
+
 const { user } = homeData
 </script>
 
@@ -17,15 +22,17 @@ const { user } = homeData
     <OraIconButton
       label="Notifications, 1 unread"
       title="Notifications"
+      :size="compact ? 'xs' : 's'"
       class="bg-surface-container-high text-on-surface!"
     >
       <IconBell />
-      <OraBadge class="absolute top-2 right-2" />
+      <OraBadge class="absolute" :class="compact ? 'top-1 right-1' : 'top-2 right-2'" />
     </OraIconButton>
     <OraIconButton
       :as="ComingSoonLink"
       :label="`Account, ${user.name}`"
       :title="`${user.name} · ${user.family}`"
+      :size="compact ? 'xs' : 's'"
       class="bg-primary-container text-on-primary-container!"
     >
       <span aria-hidden="true" class="text-title-medium font-semibold">{{ user.initials }}</span>

@@ -19,14 +19,16 @@ const registration = useRegistrationStore()
   <AuthLayout>
     <template #art><EmergencyKitArt /></template>
 
-    <OraIconButton
-      :as="RouterLink"
-      :to="{ name: 'secret-key' }"
-      label="Back to Generate Secret Key"
-      class="-mb-2 -ml-2 self-start text-on-surface!"
-    >
-      <IconArrowLeft />
-    </OraIconButton>
+    <template #back>
+      <OraIconButton
+        :as="RouterLink"
+        :to="{ name: 'secret-key' }"
+        label="Back to Generate Secret Key"
+        class="text-on-surface!"
+      >
+        <IconArrowLeft />
+      </OraIconButton>
+    </template>
 
     <StepProgress :current="4" :total="4" />
 

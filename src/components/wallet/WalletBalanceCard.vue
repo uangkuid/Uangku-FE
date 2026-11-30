@@ -18,7 +18,7 @@ const hidden = defineModel<boolean>('hidden', { required: true })
 <template>
   <section
     aria-label="Balance"
-    class="relative flex flex-wrap items-end gap-6 overflow-hidden rounded-card bg-primary-container px-8 py-7 text-on-primary-container"
+    class="relative flex flex-wrap items-end gap-6 overflow-hidden rounded-card bg-primary-container px-8 py-7 text-on-primary-container max-sm:gap-4 max-sm:p-5"
   >
     <ShapeBurst class="absolute -top-22.5 -right-15 size-65 text-inverse-primary opacity-45" />
     <div class="relative flex flex-[1_1_280px] flex-col gap-1">
@@ -40,9 +40,11 @@ const hidden = defineModel<boolean>('hidden', { required: true })
         </OraIconButton>
       </div>
     </div>
-    <dl class="relative flex flex-wrap gap-2 text-on-surface">
+    <dl
+      class="relative flex flex-wrap gap-2 text-on-surface max-sm:grid max-sm:w-full max-sm:grid-cols-2"
+    >
       <div
-        class="flex min-w-38 flex-col gap-0.5 rounded-corner-lg-inc bg-surface-container-lowest px-4 py-3"
+        class="flex min-w-38 flex-col gap-0.5 rounded-corner-lg-inc bg-surface-container-lowest px-4 py-3 max-sm:min-w-0 max-sm:px-3.5"
       >
         <dt class="text-label-medium text-on-surface-variant">In this month</dt>
         <dd class="text-title-medium font-semibold text-success tabular-nums">
@@ -55,7 +57,7 @@ const hidden = defineModel<boolean>('hidden', { required: true })
         </dd>
       </div>
       <div
-        class="flex min-w-38 flex-col gap-0.5 rounded-corner-md bg-surface-container-lowest px-4 py-3"
+        class="flex min-w-38 flex-col gap-0.5 rounded-corner-md bg-surface-container-lowest px-4 py-3 max-sm:min-w-0 max-sm:px-3.5"
       >
         <dt class="text-label-medium text-on-surface-variant">Out this month</dt>
         <dd class="text-title-medium font-semibold text-error tabular-nums">
