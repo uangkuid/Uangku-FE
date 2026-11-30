@@ -14,7 +14,8 @@ export interface SpendingCategory {
 }
 
 export const homeData = {
-  user: { name: 'Orata', family: 'Orata Family', initials: 'O' },
+  /** The family name the wallet picker shows; the family screens have their own prototype. */
+  familyName: 'Orata Family',
   today: 'Sunday, 5 January 2025',
   greeting: 'Good evening',
   totalBalance: 10_000_000,

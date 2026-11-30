@@ -5,9 +5,11 @@ import RecentTransactions from '@/features/home/presentation/components/RecentTr
 import TopSpending from '@/features/home/presentation/components/TopSpending.vue'
 import OraHeaderActions from '@/core/layout/OraHeaderActions.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
+import { useSessionStore } from '@/core/session/sessionStore'
 import { homeData } from '@/features/home/data/prototype/home'
 
-const { user, today, greeting, month } = homeData
+const { today, greeting, month } = homeData
+const session = useSessionStore()
 </script>
 
 <template>
@@ -22,7 +24,7 @@ const { user, today, greeting, month } = homeData
             <h1
               class="font-display text-headline-small font-bold tracking-[-0.5px] sm:text-display-small sm:font-bold"
             >
-              {{ greeting }}, {{ user.name }}
+              {{ greeting }}, {{ session.user?.name }}
             </h1>
           </div>
           <OraHeaderActions />

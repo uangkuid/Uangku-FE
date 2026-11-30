@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
+import { useLoginForm } from '@/features/auth/presentation/composables/useLoginForm'
 import IconApple from '@/core/designsystem/icons/IconApple.vue'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
@@ -11,75 +11,44 @@ import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import IconMail from '@/core/designsystem/icons/IconMail.vue'
 import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
+import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-/** How long the success message stays up before the home page opens. */
-const OPEN_HOME_DELAY_MS = 900
-
-const router = useRouter()
-
-const step = ref<'email' | 'unlock'>('email')
-const email = ref('')
-const password = ref('')
-const secretKey = ref('')
-const showPassword = ref(false)
-const triedContinue = ref(false)
-const triedSignIn = ref(false)
-const unlocked = ref(false)
-
-const isEmailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()))
-
-const emailError = computed(() => {
-  if (!triedContinue.value || isEmailValid.value) return ''
-  return email.value.trim()
-    ? 'Email is invalid. Use a format like name@email.com'
-    : 'Email is required'
-})
-const passwordError = computed(() =>
-  triedSignIn.value && !password.value ? 'Password is required' : '',
-)
-const secretKeyError = computed(() =>
-  triedSignIn.value && !secretKey.value.trim() ? 'Secret key is required' : '',
-)
-
-function onContinue() {
-  triedContinue.value = !isEmailValid.value
-  if (isEmailValid.value) step.value = 'unlock'
-}
-
-/** Return to step 1 and drop the credentials typed in step 2. */
-function backToEmail() {
-  step.value = 'email'
-  password.value = ''
-  secretKey.value = ''
-  showPassword.value = false
-  triedSignIn.value = false
-  unlocked.value = false
-}
-
-function onSignIn() {
-  triedSignIn.value = true
-  // TODO: no authentication backend yet. Unlock the data here once it exists;
-  // for now any complete form is accepted.
-  unlocked.value = !passwordError.value && !secretKeyError.value
-}
-
-// Editing a credential, going back or leaving the page cancels the pending navigation.
-watch(unlocked, (isUnlocked, _, onCleanup) => {
-  if (!isUnlocked) return
-  const timer = setTimeout(() => router.push({ name: 'home' }), OPEN_HOME_DELAY_MS)
-  onCleanup(() => clearTimeout(timer))
-})
+const {
+  step,
+  email,
+  password,
+  secretKey,
+  remember,
+  useAnotherKey,
+  showPassword,
+  busy,
+  isLocked,
+  usesRememberedKey,
+  emailError,
+  passwordError,
+  secretKeyError,
+  message,
+  hasFailure,
+  onContinue,
+  backToEmail,
+  changeAccount,
+  onSignIn,
+} = useLoginForm()
 </script>
 
 <template>
   <AuthLayout>
+    <OraBanner v-if="message && step === 'email'" tone="error" role="alert">{{
+      message
+    }}</OraBanner>
+
     <OraIconButton
-      v-if="step === 'unlock'"
+      v-if="step === 'unlock' && !isLocked"
       label="Back to email"
       class="-mb-2 -ml-2 self-start text-on-surface!"
       @click="backToEmail"
@@ -132,6 +101,9 @@ watch(unlocked, (isUnlocked, _, onCleanup) => {
     <form v-else class="flex flex-col gap-4.5" novalidate @submit.prevent="onSignIn">
       <h1 class="text-headline-medium font-medium">Unlock your data</h1>
       <p class="text-body-large text-on-surface-variant">
+        <template v-if="isLocked">
+          You're still signed in, but your data stays locked after the page reloads.
+        </template>
         Enter your password and secret key. Both stay on this device and are never sent to us.
       </p>
 
@@ -147,7 +119,16 @@ watch(unlocked, (isUnlocked, _, onCleanup) => {
         <template #icon><IconMail /></template>
         <template #trailing>
           <OraDivider vertical />
-          <OraButton variant="text" aria-label="Change email" @click="backToEmail">
+          <OraButton
+            v-if="isLocked"
+            variant="text"
+            aria-label="Not you? Sign out"
+            :disabled="busy"
+            @click="changeAccount"
+          >
+            Sign out
+          </OraButton>
+          <OraButton v-else variant="text" aria-label="Change email" @click="backToEmail">
             Change
           </OraButton>
         </template>
@@ -162,7 +143,6 @@ watch(unlocked, (isUnlocked, _, onCleanup) => {
         placeholder="Enter your password"
         required
         :error="passwordError"
-        @input="unlocked = false"
       >
         <template #icon><IconPassword /></template>
         <template #trailing>
@@ -176,26 +156,40 @@ watch(unlocked, (isUnlocked, _, onCleanup) => {
         </template>
       </OraTextField>
 
-      <OraTextField
-        id="secret-key"
-        v-model="secretKey"
-        label="Secret Key"
-        type="text"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        placeholder="Enter your secret key"
-        required
-        :error="secretKeyError"
-        @input="unlocked = false"
+      <div
+        v-if="usesRememberedKey"
+        class="flex items-center gap-3 rounded-field bg-surface-container-high py-2 pr-2 pl-4 text-body-medium"
       >
-        <template #icon><IconKey /></template>
-      </OraTextField>
+        <IconKey class="size-5 text-on-surface-variant" />
+        <span class="flex-1">Secret Key saved on this device</span>
+        <OraButton variant="text" @click="useAnotherKey = true">Use another</OraButton>
+      </div>
+      <template v-else>
+        <OraTextField
+          id="secret-key"
+          v-model="secretKey"
+          label="Secret Key"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
+          required
+          :error="secretKeyError"
+        >
+          <template #icon><IconKey /></template>
+        </OraTextField>
+        <label class="-my-2 -ml-2.5 flex items-center gap-1 text-body-medium">
+          <OraCheckbox v-model="remember" />
+          Remember Secret Key on this device
+        </label>
+      </template>
 
-      <OraButton type="submit" size="m">Sign in</OraButton>
+      <OraBusyStatus v-if="busy">Unlocking your data…</OraBusyStatus>
+      <OraButton v-else type="submit" size="m">Sign in</OraButton>
 
-      <OraBanner v-if="unlocked" tone="success" role="status">
-        Unlocked on this device. Opening your wallets…
+      <OraBanner v-if="message" tone="error" :role="hasFailure ? 'alert' : undefined">
+        {{ message }}
       </OraBanner>
     </form>
 

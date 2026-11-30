@@ -4,4 +4,5 @@
  */
 export type { Category } from './category'
 export type { Transaction } from './transaction'
+export { userInitials, type FamilyRole, type User } from './user'
 export type { Wallet } from './wallet'

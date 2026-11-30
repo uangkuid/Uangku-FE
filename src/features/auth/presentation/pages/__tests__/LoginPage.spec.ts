@@ -1,18 +1,38 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { AuthFailure } from '../../../domain/model/AuthError'
 import LoginPage from '../LoginPage.vue'
 
-const push = vi.fn<(to: unknown) => void>()
+const KEY = 'UANGKU-ABC123-DEF456-GH789-JK012-MN345'
+
+const replace = vi.fn<(to: unknown) => Promise<void>>(async () => {})
+const route = { query: {} as Record<string, string> }
 
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push }),
+  useRouter: () => ({ replace }),
+  useRoute: () => route,
 }))
 
+const useCases = vi.hoisted(() => ({
+  restoreSession: vi.fn<() => Promise<null>>(),
+  signIn: vi.fn<(input: unknown) => Promise<unknown>>(async () => ({})),
+  signOut: vi.fn<() => Promise<void>>(async () => {}),
+  findRememberedSecretKey: vi.fn<(email: string) => string | null>(() => null),
+}))
+vi.mock('@/features/auth/di', () => ({ authUseCases: useCases }))
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
+
 afterEach(() => {
-  vi.useRealTimers()
-  push.mockClear()
+  vi.clearAllMocks()
+  useCases.findRememberedSecretKey.mockReturnValue(null)
+  route.query = {}
 })
 
 function mountLogin() {
@@ -24,6 +44,13 @@ async function goToUnlockStep() {
   await wrapper.get('#email').setValue('  orata@email.com ')
   await wrapper.get('form').trigger('submit')
   return wrapper
+}
+
+async function signIn(wrapper: ReturnType<typeof mountLogin>, key = KEY) {
+  await wrapper.get('#password').setValue('example-password')
+  if (key) await wrapper.get('#secret-key').setValue(key)
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
 }
 
 describe('LoginPage', () => {
@@ -46,7 +73,7 @@ describe('LoginPage', () => {
     expect(locked.attributes('readonly')).toBeDefined()
   })
 
-  it('requires a password and secret key to sign in', async () => {
+  it('requires a password and a well-formed secret key', async () => {
     const wrapper = await goToUnlockStep()
 
     await wrapper.get('form').trigger('submit')
@@ -54,38 +81,105 @@ describe('LoginPage', () => {
       'Password is required',
       'Secret key is required',
     ])
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
 
-    await wrapper.get('#password').setValue('example-password')
-    await wrapper.get('#secret-key').setValue('example-key')
-    await wrapper.get('form').trigger('submit')
-    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    await wrapper.get('#secret-key').setValue('UANGKU-7KQ2-M9XD')
+    expect(wrapper.text()).toContain('Secret key is invalid')
+    expect(useCases.signIn).not.toHaveBeenCalled()
   })
 
-  it('opens the home page shortly after unlocking', async () => {
+  it('uppercases the secret key as it is typed', async () => {
     const wrapper = await goToUnlockStep()
-    await wrapper.get('#password').setValue('example-password')
-    await wrapper.get('#secret-key').setValue('example-key')
-    vi.useFakeTimers()
 
-    await wrapper.get('form').trigger('submit')
-    expect(push).not.toHaveBeenCalled()
+    await wrapper.get('#secret-key').setValue(KEY.toLowerCase())
 
-    vi.runAllTimers()
-    expect(push).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
+    expect(wrapper.get<HTMLInputElement>('#secret-key').element.value).toBe(KEY)
   })
 
-  it('stays on the login page when a credential changes before it opens', async () => {
+  it('signs in and opens home', async () => {
     const wrapper = await goToUnlockStep()
-    await wrapper.get('#password').setValue('example-password')
-    await wrapper.get('#secret-key').setValue('example-key')
-    vi.useFakeTimers()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
 
-    await wrapper.get('form').trigger('submit')
-    await wrapper.get('#password').setValue('another-password')
+    await signIn(wrapper)
 
-    vi.runAllTimers()
-    expect(push).not.toHaveBeenCalled()
+    expect(useCases.signIn).toHaveBeenCalledWith({
+      email: 'orata@email.com',
+      password: 'example-password',
+      secretKey: KEY,
+      remember: true,
+    })
+    expect(replace).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
+  })
+
+  it('returns to the page that asked for sign-in, but never outside the app', async () => {
+    route.query = { redirect: '/wallets?tab=member' }
+    await signIn(await goToUnlockStep())
+    expect(replace).toHaveBeenLastCalledWith('/wallets?tab=member')
+
+    route.query = { redirect: '//evil.example' }
+    await signIn(await goToUnlockStep())
+    expect(replace).toHaveBeenLastCalledWith({ name: 'home' })
+  })
+
+  it('explains a failed sign-in and stays', async () => {
+    useCases.signIn.mockRejectedValueOnce(new AuthFailure({ kind: 'invalidCredentials' }))
+    const wrapper = await goToUnlockStep()
+
+    await signIn(wrapper)
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('Email, password or Secret Key is incorrect.')
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('only asks for the password when the secret key is saved on this device', async () => {
+    useCases.findRememberedSecretKey.mockReturnValue(KEY)
+    const wrapper = await goToUnlockStep()
+
+    expect(wrapper.find('#secret-key').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Secret Key saved on this device')
+    await signIn(wrapper, '')
+
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: null, remember: false }),
+    )
+  })
+
+  it('lets the user type another key instead of the saved one', async () => {
+    useCases.findRememberedSecretKey.mockReturnValue(KEY)
+    const wrapper = await goToUnlockStep()
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Use another')!
+      .trigger('click')
+
+    expect(wrapper.find('#secret-key').exists()).toBe(true)
+  })
+
+  it('opens on the unlock step for a locked session, and signs out to change account', async () => {
+    useSessionStore().lock({
+      id: 'u1',
+      name: 'Budi',
+      email: 'budi@uangku.id',
+      avatar: null,
+      isPinEnabled: false,
+      family: null,
+    })
+    const wrapper = mountLogin()
+
+    expect(wrapper.get<HTMLInputElement>('#locked-email').element.value).toBe('budi@uangku.id')
+    expect(wrapper.find('[aria-label="Back to email"]').exists()).toBe(false)
+
+    await wrapper.get('[aria-label="Not you? Sign out"]').trigger('click')
+    await flushPromises()
+
+    expect(useCases.signOut).toHaveBeenCalled()
+    expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('')
+  })
+
+  it('shows why the last session ended', () => {
+    useSessionStore().clear('Akun Anda telah dinonaktifkan.')
+
+    expect(mountLogin().text()).toContain('Akun Anda telah dinonaktifkan.')
   })
 
   it('toggles password visibility', async () => {

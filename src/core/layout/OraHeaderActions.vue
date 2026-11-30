@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import IconBell from '@/core/designsystem/icons/IconBell.vue'
 import OraBadge from '@/core/designsystem/badge/OraBadge.vue'
 import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
-// TODO(auth): read the user from the session store once sign-in is wired.
-// eslint-disable-next-line no-restricted-imports
-import { homeData } from '@/features/home/data/prototype/home'
+import { userInitials } from '@/core/model'
+import { useSessionStore } from '@/core/session/sessionStore'
 
-const { user } = homeData
+const session = useSessionStore()
+const name = computed(() => session.user?.name ?? '')
+const initials = computed(() => userInitials(name.value))
 </script>
 
 <!--
@@ -26,11 +28,11 @@ const { user } = homeData
     </OraIconButton>
     <OraIconButton
       :as="ComingSoonLink"
-      :label="`Account, ${user.name}`"
-      :title="`${user.name} · ${user.family}`"
+      :label="`Account, ${name}`"
+      :title="name"
       class="bg-primary-container text-on-primary-container!"
     >
-      <span aria-hidden="true" class="text-title-medium font-semibold">{{ user.initials }}</span>
+      <span aria-hidden="true" class="text-title-medium font-semibold">{{ initials }}</span>
     </OraIconButton>
   </div>
 </template>

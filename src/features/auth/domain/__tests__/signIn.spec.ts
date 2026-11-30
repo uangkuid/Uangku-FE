@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { User } from '@/core/model'
+import type { AuthRepository, SecretKeyRepository } from '../AuthRepository'
+import { AuthFailure } from '../model/AuthError'
+import { isSecretKey, normalizeSecretKey } from '../secretKey'
+import { signInUseCase } from '../usecase/signIn'
+
+const KEY = 'UANGKU-ABC123-DEF456-GH789-JK012-MN345'
+const USER: User = {
+  id: 'u1',
+  name: 'Budi',
+  email: 'budi@uangku.id',
+  avatar: null,
+  isPinEnabled: false,
+  family: null,
+}
+
+function fakes(remembered: string | null = null) {
+  const auth: AuthRepository = {
+    restoreSession: vi.fn<AuthRepository['restoreSession']>(),
+    signIn: vi.fn<AuthRepository['signIn']>(async () => USER),
+    signOut: vi.fn<AuthRepository['signOut']>(),
+  }
+  const secretKeys: SecretKeyRepository = {
+    find: vi.fn<SecretKeyRepository['find']>(() => remembered),
+    remember: vi.fn<SecretKeyRepository['remember']>(),
+    forget: vi.fn<SecretKeyRepository['forget']>(),
+  }
+  return { auth, secretKeys, signIn: signInUseCase(auth, secretKeys) }
+}
+
+describe('secret key', () => {
+  it('normalizes case and whitespace', () => {
+    expect(normalizeSecretKey(' uangku-abc123-def456-gh789-jk012-mn345 \n')).toBe(KEY)
+  })
+
+  it('accepts only the UANGKU-6-6-5-5-5 shape', () => {
+    expect(isSecretKey(KEY)).toBe(true)
+    expect(isSecretKey('UANGKU-7KQ2-M9XD-R4T-8HV')).toBe(false)
+    expect(isSecretKey(KEY.toLowerCase())).toBe(false)
+  })
+})
+
+describe('signInUseCase', () => {
+  it('signs in with the normalized key and remembers it when asked', async () => {
+    const { auth, secretKeys, signIn } = fakes()
+
+    await signIn({
+      email: ' budi@uangku.id ',
+      password: 'pw',
+      secretKey: KEY.toLowerCase(),
+      remember: true,
+    })
+
+    expect(auth.signIn).toHaveBeenCalledWith({
+      email: 'budi@uangku.id',
+      password: 'pw',
+      secretKey: KEY,
+    })
+    expect(secretKeys.remember).toHaveBeenCalledWith('budi@uangku.id', KEY)
+  })
+
+  it('forgets a remembered key when the user types one without ticking remember', async () => {
+    const { secretKeys, signIn } = fakes(KEY)
+
+    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: false })
+
+    expect(secretKeys.forget).toHaveBeenCalledWith('budi@uangku.id')
+  })
+
+  it('uses the remembered key when none is typed, and keeps it', async () => {
+    const { auth, secretKeys, signIn } = fakes(KEY)
+
+    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: null, remember: false })
+
+    expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ secretKey: KEY }))
+    expect(secretKeys.forget).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed key before any request', async () => {
+    const { auth, signIn } = fakes()
+
+    await expect(
+      signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: 'nope', remember: false }),
+    ).rejects.toEqual(new AuthFailure({ kind: 'invalidSecretKey' }))
+    expect(auth.signIn).not.toHaveBeenCalled()
+  })
+
+  it('stores nothing when sign-in fails', async () => {
+    const { auth, secretKeys, signIn } = fakes()
+    vi.mocked(auth.signIn).mockRejectedValue(new AuthFailure({ kind: 'invalidCredentials' }))
+
+    await expect(
+      signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: true }),
+    ).rejects.toBeInstanceOf(AuthFailure)
+    expect(secretKeys.remember).not.toHaveBeenCalled()
+  })
+})

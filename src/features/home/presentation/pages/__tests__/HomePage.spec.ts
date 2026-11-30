@@ -4,10 +4,19 @@ import { mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import HomePage from '../HomePage.vue'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
+import { useSessionStore } from '@/core/session/sessionStore'
 
 function mountHome() {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useSessionStore().unlock({
+    id: 'u1',
+    name: 'Orata',
+    email: 'orata@uangku.id',
+    avatar: null,
+    isPinEnabled: false,
+    family: null,
+  })
   return mount(HomePage, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } })
 }
 

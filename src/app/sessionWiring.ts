@@ -1,0 +1,41 @@
+import { watch } from 'vue'
+import type { Router } from 'vue-router'
+import { onAuthMessage } from '@/core/platform/authChannel'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/guards/authGuard'
+
+/**
+ * Keeps this tab's session honest (`docs/api-contract.md` §2.4) and returns the function that stops:
+ * - a sign-out in another tab signs this one out too;
+ * - a sign-in to another account in another tab drops this tab's user and keys, then asks the
+ *   server again, which now answers for the new account (locked);
+ * - whenever the session stops being unlocked on a signed-in screen (expired, revoked, blocked,
+ *   locked), the login screen takes over and comes back here afterwards.
+ */
+export function wireSession(router: Router): () => void {
+  const session = useSessionStore()
+
+  const stopListening = onAuthMessage((message) => {
+    if (message.type === 'logout') {
+      if (session.status !== 'signedOut') session.clear()
+    } else if (session.user?.id !== message.userId) {
+      session.reset()
+      void ensureSessionRestored()
+    }
+  })
+
+  const stopWatching = watch(
+    () => session.status,
+    (status) => {
+      const route = router.currentRoute.value
+      if (status === 'unlocked' || status === 'unknown' || route.meta.public) return
+      if (!route.matched.length) return
+      void router.replace(loginRoute(route.fullPath))
+    },
+  )
+
+  return () => {
+    stopListening()
+    stopWatching()
+  }
+}

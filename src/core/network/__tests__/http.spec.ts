@@ -1,0 +1,75 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../ApiError'
+import { sendRequest } from '../http'
+import { envelope, headersOf, stubFetch } from './fakeFetch'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+async function failure(promise: Promise<unknown>) {
+  try {
+    await promise
+  } catch (error) {
+    return error as ApiError
+  }
+  throw new Error('expected the request to fail')
+}
+
+describe('sendRequest', () => {
+  it('sends JSON to /api with the same-origin credentials and returns the envelope', async () => {
+    const fetchMock = stubFetch(() => ({ body: envelope({ salt: 'abc' }) }))
+
+    const result = await sendRequest('/auth/salt', { method: 'POST', body: { email: 'a@b.co' } })
+
+    expect(result.data).toEqual({ salt: 'abc' })
+    const [path, init] = fetchMock.mock.calls[0]!
+    expect(path).toBe('/api/auth/salt')
+    expect(init?.credentials).toBe('same-origin')
+    expect(init?.body).toBe('{"email":"a@b.co"}')
+    expect(headersOf(init)).toMatchObject({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    })
+  })
+
+  it('fails with the HTTP status and the field errors of a validation error', async () => {
+    stubFetch(() => ({ status: 400, body: envelope({ email: ['required'] }, 400, 'Failed') }))
+
+    const error = await failure(sendRequest('/auth/login'))
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(400)
+    expect(error.message).toBe('Failed')
+    expect(error.data).toEqual({ email: ['required'] })
+  })
+
+  it('treats an envelope status of 500 on HTTP 200 as a server error', async () => {
+    stubFetch(() => ({ body: envelope('SQLSTATE…', 500, 'Error') }))
+
+    expect((await failure(sendRequest('/wallet'))).status).toBe(500)
+  })
+
+  it('reads Retry-After from a 429, whose body is not an envelope', async () => {
+    stubFetch(() => ({
+      status: 429,
+      body: { message: 'Too Many Attempts.' },
+      headers: { 'Retry-After': '42' },
+    }))
+
+    const error = await failure(sendRequest('/auth/login'))
+
+    expect(error.status).toBe(429)
+    expect(error.retryAfter).toBe(42)
+    expect(error.message).toBe('Too Many Attempts.')
+  })
+
+  it('reports no network as status 0', async () => {
+    stubFetch(() => new TypeError('Failed to fetch'))
+
+    const error = await failure(sendRequest('/user'))
+
+    expect(error.status).toBe(0)
+    expect(error.isNetworkError).toBe(true)
+  })
+})

@@ -135,13 +135,18 @@ Ringkasan dari `docs/web-auth.md` BE, ditambah perilaku yang terverifikasi.
 
 Jangan simpan access token di `localStorage`, `sessionStorage`, IndexedDB, atau cookie.
 
+Masa berlaku di atas adalah default; keduanya bisa diatur lewat env BE (`JWT_TTL` dalam menit,
+`JWT_REFRESH_TOKEN_TTL_DAYS`). Jangan hardcode: kalau butuh, baca klaim `exp` dari access token.
+
 Dengan `X-Client-Type: web`, refresh token **tidak pernah** muncul di body response, dan **dilarang**
 dikirim di body request (400 kalau dikirim). Cookie hanya dibaca kalau header itu ada.
 
 ### 2.2 Saat app load atau reload
 
 1. Panggil `POST /auth/refresh-token` (tanpa body) **satu kali** sebelum merender halaman terproteksi.
-2. `200` berarti masih login: simpan `data.token`. `401`/`403` berarti tampilkan login.
+2. `200` berarti masih login: simpan `data.token`. `401` atau `403` akun diblokir berarti tampilkan
+   login. `403 "Origin not allowed"` **bukan** alasan logout (cookie tidak disentuh server), lihat
+   tabel §2.3.
 3. Refresh hanya mengembalikan access token. **Kunci tidak ikut kembali**: setelah reload user harus
    memasukkan password (dan Secret Key) lagi untuk membuka data terenkripsi (§3.5, §5.3).
 
@@ -183,7 +188,9 @@ menampilkan akun lama dan refresh berikutnya memberinya token akun baru.
 |---|---|
 | `200` | Cookie dihapus server, `session.destroy()`, buang state lokal, siarkan `logout` |
 | `401` | Lepaskan lock, `refresh()`, ulangi sekali. Kalau refresh juga `401`, anggap sudah logout |
-| `403` | Cookie milik user lain (login ulang di tab lain), buang state lokal tab ini, jangan ulangi |
+| `403` | Cookie milik user lain (login ulang di tab lain), buang state lokal tab ini, jangan ulangi, jangan siarkan `logout` (tab lain milik akun baru). Bisa juga akun diblokir atau `"Origin not allowed"` |
+
+Logout yang gagal tidak menghapus cookie (hanya refresh-token yang menghapusnya saat 401/403).
 
 ### 2.6 Setelah change/reset password
 
@@ -288,8 +295,15 @@ family yang butuh kripto menunggu library menambah API tersebut (lihat §7, A8).
 
 ### 3.5 Siklus hidup kunci di browser
 
-- `UnlockedSession`, password, dan Secret Key **hanya di memori**. Jangan pernah menyimpan plaintext
-  di `localStorage`, IndexedDB, atau cookie.
+- `UnlockedSession` dan password **hanya di memori**. Jangan pernah menyimpan plaintext di
+  `localStorage`, IndexedDB, atau cookie.
+- **Pengecualian: Secret Key di perangkat tepercaya (keputusan produk, 30 Nov 2026).** Kalau user
+  mencentang "Remember Secret Key on this device" saat login, Secret Key disimpan di `localStorage`
+  (`uangku.device-secret-key`, satu entri `{ email, secretKey }`), seperti trusted device di 1Password.
+  Setelah reload, unlock cukup memakai password. Ini tidak melemahkan fungsi Secret Key (melindungi
+  dari brute-force kalau database server bocor), karena Secret Key saja tidak membuka apa pun tanpa
+  password. Risikonya ada pada komputer bersama dan XSS, jadi defaultnya tidak dicentang. Sign out
+  tidak menghapusnya; login dengan Secret Key yang diketik tanpa centang akan menghapusnya.
 - Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.
   `LoginPreparation` bisa langsung di-destroy setelah `completeLogin`.
@@ -392,7 +406,10 @@ Body `{ "email": "…", "auth_key": "<authKey dari prepareLogin>" }`.
 ```
 `200` + `Set-Cookie`. Lanjutkan dengan `completeLogin(preparation, data.wrapped_private_key)`.
 Kredensial salah: **`400`** `"Wrong email or credentials!"` (bukan 401). Password dan Secret Key yang
-salah tidak bisa dibedakan.
+salah tidak bisa dibedakan. Akun yang diblokir juga dibalas **`400`** (bukan 403) dengan pesan
+`"Akun Anda telah dinonaktifkan. Silakan hubungi dukungan."`, dan akun tanpa data kunci `400
+"User key not found!"`. Login tidak mencabut sesi dari cookie refresh sebelumnya; cookie-nya hanya
+ditimpa.
 
 ### 4.4 Sesi
 - `POST /auth/refresh-token`: tanpa body, `X-Client-Type: web` → `200 { "data": { "token": "…" } }` + `Set-Cookie`. Detail di §2.3.
@@ -474,9 +491,9 @@ OTP/uuid salah, sesi expired, atau field kosong → `400` dan PIN tidak berubah.
 ```
 - `email` di sini **plaintext** (milik user sendiri).
 - `avatar`: URL atau `null`.
-- `family`: `null`, atau keanggotaan aktif
-  `{ "id": "<member row id>", "user": "<user id>", "family": "<family id>", "role": "Owner|Admin|Member", "created_at", "updated_at" }`.
-  Pakai `family.family` sebagai ID family.
+- `family`: `null`, atau `{ "id": "<family id>", "role": "Owner|Admin|Member" }`
+  (`UserController.php`, diverifikasi dari kode BE 30 Nov 2026; versi awal dokumen ini salah menyebut
+  bentuk member row).
 
 #### `PUT /user` 🔒
 Body `{ "name": "…" }` (plaintext) → `200 { "data": { "name": "…" } }`.

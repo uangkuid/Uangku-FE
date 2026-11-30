@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { signIn } from './support/mockApi'
 
 const atHome = (url: URL) => url.pathname === '/'
 
@@ -8,7 +9,7 @@ async function openForm(page: Page) {
 }
 
 test('adds a transaction in a sheet over the current page', async ({ page }) => {
-  await page.goto('/')
+  await signIn(page, '/')
   const sheet = await openForm(page)
   await expect(page).toHaveURL(atHome)
   await expect(sheet.getByRole('textbox', { name: 'Amount' })).toBeFocused()
@@ -28,7 +29,7 @@ test('adds a transaction in a sheet over the current page', async ({ page }) => 
 })
 
 test('dismisses the sheets one at a time on a tap outside', async ({ page }) => {
-  await page.goto('/')
+  await signIn(page, '/')
   const sheet = await openForm(page)
   await sheet.getByRole('button', { name: 'More', exact: true }).click()
   const categories = page.getByRole('dialog', { name: 'Category' })
@@ -44,21 +45,18 @@ test('dismisses the sheets one at a time on a tap outside', async ({ page }) => 
 })
 
 test('only closes the form on Back', async ({ page }) => {
-  // Signing in leaves a page of the app to go back to.
-  await page.goto('/login')
-  await page.getByRole('textbox', { name: 'Email' }).fill('orata@email.com')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByPlaceholder('Enter your password').fill('example-password')
-  await page.getByPlaceholder('Enter your secret key').fill('example-key')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(atHome)
+  // Moving to another screen leaves a page of the app to go back to.
+  await signIn(page, '/')
+  await page.getByRole('link', { name: 'Transactions' }).first().click()
+  const atTransactions = (url: URL) => url.pathname === '/transactions'
+  await expect(page).toHaveURL(atTransactions)
   const sheet = await openForm(page)
   await expect(sheet).toBeVisible()
 
   await page.goBack()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page).toHaveURL(atHome)
+  await expect(page).toHaveURL(atTransactions)
 
   await page.goBack()
-  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(page).toHaveURL(atHome)
 })

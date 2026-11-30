@@ -10,6 +10,11 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 export default defineConfig({
   server: {
     host: '::', // dengarkan di IPv6 dan IPv4 agar localhost di Windows (WSL) bisa diakses
+    port: 5173,
+    // The backend only accepts this exact origin for the refresh cookie (docs/api-contract.md §8).
+    strictPort: true,
+    // Keeps /api same-origin, so the HttpOnly refresh cookie works.
+    proxy: { '/api': { target: 'http://localhost:8000', changeOrigin: true } },
   },
   plugins: [tailwindcss(), vue(), vueJsx(), vueDevTools()],
   resolve: {

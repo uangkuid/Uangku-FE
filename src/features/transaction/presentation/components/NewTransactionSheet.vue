@@ -277,7 +277,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             v-model="wallet"
             label="Wallet"
             :wallets="wallets"
-            :family-name="homeData.user.family"
+            :family-name="homeData.familyName"
           />
         </template>
 

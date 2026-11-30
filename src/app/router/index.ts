@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import '@/core/layout/navSection'
+import { authGuard } from '@/features/auth/presentation/guards/authGuard'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -13,26 +14,31 @@ const routes: RouteRecordRaw[] = [
     path: '/login',
     name: 'login',
     component: () => import('@/features/auth/presentation/pages/LoginPage.vue'),
+    meta: { public: true },
   },
   {
     path: '/register',
     name: 'register',
     component: () => import('@/features/auth/presentation/pages/RegisterPage.vue'),
+    meta: { public: true },
   },
   {
     path: '/register/verify-email',
     name: 'verify-email',
     component: () => import('@/features/auth/presentation/pages/VerifyEmailPage.vue'),
+    meta: { public: true },
   },
   {
     path: '/register/secret-key',
     name: 'secret-key',
     component: () => import('@/features/auth/presentation/pages/SecretKeyPage.vue'),
+    meta: { public: true },
   },
   {
     path: '/register/emergency-kit',
     name: 'emergency-kit',
     component: () => import('@/features/auth/presentation/pages/EmergencyKitPage.vue'),
+    meta: { public: true },
   },
   {
     path: '/transactions',
@@ -105,6 +111,7 @@ const routes: RouteRecordRaw[] = [
     path: '/design-system',
     name: 'design-system',
     component: () => import('@/features/design-system/presentation/pages/DesignSystemPage.vue'),
+    meta: { public: true },
   },
 ]
 
@@ -122,5 +129,8 @@ router.beforeEach(() => {
   overlays.closeTop()
   return false
 })
+
+// Every screen except sign-in, sign-up and the design system needs an unlocked session.
+router.beforeEach(authGuard)
 
 export default router
