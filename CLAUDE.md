@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Uangku-FE is the web frontend for Uangku, a personal and family finance app (wallets, transactions, reports, Rupiah amounts). Stack: Vue 3 (`<script setup lang="ts">`), Vite, Vue Router, Pinia, Tailwind CSS v4. Screens are built one at a time from a design canvas. There is no backend API yet, so screens read prototype data from `src/data/`.
+Uangku-FE is the web frontend for Uangku, a personal and family finance app (wallets, transactions, reports, Rupiah amounts). Stack: Vue 3 (`<script setup lang="ts">`), Vite, Vue Router, Pinia, Tailwind CSS v4. Screens are built one at a time from a design canvas. There is no backend API yet, so screens read prototype data from `src/data/`. The backend contract for wiring them up (auth/session, client-side Zero-Knowledge crypto with `@uangku/core-crypto`, every endpoint and its real response shape, known backend gaps) is in `docs/api-contract.md`: read it before writing any request code.
 
 ## Roles
 

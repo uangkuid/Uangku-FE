@@ -1,0 +1,789 @@
+# Uangku API Contract — untuk Web Client (Uangku-FE)
+
+Dokumen serah-terima untuk agent/engineer Frontend yang mengganti data prototipe di `src/data/`
+dengan request ke backend Uangku-BE.
+
+- **Sumber kebenaran:** repo `uangkuid/Uangku-BE`, branch `feat/web-refresh-cookie`
+  ([PR #223](https://github.com/uangkuid/Uangku-BE/pull/223), belum merge ke `main`). Kalau dokumen ini
+  dan kode BE berbeda, kode BE yang benar. Laporkan perbedaannya.
+- **Dokumen BE yang dirujuk:** `docs/web-auth.md` (sesi web, cookie refresh token) dan
+  `docs/encryption.md` (kripto Zero-Knowledge). Bagian penting keduanya sudah dirangkum di sini.
+- **Kripto:** pakai paket **`@uangku/core-crypto`** (sudah ada di `package.json`). Ini library yang
+  sama dengan client mobile (`Uangku-Mobile-Core-Lib`), dikompilasi ke JS di atas WebCrypto. Jangan
+  menulis ulang derivasi atau enkripsi sendiri (§3).
+- **Bagaimana dokumen ini dibuat:** setiap contoh response di bawah diambil dari request sungguhan ke
+  API (feature test di database test, 29 Nov 2026), bukan dikarang. Nilai `CT_*`, `PUB`, `WRAPPED_*`
+  adalah placeholder untuk ciphertext dan kunci.
+- **OpenAPI:** BE juga punya spec yang di-generate dari kode (`php artisan l5-swagger:generate`, UI di
+  `/api/documentation`). Spec itu lengkap untuk *request*, tapi isi `data` di response hampir semuanya
+  ditulis `object`. Untuk bentuk response, pakai dokumen ini.
+
+---
+
+## Daftar isi
+
+1. [Aturan dasar](#1-aturan-dasar)
+2. [Sesi & autentikasi web](#2-sesi--autentikasi-web)
+3. [Kripto Zero-Knowledge di klien](#3-kripto-zero-knowledge-di-klien)
+4. [Referensi endpoint](#4-referensi-endpoint)
+5. [Alur end-to-end](#5-alur-end-to-end)
+6. [Rate limit](#6-rate-limit)
+7. [Known gaps & quirks BE](#7-known-gaps--quirks-be)
+8. [Setup development lokal](#8-setup-development-lokal)
+
+---
+
+## 1. Aturan dasar
+
+### 1.1 Base URL & topologi
+
+- Semua endpoint di bawah **`/api`**, **same-origin** dengan SPA (`https://app.uangku.id/api/...`).
+  Di produksi `/api` di-reverse-proxy ke Laravel, di lokal lewat proxy Vite (§8).
+- Cross-origin tidak didukung: cookie refresh token tidak akan jalan.
+- Path di dokumen ini ditulis tanpa prefix `/api`. `GET /wallet` artinya `GET /api/wallet`.
+
+### 1.2 Header
+
+| Header | Kapan | Nilai |
+|---|---|---|
+| `Accept` | semua request | `application/json` |
+| `Content-Type` | request dengan body | `application/json` (kecuali upload avatar: `multipart/form-data`) |
+| `Authorization` | endpoint bertanda 🔒 | `Bearer <access token>` |
+| `X-Client-Type` | `register`, `login`, `refresh-token`, `logout` | `web` (wajib untuk web client) |
+| `Origin` | `refresh-token`, `logout` | diisi otomatis oleh browser |
+
+Selalu `fetch(..., { credentials: 'same-origin' })`. Jangan `include`.
+
+### 1.3 Amplop response
+
+Semua response (kecuali 429, lihat bawah) memakai amplop yang sama:
+
+```json
+{ "status": 200, "message": "Success get family.", "data": { } }
+```
+
+Endpoint list yang di-paginate menambah `meta`, dan `data` berisi **array biasa**:
+
+```json
+{
+  "status": 200,
+  "message": "Success get transaction.",
+  "data": [ { } ],
+  "meta": { "current_page": 1, "total_data": 42, "total_page": 5 }
+}
+```
+
+- Ukuran halaman **tetap 10**. Hanya `GET /transaction` yang menerima `per_page`.
+- Halaman berikutnya: query `?page=2` (paginator standar Laravel).
+- `GET /wallet` mengisi `meta.total_page` dengan salah (berisi `total_data`). Lihat §7.
+
+### 1.4 Menentukan sukses atau gagal
+
+`body.status` **tidak selalu sama** dengan HTTP status:
+
+| Kasus | HTTP | `body.status` |
+|---|---|---|
+| `POST /family` sukses | 200 | 201 |
+| Error di `/otp/send/*` | 400 | 404 |
+| Error database yang tidak tertangkap (`QueryException`) | **200** | 500 |
+
+**Aturan untuk client:** anggap request gagal kalau HTTP status bukan 2xx **atau** `body.status >= 400`.
+Untuk menentukan *jenis* error, pakai HTTP status, kecuali kasus `QueryException` di atas
+(HTTP 200 dengan `body.status: 500`), yang diperlakukan sebagai 500.
+
+### 1.5 Bentuk error
+
+| HTTP | Arti | `data` |
+|---|---|---|
+| 400 | Validasi gagal | `{ "field": ["pesan", ...] }` |
+| 400 | Error bisnis (mis. "Users cannot create more than one family.") | `null` |
+| 401 | Access token tidak ada, expired, atau token refresh dipakai sebagai Bearer | `null`, `message: "Unauthenticated."` |
+| 403 | Bukan anggota wallet/family, bukan admin, atau akun diblokir | `null` |
+| 404 | Route tidak ada (`"Data not found"`) | `null` |
+| 409 | Gagal di register (OTP salah, akun sudah ada), change-password | `null` |
+| 423 | `pre-change-password`: pemeriksaan keamanan gagal | `null` |
+| 429 | Rate limit. **Bukan amplop Uangku**: body default Laravel `{ "message": "Too Many Attempts." }` + header `Retry-After` (detik) | — |
+| 500 | Error server. `data` bisa berisi string pesan exception | string / `null` |
+
+Akun suspended/banned: setiap request terautentikasi dibalas
+`403 "Akun Anda telah dinonaktifkan. Silakan hubungi dukungan."`. Arahkan ke halaman login dengan pesan itu.
+
+Pesan error dari server campur bahasa Inggris dan Indonesia, dan bukan untuk ditampilkan apa adanya
+kecuali disebutkan di sini. Petakan ke copy UI sendiri berdasarkan endpoint + HTTP status.
+
+### 1.6 Tipe data
+
+- **ID:** UUID (string), semua resource.
+- **Timestamp:** ISO 8601 dalam **dua format**: `2026-11-29T23:30:36+07:00` (mayoritas) dan
+  `2026-11-29T16:30:36.000000Z` (UTC, di `transaction-type` dan sub-category). Keduanya bisa langsung
+  di-parse dengan `new Date()`.
+- **Boolean dari DB** kadang berupa angka: `config.is_pin_enabled` bernilai `0`/`1`.
+- **Ciphertext:** string opaque. Server tidak pernah memeriksa atau mengubahnya (lihat §3).
+
+---
+
+## 2. Sesi & autentikasi web
+
+Ringkasan dari `docs/web-auth.md` BE, ditambah perilaku yang terverifikasi.
+
+### 2.1 Token
+
+| | Isi | Masa berlaku | Disimpan di |
+|---|---|---|---|
+| Access token | JWT, `data.token` | 60 menit | **Memori saja** (state Pinia yang *tidak* dipersist) |
+| Refresh token | JWT | 7 hari, dirotasi setiap dipakai | Cookie `HttpOnly` (`__Host-uangku_rt`), **tidak bisa dibaca JavaScript** |
+
+Jangan simpan access token di `localStorage`, `sessionStorage`, IndexedDB, atau cookie.
+
+Dengan `X-Client-Type: web`, refresh token **tidak pernah** muncul di body response, dan **dilarang**
+dikirim di body request (400 kalau dikirim). Cookie hanya dibaca kalau header itu ada.
+
+### 2.2 Saat app load atau reload
+
+1. Panggil `POST /auth/refresh-token` (tanpa body) **satu kali** sebelum merender halaman terproteksi.
+2. `200` berarti masih login: simpan `data.token`. `401`/`403` berarti tampilkan login.
+3. Refresh hanya mengembalikan access token. **Kunci tidak ikut kembali**: setelah reload user harus
+   memasukkan password (dan Secret Key) lagi untuk membuka data terenkripsi (§3.5, §5.3).
+
+### 2.3 Refresh single-flight (wajib)
+
+Setiap refresh token hanya bisa dipakai **sekali**. Dua refresh dengan cookie yang sama dianggap
+pencurian token, dan server mencabut **semua** sesi user, termasuk di HP-nya.
+
+- Di dalam satu tab, semua request yang kena `401` bersamaan menunggu **satu** refresh yang sama.
+- Antar tab, serialkan dengan Web Locks (`navigator.locks.request('uangku-auth', ...)`). Web Locks butuh
+  secure context: HTTPS atau `http://localhost`.
+- `login` dan `logout` memakai lock yang sama.
+- Jangan pernah membatalkan (abort) request refresh yang sedang jalan.
+- Setelah refresh, ulangi request yang gagal **satu kali** saja.
+- **Jangan auto-refresh untuk endpoint `/auth/*`.** Contohnya `POST /auth/login` yang gagal membalas
+  400, sedangkan `/auth/refresh-token` dan `/auth/logout` punya penanganan sendiri. Contoh kode di
+  `docs/web-auth.md` §6.2 belum mengecualikan ini.
+
+| Respons `POST /auth/refresh-token` (web) | Tindakan client |
+|---|---|
+| `200` | Simpan `data.token` |
+| `401` (cookie tidak ada, expired, dicabut, atau dipakai ulang) | Cookie sudah dihapus server, tampilkan login |
+| `403` akun diblokir | Cookie sudah dihapus, tampilkan login + `message` |
+| `403 "Origin not allowed"` | Salah konfigurasi server/proxy (bukan salah user), jangan logout |
+| `429` | Tunggu `Retry-After`, **jangan** logout |
+| `5xx` / jaringan | Coba lagi nanti, **jangan** logout |
+
+### 2.4 Sinkronisasi antar tab
+
+Siarkan `login` dan `logout` lewat `BroadcastChannel`. Tab yang menerima harus membuang access token,
+`UnlockedSession`, dan data user lama. Tanpa ini, setelah ganti akun di satu tab, tab lain masih
+menampilkan akun lama dan refresh berikutnya memberinya token akun baru.
+
+### 2.5 Logout
+
+`POST /auth/logout` 🔒 dengan `X-Client-Type: web`, tanpa body, di dalam lock `uangku-auth`.
+
+| Status | Tindakan |
+|---|---|
+| `200` | Cookie dihapus server, `session.destroy()`, buang state lokal, siarkan `logout` |
+| `401` | Lepaskan lock, `refresh()`, ulangi sekali. Kalau refresh juga `401`, anggap sudah logout |
+| `403` | Cookie milik user lain (login ulang di tab lain), buang state lokal tab ini, jangan ulangi |
+
+### 2.6 Setelah change/reset password
+
+Keduanya mencabut **semua** sesi. Server juga menghapus cookie refresh di response sukses. Buang access
+token, `destroy()` semua objek sesi kripto, siarkan `logout`, lalu arahkan langsung ke login.
+
+---
+
+## 3. Kripto Zero-Knowledge di klien
+
+Server tidak pernah melihat password, Secret Key, private key, atau data finansial dalam bentuk
+plaintext. Semua enkripsi/dekripsi terjadi di browser.
+
+### 3.1 Pakai `@uangku/core-crypto`
+
+```ts
+import { UangkuCrypto, UangkuCryptoError, type UnlockedSession } from '@uangku/core-crypto'
+
+const crypto = new UangkuCrypto()
+```
+
+Library ini menangani derivasi 2SKD (PBKDF2 + HKDF, normalisasi password NFC), keypair RSA-OAEP 4096,
+wrap private key, dan hybrid envelope. Formatnya sama dengan client mobile, jadi data yang dibuat di HP
+bisa dibuka di web, begitu juga sebaliknya. Jangan menulis ulang langkah-langkah ini dengan
+`crypto.subtle`.
+
+| Kebutuhan API | Method library | Hasil yang dikirim ke server |
+|---|---|---|
+| Register | `generateSecretKey()` → `prepareRegistration(password, secretKey, iterations)` | `salt` = `saltBase64`, `iterations`, `auth_key` = `authKey`, `public_key` = `publicKeyBase64`, `wrapped_private_key` = `wrappedPrivateKeyBase64`. Hasilnya juga memuat `session` (sudah terbuka) |
+| Login (langkah 1) | `prepareLogin(password, secretKey, salt, iterations)` (`salt`/`iterations` dari `POST /auth/salt`) | `auth_key` = `authKey`. Simpan `preparation` |
+| Login (langkah 2) | `completeLogin(preparation, wrapped_private_key)` (dari response login) | → `UnlockedSession` |
+| Ganti password / Secret Key | `changeCredentials(session, newPassword, newSecretKey, iterations)` | `new_salt`, `new_iterations`, `new_auth_key`, `new_wrapped_private_key` |
+| Lupa password | `resetCredentials(newPassword, newSecretKey, iterations)` | `new_salt`, `new_iterations`, `new_auth_key`, `new_public_key`, `new_wrapped_private_key` |
+| Enkripsi field | `sealEnvelope(publicKeyBase64, plaintext)` | string envelope JSON, dikirim apa adanya |
+| Dekripsi field | `openEnvelope(session, envelopeJson)` | plaintext |
+| Cache lokal terenkripsi (opsional, tidak menyentuh server) | `createCacheKey` / `openCacheKey` / `rewrapCacheKey` / `sealCacheChunk` / `openCacheChunk` | — |
+
+- `iterations`: pakai `crypto.defaultKdfIterations` untuk akun baru. Untuk login, pakai nilai dari
+  `/auth/salt` (per user). Jangan di-hardcode.
+- `change-password` juga butuh `old_auth_key`. Library tidak menyimpannya, jadi minta user memasukkan
+  password lama, lalu panggil `prepareLogin(...)` dengan salt user untuk mendapat `authKey` lama.
+- Error dilempar sebagai `UangkuCryptoError` dengan `code`: `SESSION_DESTROYED`, `INVALID_ARGUMENT`,
+  `INVALID_SECRET_KEY_FORMAT`, `INVALID_CIPHERTEXT_FORMAT`, `UNSUPPORTED_VERSION`,
+  `ENCRYPTION_FAILURE`, `DECRYPTION_FAILURE`, `INTEGRITY_CHECK_FAILURE`, `KEY_GENERATION_FAILURE`,
+  `KEY_DERIVATION_FAILURE`, `NOT_AVAILABLE`, `UNKNOWN`. Petakan ke pesan UI. Contohnya
+  `completeLogin` yang gagal dengan `DECRYPTION_FAILURE` setelah login 200 berarti data kunci di
+  server rusak atau tidak kompatibel.
+- PBKDF2 600k iterasi butuh waktu beberapa ratus milidetik sampai beberapa detik. Tampilkan indikator
+  loading. Kalau UI tetap patah-patah, jalankan library di Web Worker.
+- Versi saat ini `0.0.1-snapshot.1.2` (snapshot): API-nya bisa berubah. Pin versinya dan cek changelog
+  setiap upgrade.
+
+### 3.2 Yang dikerjakan library di balik layar (untuk referensi)
+
+```text
+rawSalt   = base64_decode(salt)                       // 16 byte mentah
+kdfPass   = PBKDF2-HMAC-SHA256(NFC(password), rawSalt, iterations, 32 byte)
+kdfSecret = HKDF-SHA256(ikm = secretKey, salt = rawSalt, info = "uangku-secretkey-v1", 32 byte)
+unlockKey = kdfPass XOR kdfSecret                      // tidak pernah keluar dari browser
+authKey   = base64( HKDF-SHA256(ikm = unlockKey, info = "uangku-auth-v1", 32 byte) )
+```
+
+- Keypair user: RSA-OAEP 4096 / SHA-256. Private key di-wrap AES-256-GCM dengan `unlockKey`.
+- Envelope field finansial: `{ "v": 2, "ek": base64(RSA-OAEP(dataKey)), "ct": base64(0x02 ‖ iv ‖ ct ‖ tag) }`
+  dengan `dataKey` 32 byte acak per field.
+- Secret Key berformat `UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`.
+
+### 3.3 Field yang dienkripsi
+
+| Field | Dienkripsi ke public key |
+|---|---|
+| `wallet.name`, `wallet.amount` (saldo awal) | user (wallet pribadi) atau family (wallet family) |
+| `transaction.amount`, `transaction.description` (tersimpan & dikembalikan sebagai `note`) | pemilik wallet: user atau family |
+| `snapshot.balance` (dikirim sebagai `balance`) | sama dengan wallet-nya |
+| `register.wallet_name`, `wallet_amount`, `start_date_month`; `PUT /user/date` | user |
+| `family.name` | family |
+| `family.wrapped_private_key` (per member) | public key **member** yang bersangkutan |
+
+Public key user sendiri: dari response `register`/`login` (`public_key`). Public key family: dari
+`GET /family/{id}/my-key`.
+
+**Tidak dienkripsi oleh klien:** `user.name`, email, nama sub-category, ID, timestamp.
+
+**Bentuk plaintext sebelum dienkripsi:**
+
+- Angka: **string integer rupiah utuh**, tanpa pemisah ribuan, tanpa simbol (`"150000"`), `-` di depan
+  untuk negatif, muat di 64-bit. Konvensi tanda (apakah pengeluaran negatif atau positif + tipe
+  transaksi) harus disepakati dengan client mobile sebelum implementasi.
+- Tanggal: ISO 8601 `YYYY-MM-DD`.
+
+### 3.4 Family belum didukung library
+
+`@uangku/core-crypto` versi saat ini **belum** punya API untuk:
+
+- membuat keypair family (dibutuhkan `POST /family` dan `rotate-key`);
+- membungkus private key family ke public key member (`member-key`, `rotate-key`);
+- membuka envelope dengan private key family. `openEnvelope` hanya menerima `UnlockedSession` milik
+  user, jadi nama wallet family dan transaksi family belum bisa didekripsi.
+
+Jangan menambal ini dengan WebCrypto buatan sendiri: format kuncinya harus sama dengan mobile. Fitur
+family yang butuh kripto menunggu library menambah API tersebut (lihat §7, A8).
+
+### 3.5 Siklus hidup kunci di browser
+
+- `UnlockedSession`, password, dan Secret Key **hanya di memori**. Jangan pernah menyimpan plaintext
+  di `localStorage`, IndexedDB, atau cookie.
+- Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
+  akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.
+  `LoginPreparation` bisa langsung di-destroy setelah `completeLogin`.
+- Setelah reload, sesi bisa pulih lewat refresh (§2.2), tapi data tetap terkunci sampai user
+  memasukkan password + Secret Key lagi. UI perlu state "terkunci" yang terpisah dari "belum login".
+- Untuk cache terenkripsi di IndexedDB, pakai `createCacheKey` dan simpan hanya
+  `wrappedCacheKeyBase64`. Setelah ganti kredensial, panggil `rewrapCacheKey` dengan sesi baru.
+
+---
+
+## 4. Referensi endpoint
+
+🔒 = butuh `Authorization: Bearer <access token>`. Kolom "Guard" menjelaskan pemeriksaan akses tambahan:
+
+- **wallet member**: user punya akses aktif ke wallet `{id}` (atau `wallet` di body untuk transaksi),
+  kalau tidak `403 "You not authorized to do this action!"`.
+- **wallet admin**: role `Admin` di wallet itu, kalau tidak `403 "You do not have admin access to this wallet!"`.
+- **family member**: anggota aktif family `{id}`, kalau tidak `403 "You not authorized to do this action!"`.
+- **family admin**: role `Owner`/`Admin` di family itu, kalau tidak `403 "You not have permission admin access on family!"`.
+
+Role family: `Owner`, `Admin`, `Member`. Role wallet: `Admin`, `Member`.
+
+### 4.1 General (publik)
+
+#### `GET /general/feature-status`
+Feature flag dari admin panel. `data`: array `{ id, feature_name, is_enabled, updated_by, created_at, updated_at }`
+(bisa kosong).
+
+#### `GET /general/system-config`
+`data`: array `{ id, key, value, updated_by, created_at, updated_at }` (bisa kosong).
+
+#### `GET /transaction-type`
+Tidak di-paginate.
+```json
+{ "status": 200, "message": "Success Get Transaction Type",
+  "data": [ { "id": "…", "name": "Income", "created_at": "2026-11-29T16:30:35.000000Z", "updated_at": "…" },
+            { "id": "…", "name": "Spending", "created_at": "…", "updated_at": "…" } ] }
+```
+
+#### `GET /categories?filter=<transaction_type_id>&page=N`
+Publik, di-paginate. `filter` opsional (ID transaction type).
+```json
+{ "data": [ { "id": "…", "name": "Salary", "icon": "",
+              "transaction_types": { "id": "…", "name": "Income" },
+              "created_at": "2026-11-29T23:30:35+07:00", "updated_at": "…" } ],
+  "meta": { "current_page": 1, "total_data": 2, "total_page": 1 } }
+```
+`icon`: URL gambar ikon, atau string kosong kalau tidak ada.
+
+### 4.2 Registrasi
+
+Urutan wajib: `pre-register` → `otp/send/register` → `register`. Sesi OTP berlaku **5 menit**.
+
+#### `POST /auth/pre-register`
+Body `{ "email": "user@example.com" }` → `200 { "data": { "email": "…" } }`.
+`400` kalau email tidak memenuhi syarat (mis. sudah terdaftar).
+
+#### `POST /otp/send/register`
+Body `{ "email": "…" }` → `200 { "data": { "email": "…", "uuid": "ac7d6cc7-…" } }`.
+Simpan `uuid`, karena dikirim lagi bersama OTP. Tanpa `pre-register` sebelumnya:
+HTTP `400` (`body.status: 404`) `"Pre-register expired please try again!"`.
+
+#### `POST /auth/register` (header `X-Client-Type: web`)
+Field kunci diisi dari hasil `prepareRegistration` (§3.1).
+```json
+{
+  "name": "Budi",
+  "email": "user@example.com",
+  "otp": "123456",
+  "uuid": "<uuid dari otp/send/register>",
+  "salt": "<saltBase64>",
+  "iterations": 600000,
+  "auth_key": "<authKey>",
+  "public_key": "<publicKeyBase64>",
+  "wrapped_private_key": "<wrappedPrivateKeyBase64>",
+  "wallet_name": "<sealEnvelope(publicKeyBase64, nama), opsional>",
+  "wallet_amount": "<sealEnvelope(publicKeyBase64, saldo), opsional>",
+  "start_date_month": "<sealEnvelope(...), opsional>"
+}
+```
+- `201` + `Set-Cookie` refresh token: `{ "data": { "id": "<user id>", "token": "<access token>" } }`.
+- `wallet_name` + `wallet_amount` diisi → wallet pribadi pertama langsung dibuat.
+- `400` validasi; `409` OTP/uuid salah, sesi expired, akun sudah ada; `429`.
+- Tampilkan Secret Key ke user **sekali** (emergency kit) dan wajibkan user menyimpannya. Server tidak
+  bisa memulihkannya.
+
+### 4.3 Login
+
+#### `POST /auth/salt`
+Body `{ "email": "…" }` → `200 { "data": { "salt": "Bry0VR1bJy0Zgl7QRXYacA==", "iterations": 600000 } }`.
+Email yang tidak terdaftar tetap mendapat salt (decoy) dengan bentuk yang sama, supaya tidak bisa dipakai
+untuk mengecek email mana yang terdaftar. Login dengan decoy pasti gagal.
+
+#### `POST /auth/login` (header `X-Client-Type: web`)
+Body `{ "email": "…", "auth_key": "<authKey dari prepareLogin>" }`.
+```json
+{ "status": 200, "message": "Login successful",
+  "data": { "id": "…", "name": "Budi", "avatar": null, "token": "<access token>",
+            "public_key": "<base64>", "wrapped_private_key": "<base64>" } }
+```
+`200` + `Set-Cookie`. Lanjutkan dengan `completeLogin(preparation, data.wrapped_private_key)`.
+Kredensial salah: **`400`** `"Wrong email or credentials!"` (bukan 401). Password dan Secret Key yang
+salah tidak bisa dibedakan.
+
+### 4.4 Sesi
+- `POST /auth/refresh-token`: tanpa body, `X-Client-Type: web` → `200 { "data": { "token": "…" } }` + `Set-Cookie`. Detail di §2.3.
+- `POST /auth/logout` 🔒: tanpa body, `X-Client-Type: web` → `200`, cookie dihapus. Detail di §2.5.
+
+### 4.5 Ganti password / Secret Key (sedang login, data tetap aman)
+
+Urutan: `pre-change-password` → `otp/send/change-password` → `change-password`.
+
+| Endpoint | Body | Sukses |
+|---|---|---|
+| `POST /auth/pre-change-password` 🔒 | — | `200`, `data: null` (`423` kalau pemeriksaan keamanan gagal) |
+| `POST /otp/send/change-password` 🔒 | — | `200 { "data": { "email", "uuid" } }` |
+| `POST /auth/change-password` 🔒 | lihat bawah | `200`, `data: null`, **semua sesi dicabut**, cookie dihapus |
+
+```json
+{ "old_auth_key": "<authKey lama, dari prepareLogin dengan password lama>",
+  "new_salt": "<saltBase64>", "new_iterations": 600000,
+  "new_auth_key": "<authKey>", "new_wrapped_private_key": "<wrappedPrivateKeyBase64>",
+  "otp": "123456", "uuid": "…" }
+```
+Field `new_*` diambil dari `changeCredentials(session, ...)`. Keypair **tidak** berubah, jadi semua
+data tetap bisa dibuka. Ganti Secret Key memakai endpoint yang sama.
+Error: `400` (validasi, kredensial lama salah, OTP salah), `409`, `429`.
+
+### 4.6 Lupa password (data lama hilang)
+
+Urutan: `forgot-password` → `otp/send/forgot-password` → `reset-password`. Semua publik.
+
+| Endpoint | Body | Sukses |
+|---|---|---|
+| `POST /auth/forgot-password` | `{ email }` | `200 { "data": { "email" } }` |
+| `POST /otp/send/forgot-password` | `{ email }` | `200 { "data": { "email", "uuid" } }` |
+| `POST /auth/reset-password` | lihat bawah | `200`, `data: null`, semua sesi dicabut, cookie dihapus |
+
+```json
+{ "email": "…", "otp": "123456", "uuid": "…", "new_salt": "<saltBase64>", "new_iterations": 600000,
+  "new_auth_key": "<authKey>", "new_public_key": "<publicKeyBase64>",
+  "new_wrapped_private_key": "<wrappedPrivateKeyBase64>" }
+```
+Field `new_*` diambil dari `resetCredentials(...)`. ⚠️ Keypair diganti, jadi **semua data terenkripsi
+lama tidak bisa dibuka lagi**. UI wajib memberi peringatan yang jelas dan meminta konfirmasi sebelum
+langkah ini.
+
+### 4.7 PIN transaksi
+
+PIN 6 digit untuk mengunci aksi tertentu. PIN tidak dipakai sebagai kunci enkripsi. Status PIN ada di
+`GET /user` → `data.config.is_pin_enabled` (`0`/`1`).
+
+| Alur | Urutan |
+|---|---|
+| Buat | `POST /auth/pin/init` → `POST /otp/send/pin` → `POST /auth/pin` |
+| Nonaktifkan | `POST /auth/pin/init` → `POST /otp/send/pin` → `DELETE /auth/pin` |
+| Lupa PIN | `POST /auth/pin/forgot` → `POST /otp/send/forgot-pin` → `POST /auth/pin/reset` |
+| Verifikasi | `POST /auth/pin/verify` |
+
+| Endpoint 🔒 | Body | Sukses |
+|---|---|---|
+| `POST /auth/pin/init` | — | `200`. `400 "PIN session already exist"` kalau masih ada sesi (≤5 menit) |
+| `POST /otp/send/pin` | — | `200 { "data": { "email", "uuid" } }` |
+| `POST /auth/pin` | `{ pin, pin_confirmation, uuid, otp }` | `200 "Create PIN success"` |
+| `DELETE /auth/pin` | `{ pin (PIN saat ini), uuid, otp }` (JSON body di DELETE) | `200 "Delete PIN success"` |
+| `POST /auth/pin/verify` | `{ pin }` | `200`. PIN salah: `400 "Invalid PIN"` |
+| `POST /auth/pin/forgot` | `{ auth_key }` (dari `prepareLogin` dengan password saat ini) | `200` |
+| `POST /otp/send/forgot-pin` | — | `200 { "data": { "email", "uuid" } }` |
+| `POST /auth/pin/reset` | `{ pin, pin_confirmation, uuid, otp }` | `200 "Reset PIN success"` |
+
+OTP/uuid salah, sesi expired, atau field kosong → `400` dan PIN tidak berubah. `DELETE /auth/pin` dan
+`verify` berbagi kuota rate limit.
+
+### 4.8 User
+
+#### `GET /user` 🔒
+```json
+{ "status": 200, "message": "Success to get user profile",
+  "data": { "id": "…", "name": "Budi", "email": "user@example.com", "avatar": null,
+            "config": { "is_pin_enabled": 0, "start_date_month": "<envelope atau null>" },
+            "family": null } }
+```
+- `email` di sini **plaintext** (milik user sendiri).
+- `avatar`: URL atau `null`.
+- `family`: `null`, atau keanggotaan aktif
+  `{ "id": "<member row id>", "user": "<user id>", "family": "<family id>", "role": "Owner|Admin|Member", "created_at", "updated_at" }`.
+  Pakai `family.family` sebagai ID family.
+
+#### `PUT /user` 🔒
+Body `{ "name": "…" }` (plaintext) → `200 { "data": { "name": "…" } }`.
+
+#### `PUT /user/date` 🔒
+Body `{ "date": "<string>" }` → `200`, `data: null`. Menyimpan `config.start_date_month` (tanggal mulai
+bulan keuangan) apa adanya. Enkripsi sebagai envelope (§3.3) supaya konsisten dengan register.
+
+#### `POST /user/avatar` 🔒 (`multipart/form-data`)
+Field `avatar`: jpeg/png/jpg/gif/svg, maks 2 MB → `200 { "data": { "avatar": "<url>" } }`.
+
+### 4.9 Sub-category (🔒, milik user)
+
+| Endpoint | Body | Response `data` |
+|---|---|---|
+| `GET /categories/{categoryId}` (paginated) | — | `[{ id, name, families, categories: { id, name, transaction_types: { id, name } }, created_at, updated_at }]` |
+| `POST /categories/{categoryId}` | `{ name, family_id? }` | `{ id, name, categories, users, created_at, updated_at }` (HTTP 200) |
+| `PUT /categories/{categoryId}/{id}` | `{ name }` | `{ id, name, categories, users, families, created_at, updated_at }` |
+| `DELETE /categories/{categoryId}/{id}` | — | `null` |
+
+### 4.10 Wallet
+
+#### `GET /wallet` 🔒 (paginated)
+- Tanpa query: hanya **wallet pribadi**.
+- Dengan `?family_id=<apa saja>`: **semua** wallet yang bisa diakses (pribadi + family). Nilai
+  `family_id` tidak dipakai untuk memfilter (§7).
+```json
+{ "data": [ { "id": "…", "name": "<envelope>", "amount": "<envelope>", "type": "personal",
+              "status": "active", "created_at": "…", "updated_at": "…" } ],
+  "meta": { "current_page": 1, "total_data": 2, "total_page": 2 } }
+```
+`type`: `personal` | `family`. `status`: `active` | `inactive`. `amount` adalah **saldo awal**, bukan
+saldo terkini (lihat snapshot). Item **tidak** menyertakan role user, ID family, atau saldo terkini.
+
+#### `POST /wallet` 🔒
+Body `{ "name": "<envelope>", "amount": "<envelope saldo awal>", "family_id": "<opsional>" }`.
+- `201 { "data": { "id": "…", "name": "…", "amount": "…" } }`.
+- Dengan `family_id`: wallet family (enkripsi ke public key family), dan pembuatnya menjadi admin wallet.
+- `400` validasi atau error bisnis.
+
+| Endpoint 🔒 | Guard | Body | Response `data` |
+|---|---|---|---|
+| `PUT /wallet/{id}` | wallet admin | `{ name, family_id? }` | `null` |
+| `POST /wallet/{id}/status` | wallet admin | `{ status: "active"\|"inactive" }` | `null` |
+| `GET /wallet/{id}/member` (paginated) | wallet member | — | `[{ id (user id), email (ciphertext server!), avatar, role, created_at, updated_at }]` |
+| `GET /wallet/{id}/family` (paginated) | wallet admin | — | anggota family yang belum ada di wallet, bentuk sama dengan `member` |
+| `POST /wallet/{id}/member` | wallet admin | `{ user_id }` | `null`. User harus anggota aktif family wallet itu |
+| `POST /wallet/{id}/member/{userId}/revoke` | wallet admin | — | `null` |
+| `GET /wallet/{id}/snapshot` | wallet member | — | snapshot terakhir atau `null` |
+| `GET /wallet/{id}/transaction` | wallet member | — | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=` |
+
+`email` di daftar member adalah ciphertext milik server (AES-GCM dengan kunci sistem). Klien **tidak
+bisa** mendekripsinya, dan nama member tidak disertakan (§7).
+
+#### Snapshot (saldo berjalan)
+```json
+{ "data": { "id": "…", "wallet": "<wallet id>", "wallet_transaction": "…",
+            "balance": "<envelope>", "created_at": "…", "updated_at": "…" } }
+```
+- `null` artinya wallet belum punya transaksi: saldo terkini = `wallet.amount`.
+- Saldo dihitung **di klien** (server tidak bisa menjumlah ciphertext): `openEnvelope` balance
+  terakhir, tambah/kurangi transaksi, `sealEnvelope` lagi, lalu kirim sebagai `balance` bersama
+  `snapshot_id` terakhir.
+- `snapshot_id` berfungsi sebagai optimistic lock: kalau bukan snapshot terakhir, hasilnya
+  `400 "Snapshot not found or does not match the last snapshot"`. Ambil snapshot terbaru, hitung
+  ulang, lalu coba lagi.
+
+### 4.11 Transaksi (🔒)
+
+#### `GET /transaction` (paginated, terbaru dulu)
+| Query | Wajib | Keterangan |
+|---|---|---|
+| `start_date`, `end_date` | ✅ | `YYYY-MM-DD`, inklusif, dibandingkan dengan `created_at` |
+| `wallet_id`, `category_id`, `transaction_type_id`, `family_id` | | filter persis |
+| `search` | | `LIKE` atas `note`, **tidak berguna** karena `note` ciphertext |
+| `per_page` | | default 10 |
+| `page` | | default 1 |
+
+Hanya transaksi yang **dibuat oleh user ini** (§7).
+```json
+{ "data": [ {
+    "id": "…", "users": "<pembuat>",
+    "categories": { "id": "…", "name": "Food", "icon": "" },
+    "transaction_type": { "id": "…", "name": "Spending" },
+    "amount": "<envelope>", "note": "<envelope>",
+    "sub_categories": null,
+    "wallet": { "id": "…", "name": "<envelope>" },
+    "created_at": "2026-11-29T23:30:36+07:00", "updated_at": "…" } ],
+  "meta": { "current_page": 1, "total_data": 1, "total_page": 1 } }
+```
+`sub_categories`: `null` atau `{ "id", "name" }`. Validasi tanggal gagal → `400` dengan `data` per field.
+
+#### `POST /transaction` — guard: wallet member (dari `wallet` di body)
+```json
+{ "wallet": "<uuid>", "category": "<uuid>", "transaction_type": "<uuid>",
+  "amount": "<envelope>", "description": "<envelope, opsional>",
+  "snapshot_id": "<id snapshot terakhir; null kalau wallet belum punya snapshot>",
+  "balance": "<envelope saldo SETELAH transaksi; wajib kalau snapshot_id diisi>",
+  "sub_category_id": "<opsional>", "family_id": "<opsional; harus family pemilik wallet>" }
+```
+`201`. Perhatikan nama field di response berbeda dari request (`categories`, `note`, dan tidak ada
+`wallet`):
+```json
+{ "data": { "id": "…", "users": "…", "categories": "<id>", "transaction_type": "<id>",
+            "amount": "<envelope>", "note": "<envelope>", "created_at": "…", "updated_at": "…" } }
+```
+Tanpa `wallet`: `400 "Wallet ID is required!"`. Tanpa akses: `403`. Tidak ada field tanggal: transaksi
+selalu tercatat pada waktu server saat dibuat (§7).
+
+#### `PUT /transaction/{id}` — guard: wallet member
+Body wajib `{ wallet, category, snapshot_id, amount, balance }`, opsional `description`,
+`sub_category_id`. `200` dengan transaksi terbaru `{ id, users, categories, transaction_type, amount, note, sub_categories, created_at, updated_at }`.
+Transaksi bukan milik `wallet` itu → `400 "Wallet transaction not found"`.
+
+#### `DELETE /transaction/{id}` — guard: wallet member
+Body wajib `{ wallet, snapshot_id, balance }` (saldo setelah transaksi dibatalkan) → `200`, `data: null`.
+Tidak ditemukan di wallet itu → `400 "Transaction not found"`.
+
+### 4.12 Family (🔒)
+
+Satu user hanya boleh menjadi anggota aktif **satu** family. Endpoint yang tidak butuh kripto (undang,
+gabung, daftar anggota, role) sudah bisa dipakai. Yang butuh kunci family menunggu library (§3.4).
+
+| Endpoint | Guard | Body | Response `data` |
+|---|---|---|---|
+| `POST /family` | — | `{ name (envelope), public_key, wrapped_private_key }` | `{ id, name, role: "Owner", public_key, wrapped_private_key }`. HTTP **200**, body 201. Sudah punya family → `400 "Users cannot create more than one family."` |
+| `GET /family/{id}` | family member | — | `{ id, name, created_by, member: [{ id, email (ciphertext server), avatar, role }] }` |
+| `PUT /family/{id}` | family admin | `{ name }` | `null` |
+| `POST /family/{id}/leave` | family member | — | `null`. Kunci family, akses wallet family, dan role admin ikut hilang |
+| `GET /family/{id}/member` (paginated) | family member | — | `[{ id, email, avatar, role, created_at, updated_at }]` |
+| `GET /family/{id}/admin` (paginated) | family admin | — | sama, termasuk `Owner` |
+| `POST /family/{id}/admin` | family admin | `{ user_id }` | `null`. Target harus anggota aktif |
+| `POST /family/{id}/admin/{userId}/revoke` | family admin | — | `null` |
+| `POST /family/{id}/member/{userId}/revoke` | family admin | — | `null`. Owner tidak bisa di-revoke (`400`) |
+| `POST /family/{id}/invite` | family admin | — | undangan, lihat bawah |
+| `POST /family/join` | — | `{ invitation_id, family_id }` | `{ id, family, public_key, wrapped_private_key: null, key_status: "pending" }` |
+| `GET /family/{id}/my-key` | family member | — | `{ public_key, wrapped_private_key \| null, key_status: "pending" \| "granted" }` |
+| `GET /family/{id}/pending-keys` | family admin | — | `[{ user_id, public_key }]` (**tidak** di-paginate) |
+| `POST /family/{id}/member-key` | family admin | `{ user_id, wrapped_private_key }` | `null` |
+| `POST /family/{id}/rotate-key` | family admin | `{ public_key, member_keys: [{ user_id, wrapped_private_key }] }` | `null`. Sertakan **semua** anggota aktif, termasuk diri sendiri. Ada yang bukan anggota aktif → `400`, tidak ada yang berubah |
+
+**Undangan** (`POST /family/{id}/invite`, tanpa body):
+```json
+{ "data": { "id": "<invitation_id>", "family": "<family_id>", "inviter_id": "…",
+            "expired_at_datetime": "2026-11-29 16:35:36", "expired_at_timestamp": 1795970136 } }
+```
+Berlaku **5 menit**. `expired_at_datetime` dalam UTC tanpa zona waktu, jadi pakai
+`expired_at_timestamp` (detik Unix). Bagikan `{ invitation_id, family_id }` lewat QR atau tautan,
+lalu penerima memanggil `POST /family/join`.
+
+---
+
+## 5. Alur end-to-end
+
+### 5.1 Registrasi
+1. Form email → `POST /auth/pre-register` → `POST /otp/send/register` (simpan `uuid`).
+2. Form OTP + nama + password.
+3. `secretKey = await crypto.generateSecretKey()` →
+   `reg = await crypto.prepareRegistration(password, secretKey, crypto.defaultKdfIterations)`.
+4. Opsional: `sealEnvelope(reg.publicKeyBase64, ...)` untuk `wallet_name`, `wallet_amount`,
+   `start_date_month`.
+5. `POST /auth/register` (web) → simpan access token dan `reg.session` di memori.
+6. Tampilkan `reg.secretKey` / emergency kit, lalu wajibkan user menyimpannya.
+
+### 5.2 Login
+1. `POST /auth/salt { email }` → `{ salt, iterations }`.
+2. `{ authKey, preparation } = await crypto.prepareLogin(password, secretKey, salt, iterations)`.
+3. `POST /auth/login { email, auth_key: authKey }` (web).
+4. `session = await crypto.completeLogin(preparation, data.wrapped_private_key)`, lalu
+   `preparation.destroy()`. Simpan `data.public_key` untuk `sealEnvelope`.
+5. `GET /user` untuk profil, status PIN, dan family.
+
+### 5.3 Membuka data setelah reload
+`POST /auth/refresh-token` → `200` (sesi masih ada, data terkunci) → layar "buka kunci" (password +
+Secret Key).
+Masalah: `wrapped_private_key` dan `public_key` hanya dikembalikan oleh `login`, dan `GET /user` tidak
+menyertakannya. Jadi "buka kunci" saat ini harus menjalankan **alur login lengkap §5.2 lagi** (§7).
+Lakukan di dalam lock `uangku-auth`.
+
+### 5.4 Membaca wallet dan saldo
+1. `GET /wallet?family_id=x` → semua wallet (pribadi + family). Bedakan dengan `type`.
+2. Wallet `personal`: `openEnvelope(session, name)`. Wallet `family`: belum bisa dibuka (§3.4).
+3. Saldo terkini: `GET /wallet/{id}/snapshot` → `openEnvelope(session, balance)`, atau buka
+   `wallet.amount` kalau snapshot `null`.
+
+### 5.5 Mencatat transaksi
+1. `GET /wallet/{id}/snapshot` → `snap` (boleh `null`).
+2. `saldoLama` = `openEnvelope(snap.balance)` atau `openEnvelope(wallet.amount)` kalau `snap` null.
+3. `saldoBaru` = `saldoLama ± nominal` (tanda sesuai transaction type).
+4. `POST /transaction` dengan `amount`, `description`, `balance = sealEnvelope(publicKey, saldoBaru)`,
+   `snapshot_id = snap?.id ?? null`.
+5. Kalau `400 "Snapshot not found or does not match…"`: ulangi dari langkah 1.
+6. Edit dan hapus: sama, dengan `PUT`/`DELETE` dan `snapshot_id` wajib.
+
+⚠️ Lihat §7 soal transaksi pertama di wallet baru.
+
+### 5.6 Family
+Langkah tanpa kripto yang sudah bisa dibuat:
+1. **Undang:** admin `POST /family/{id}/invite` → tampilkan QR `{ invitation_id, family_id }`
+   (berlaku 5 menit).
+2. **Gabung:** penerima `POST /family/join` → `key_status: "pending"`.
+3. **Daftar anggota, role admin, revoke, leave**: lihat tabel §4.12.
+
+Langkah yang menunggu library (§3.4): membuat family (keypair family + `name` terenkripsi), memberi
+kunci ke member (`pending-keys` → `member-key`), membuka `my-key`, dan `rotate-key`. Alurnya: admin
+membungkus private key family ke `public_key` tiap member yang pending, member polling
+`GET /family/{id}/my-key` sampai `granted`, dan setelah me-revoke member, admin merotasi keypair.
+
+---
+
+## 6. Rate limit
+
+Lebih dari batas → `429` dengan header `Retry-After`. Body-nya bukan amplop Uangku (§1.5).
+
+| Endpoint | Batas |
+|---|---|
+| `POST /auth/login` | 10/menit |
+| `POST /auth/salt` | 20/menit |
+| `POST /auth/refresh-token` | 20/menit (per IP, atau per user kalau Bearer ikut dikirim) |
+| `POST /auth/register`, `/auth/reset-password`, `/otp/send/register`, `/otp/send/forgot-password` | 10/menit per IP **dan** 5/menit per email |
+| `POST /auth/change-password`, `/otp/send/change-password`, `/otp/send/pin`, `/otp/send/forgot-pin` | 5/menit per user, kuota per route |
+| `POST /auth/pin`, `POST /auth/pin/reset` | 5/menit, kuota terpisah |
+| `POST /auth/pin/verify` + `DELETE /auth/pin` | 5/menit, **berbagi** kuota |
+
+Tombol "kirim ulang OTP" sebaiknya diberi cooldown di UI.
+
+---
+
+## 7. Known gaps & quirks BE
+
+Daftar ini ditemukan saat menyusun kontrak. Bagian A perlu diputuskan atau diperbaiki di BE atau di
+library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditangani di FE.
+
+### A. Perlu keputusan / perbaikan
+
+1. **Transaksi pertama di wallet baru merusak saldo.** Kalau `snapshot_id` kosong, server menyimpan
+   `amount` transaksi sebagai `balance` dan mengabaikan `balance` yang dikirim. Saldo awal wallet ikut
+   hilang dari perhitungan (`WalletServiceImplement::createWalletSnapshot`).
+   *Sementara:* tidak ada workaround yang bersih di FE.
+2. **`snapshot_id` opsional di `POST /transaction`.** Kalau dikosongkan padahal snapshot sudah ada,
+   tidak ada pengecekan bentrok dan `balance` diisi `amount`. FE wajib **selalu** mengirim `snapshot_id`
+   kalau snapshot ada.
+3. **Tidak ada tanggal transaksi.** `created_at` = waktu server, dan filter list memakai `created_at`.
+   Transaksi tidak bisa dicatat mundur, padahal form prototipe punya pemilih tanggal.
+4. **`GET /transaction` hanya mengembalikan transaksi buatan user sendiri** (`where users = me`).
+   Di wallet family, anggota tidak melihat transaksi anggota lain.
+5. **Daftar member tidak menyertakan nama, dan email-nya ciphertext server** (family dan wallet).
+   UI daftar anggota hanya bisa menampilkan avatar + role.
+6. **`wrapped_private_key` dan `public_key` hanya ada di response `login`.** Untuk membuka kunci setelah
+   reload, FE terpaksa memanggil login lagi (§5.3).
+7. **`search` di `GET /transaction` tidak berfungsi** atas ciphertext. Pencarian harus di klien setelah
+   data didekripsi (hanya atas halaman yang sudah dimuat).
+8. **`@uangku/core-crypto` belum mendukung kunci family** (§3.4): tidak ada pembuatan keypair family,
+   wrap ke member, atau dekripsi dengan private key family. Fitur family yang butuh kripto dan semua
+   data wallet family terblokir sampai library menambahkannya.
+9. **Test vector BE belum di-commit** (`docs/test-vectors/kdf-vectors.json`). Karena web dan mobile
+   memakai library yang sama, keduanya konsisten satu sama lain, tapi kecocokan dengan implementasi
+   referensi PHP di BE belum dibuktikan dengan vector bersama.
+
+### B. Cukup ditangani di FE
+
+10. `body.status` ≠ HTTP status pada `POST /family` dan `/otp/send/*`; `QueryException` dibalas HTTP
+    200 dengan `body.status: 500`. Pakai aturan di §1.4.
+11. `GET /wallet` → `meta.total_page` salah (berisi `total_data`). Hitung sendiri dengan
+    `ceil(total_data / 10)`.
+12. `GET /wallet?family_id=` tidak memfilter berdasarkan family. Nilai apa pun berarti "semua wallet".
+    Filter sendiri dengan `type`. Karena user hanya bisa ikut satu family, wallet `family` pasti milik
+    family user itu.
+13. Hampir semua list di-paginate 10/halaman dan tidak bisa diubah (kecuali transaksi). Untuk daftar
+    kecil seperti wallet, kategori, dan member, ambil semua halaman.
+14. Login gagal dibalas `400`, bukan `401`.
+15. Error OTP saat register `409`, sedangkan di reset/ganti password `400`.
+16. Dua format timestamp (§1.6), `is_pin_enabled` berupa `0`/`1`, `expired_at_datetime` undangan dalam
+    UTC tanpa zona waktu.
+17. `POST /transaction` mengembalikan `categories`/`transaction_type` berupa ID, sedangkan list
+    mengembalikan objek. Setelah create, sebaiknya refetch list atau gabungkan sendiri.
+18. Snapshot terakhir ditentukan dari `created_at` dengan presisi detik. Dua transaksi dalam detik yang
+    sama di wallet yang sama bisa memicu bentrok `snapshot_id`. Cukup ulangi sesuai §5.5.
+19. `GET /wallet/{id}/transaction` selalu `404`.
+20. `429` tidak memakai amplop.
+
+---
+
+## 8. Setup development lokal
+
+**FE (`vite.config.ts`):** tambahkan proxy supaya `/api` tetap same-origin.
+```ts
+server: {
+  host: '::',
+  port: 5173,
+  strictPort: true,
+  proxy: { '/api': { target: 'http://localhost:8000', changeOrigin: true } },
+},
+```
+
+**BE (`.env` lokal):**
+```env
+AUTH_WEB_COOKIE_NAME=uangku_rt
+AUTH_WEB_COOKIE_SECURE=false
+AUTH_WEB_ALLOWED_ORIGINS=http://localhost:5173
+```
+
+Jebakan:
+- Buka app di **`http://localhost:5173`** persis. `127.0.0.1:5173` atau `[::1]:5173` adalah origin
+  berbeda, sehingga refresh/logout dibalas `403 "Origin not allowed"`.
+- Web Locks dan WebCrypto (yang dipakai `@uangku/core-crypto`) hanya ada di secure context. Membuka app
+  dari Windows lewat IP WSL dengan http akan mematikan keduanya. Pakai `localhost`.
+- Nama cookie `__Host-` butuh HTTPS, makanya `.env` lokal memakai `uangku_rt`.
+- BE: `php artisan octane:start` (port 8000) atau Docker Compose (`docker-compose-desktop.yaml`).
+  Database dan Redis harus jalan.
