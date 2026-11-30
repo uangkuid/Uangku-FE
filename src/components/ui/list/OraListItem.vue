@@ -12,21 +12,16 @@ const { as = 'div' } = defineProps<{
 const interactive = computed(() => as !== 'div')
 </script>
 
-<!--
-  Slots: `leading` (icon or avatar), `headline`, `supporting` and `trailing`. On narrow screens the
-  trailing slot moves below the text.
--->
+<!-- Slots: `leading` (icon or avatar), `headline`, `supporting` and `trailing`. -->
 <template>
   <li class="group flex flex-col">
     <component
       :is="as"
       :type="as === 'button' ? 'button' : undefined"
       v-bind="$attrs"
-      class="transition-morph grid min-h-18 items-center gap-x-3 gap-y-1 rounded-list-inner bg-surface-container-lowest px-3 py-3.5 text-left group-first:rounded-t-list-outer group-last:rounded-b-list-outer sm:gap-x-4 sm:px-4.5"
+      class="transition-morph grid min-h-18 items-center gap-x-3 rounded-list-inner bg-surface-container-lowest px-3 py-3.5 text-left group-first:rounded-t-list-outer group-last:rounded-b-list-outer sm:gap-x-4 sm:px-4.5"
       :class="[
-        $slots.leading
-          ? 'grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto]'
-          : 'grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_auto]',
+        $slots.leading ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
         interactive && 'state-layer focus-ring cursor-pointer active:rounded-list-outer',
       ]"
     >
@@ -42,11 +37,7 @@ const interactive = computed(() => as !== 'div')
           <slot name="supporting" />
         </span>
       </span>
-      <span
-        v-if="$slots.trailing"
-        class="sm:col-start-auto sm:text-right"
-        :class="{ 'col-start-2': $slots.leading }"
-      >
+      <span v-if="$slots.trailing" class="text-right">
         <slot name="trailing" />
       </span>
     </component>

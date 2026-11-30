@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDragToClose } from '../shared/useDragToClose'
+
 defineProps<{
   /** Id of the heading, which names the dialog. */
   titleId: string
@@ -9,23 +11,47 @@ defineProps<{
   covered?: boolean
 }>()
 
-/** The dimmed sheet was clicked. */
-defineEmits<{ uncover: [] }>()
+const emit = defineEmits<{
+  /** The dimmed sheet was clicked. */
+  uncover: []
+  /** The handle of a phone's bottom sheet was pulled down. */
+  dismiss: []
+}>()
+
+const { dragging, style, handlers, reset } = useDragToClose(() => {
+  emit('dismiss')
+  reset()
+})
 </script>
 
 <!--
-  M3 modal side sheet, detached from the window edges. The caller positions and sizes it and draws
-  the scrim. Slots: `action` (header), `title-end`, default (scrolls) and `footer`.
+  M3 modal side sheet, detached from the window edges; on a phone, a bottom sheet with a drag handle.
+  The caller sizes the side sheet, draws the scrim and moves it in and out: along `sm:translate-x-*`
+  and, on a phone, `max-sm:translate-y-*`, with `transform` in the same transition for the drag.
+  Slots: `action` (header), `title-end`, default (scrolls) and `footer`.
 -->
 <template>
   <section
     role="dialog"
     aria-modal="true"
     :aria-labelledby="titleId"
-    class="absolute top-4 right-4 bottom-4 flex flex-col overflow-hidden rounded-corner-xl-inc bg-surface-container-low shadow-elevation-3"
+    class="absolute flex flex-col overflow-hidden bg-surface-container-low shadow-elevation-3 max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[calc(100%-48px)] max-sm:w-full max-sm:rounded-t-corner-xl sm:top-4 sm:right-4 sm:bottom-4 sm:rounded-corner-xl-inc"
+    :style="style"
+    :class="dragging && 'transition-none!'"
   >
     <div class="flex min-h-0 flex-1 flex-col" :inert="covered || undefined">
-      <header class="flex items-center justify-between gap-3 pt-6 pr-6 pb-3 pl-7">
+      <!-- Keyboard users dismiss with Escape or a button in the sheet. -->
+      <div
+        aria-hidden="true"
+        data-testid="sheet-handle"
+        class="flex h-8 flex-none cursor-grab touch-none items-start justify-center pt-2.5 active:cursor-grabbing sm:hidden"
+        v-on="handlers"
+      >
+        <span class="h-1 w-9 rounded-full bg-on-surface-variant/40"></span>
+      </div>
+      <header
+        class="flex items-center justify-between gap-3 pt-6 pr-6 pb-3 pl-7 max-sm:gap-1 max-sm:pt-0 max-sm:pr-3 max-sm:pl-5"
+      >
         <div class="flex min-w-0 flex-col gap-0.5">
           <span class="text-[13px] leading-4.5 font-medium text-on-surface-variant">
             {{ overline }}
@@ -39,10 +65,12 @@ defineEmits<{ uncover: [] }>()
         </div>
         <slot name="action" />
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <div class="min-h-0 flex-1 overflow-y-auto max-sm:*:px-4!">
         <slot />
       </div>
-      <slot name="footer" />
+      <div class="contents max-sm:[&>footer]:px-4!">
+        <slot name="footer" />
+      </div>
     </div>
 
     <div

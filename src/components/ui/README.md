@@ -38,7 +38,7 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraTextArea`                | Text fields (filled, multi-line)    | `label`, `rows`                                                     |
 | `OraCard`                    | Cards                               | `variant`                                                           |
 | `OraList`, `OraListItem`     | Lists (expressive, segmented)       | `as`; slots `leading`, `headline`, `supporting`, `trailing`         |
-| `OraSheet`                   | Side sheets (modal, detached)       | `title`, `overline`, `titleId`, `covered`                           |
+| `OraSheet`                   | Side sheets; bottom sheet on phones | `title`, `overline`, `titleId`, `covered`; emits `dismiss`          |
 | `OraModalSheet`              | Side sheet with scrim and close     | `title`, `overline`, `closeLabel`, `covered`                        |
 | `OraDialog`                  | Basic dialog                        | `title`; slots `hero`, `actions`                                    |
 | `OraOverlay`                 | — (Uangku)                          | holds one `v-if` sheet or dialog                                    |
@@ -104,6 +104,20 @@ Components that can be a link take `as`: pass `RouterLink` with `to`, or `Coming
 screen that is not built yet. Colors that a variant does not offer are set with an important
 utility, e.g. `class="bg-on-primary-container!"`.
 
+## Phones
+
+Below Tailwind's `sm` (40rem) the signed-in screens follow the phone page of the design:
+
+- `layout/OraBottomNav` (navigation bar and FAB) replaces the navigation rail; the steps of the
+  family flows have neither.
+- Headings are compact app bars. A screen's own header button is left out where the FAB or the screen
+  offers the same.
+- `OraSheet`, and so every side sheet, is a bottom sheet with a drag handle. A sheet moves in with
+  `sm:translate-x-*` and `max-sm:translate-y-*`.
+
+Style a difference with `max-sm:` classes. Where the phone has other elements, use `useIsPhone()`
+(from `shared/useIsPhone.ts`), which covers the same widths and is false in jsdom.
+
 ## List motion
 
 `useListMotion` (from `shared/useListMotion.ts`) animates a list whose items change, like Android's
@@ -143,7 +157,8 @@ The other screens follow the same rule: M3 button and icon button sizes replace 
 heights (36px to 48px buttons become 40px with a 48px touch target), the filter badge keeps the
 canvas's primary color, side sheets share one 480px width and a 32% scrim, and the sleep and wake
 dialogs use the dialog component's own motion. That covers the header actions too
-(`layout/OraHeaderActions`): the account is a 40px icon button holding an initial, and the unread
+(`layout/OraHeaderActions`): the account is a 40px icon button holding an initial (32px in the phone home header,
+which also holds the balance toggle), and the unread
 dot is the M3 small badge, without the canvas's ring.
 
 The components that no screen uses yet follow M3, with these simplifications: carousel items keep

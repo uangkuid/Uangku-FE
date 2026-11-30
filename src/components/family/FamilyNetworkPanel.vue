@@ -24,7 +24,7 @@ const members = [
 <template>
   <div
     aria-hidden="true"
-    class="relative flex flex-1 flex-col justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container p-10 text-on-primary-container lg:min-h-160"
+    class="relative flex flex-1 flex-col justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container p-10 text-on-primary-container max-sm:gap-0 max-sm:rounded-card max-sm:p-3.5 lg:min-h-160"
   >
     <ShapeBlob
       class="absolute -right-42.5 -bottom-40 size-130 text-tertiary-container opacity-55"
@@ -36,7 +36,7 @@ const members = [
       Family Sharing
     </span>
 
-    <div class="relative h-85 w-90 flex-none self-center max-sm:-mx-6 max-sm:scale-80">
+    <div class="relative h-85 w-90 flex-none self-center max-sm:[zoom:0.7]">
       <svg
         class="absolute inset-0"
         width="360"
@@ -96,7 +96,7 @@ const members = [
       </span>
     </div>
 
-    <ul class="relative flex flex-wrap gap-x-6 gap-y-2 text-label-large">
+    <ul class="relative flex flex-wrap gap-x-6 gap-y-2 text-label-large max-sm:hidden">
       <li class="inline-flex items-center gap-2"><IconFamily class="size-5" />Up to 5 members</li>
       <li class="inline-flex items-center gap-2">
         <IconLock class="size-5" />End-to-end encrypted

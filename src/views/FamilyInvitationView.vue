@@ -30,8 +30,10 @@ const { invitation } = familyData
     </OraIconButton>
     <StepProgress :current="2" :total="3" />
 
-    <div class="flex flex-col gap-4">
-      <h1 class="font-display text-display-small font-bold">
+    <div class="flex flex-col gap-4 max-sm:flex-1">
+      <h1
+        class="font-display text-display-small font-bold max-sm:text-headline-small max-sm:font-bold"
+      >
         {{ invitation.family }} has invited you
       </h1>
       <div
@@ -51,7 +53,7 @@ const { invitation } = familyData
         track spending as a team, securely and privately.
       </p>
       <FamilyBenefits class="mt-1" />
-      <p class="mt-1 flex items-start gap-2 text-body-small text-on-surface-variant">
+      <p class="mt-1 flex items-start gap-2 text-body-small text-on-surface-variant max-sm:mt-auto">
         <IconShield class="mt-px size-4 flex-none" />
         Only join a family you know. Members can see the wallets and transactions shared with the
         family, not your personal ones.
