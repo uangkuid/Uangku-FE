@@ -43,7 +43,11 @@ const summaries = computed(() => ({
       : formatDateRange(draft),
   types: describeSelection(draft.types, filterTypes),
   wallets: describeSelection(draft.wallets, store.walletOptions),
-  categories: describeSelection(draft.categories, store.categoryOptions),
+  categories: describeSelection(
+    draft.categories,
+    store.categoryOptions,
+    store.categoryTotal(draft.categories),
+  ),
 }))
 
 const activeCount = computed(() => Object.values(summaries.value).filter(Boolean).length)

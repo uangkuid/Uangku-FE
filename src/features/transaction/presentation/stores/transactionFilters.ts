@@ -39,14 +39,18 @@ export function formatDateRange({ from, to }: TransactionFilters) {
   return to ? `${formatShortDate(from)} – ${formatShortDate(to)}` : formatShortDate(from)
 }
 
-/** Names the selection of one group; empty when none of the options is selected. */
+/**
+ * Names the selection of one group; empty when none of the options is selected. `total` is how many
+ * make "everything", when that is not every option.
+ */
 export function describeSelection<Value extends string>(
   selected: Value[],
   options: { value: Value; label: string }[],
+  total = options.length,
 ) {
   const chosen = options.filter((option) => selected.includes(option.value))
   if (!chosen.length) return ''
-  if (chosen.length === options.length) return 'All selected'
+  if (chosen.length === total) return 'All selected'
   if (chosen.length > 2) return `${chosen.length} selected`
   return chosen.map((option) => option.label).join(', ')
 }
@@ -67,19 +71,28 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   )
 
   const categories = useCategoriesStore()
+  const listedNames = computed(() => new Set(categories.list.map((category) => category.name)))
   /**
    * One option per name: income and expense can both have a category of that name. A name in force
    * stays an option when the list no longer has it, so that its filter never lapses unseen.
    */
   const categoryOptions = computed(() => {
-    const listed = categories.list.map((category) => category.name)
-    const names = new Set([...listed, ...applied.value.categories])
+    const names = new Set([...listedNames.value, ...applied.value.categories])
     return [...names].map((name) => ({ value: name, label: name }))
   })
+  /**
+   * How many names make "everything" for this selection: all the listed ones. A selection with a
+   * name the list no longer has is never everything, so it stays in force.
+   */
+  function categoryTotal(selected: string[]) {
+    const listed = selected.every((name) => listedNames.value.has(name))
+    return listed ? listedNames.value.size : Infinity
+  }
 
   /** One entry per group that narrows the list, for the chips of the result screen. */
   const chips = computed(() => {
     const { types } = applied.value
+    const total = categoryTotal(applied.value.categories)
     const groups: { group: FilterGroup; label: string; name: string }[] = [
       { group: 'date', name: 'date', label: formatDateRange(applied.value) },
       {
@@ -97,8 +110,8 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
       {
         group: 'categories',
         name: 'category',
-        label: narrows(applied.value.categories, categoryOptions.value.length)
-          ? describeSelection(applied.value.categories, categoryOptions.value)
+        label: narrows(applied.value.categories, total)
+          ? describeSelection(applied.value.categories, categoryOptions.value, total)
           : '',
       },
     ]
@@ -147,6 +160,7 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     search,
     walletOptions,
     categoryOptions,
+    categoryTotal,
     chips,
     matches,
     matchesSearch,

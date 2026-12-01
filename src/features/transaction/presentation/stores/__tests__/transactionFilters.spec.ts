@@ -1,7 +1,8 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 
 import { createPinia, setActivePinia } from 'pinia'
-import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import type { Category } from '@/core/model'
+import { CATEGORIES, category } from '@/features/category/__tests__/fixtures'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { ledger } from '@/features/transaction/data/prototype/transactions'
 import {
@@ -11,14 +12,13 @@ import {
   useTransactionFiltersStore,
 } from '../transactionFilters'
 
-vi.mock('@/features/category/di', async () => {
-  const { CATEGORIES } = await import('@/features/category/__tests__/fixtures')
-  return { categoryUseCases: { getCategories: async () => CATEGORIES } }
-})
+const getCategories = vi.hoisted(() => vi.fn<() => Promise<Category[]>>())
+vi.mock('@/features/category/di', () => ({ categoryUseCases: { getCategories } }))
 
 describe('transaction filters', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
+    getCategories.mockResolvedValue(CATEGORIES)
     await useCategoriesStore().load()
   })
 
@@ -84,6 +84,23 @@ describe('transaction filters', () => {
     expect(filters.categoryOptions.map((option) => option.value)).toContain('Groceries')
     expect(filters.chips.map((chip) => chip.label)).toEqual(['Groceries'])
     expect(matching()).toEqual([])
+  })
+
+  it('keeps filtering when every option is selected and one has left the list', async () => {
+    setActivePinia(createPinia())
+    getCategories.mockResolvedValueOnce([category('expense', 'Food')])
+    await useCategoriesStore().load()
+    const filters = useTransactionFiltersStore()
+
+    // As many names as there are options: the listed one, and one the list no longer has.
+    filters.apply({ ...noFilters(), categories: ['Food', 'Groceries'] })
+
+    expect(filters.chips.map((chip) => chip.label)).toEqual(['Food, Groceries'])
+    expect(matching()).toEqual(['t1', 't4'])
+
+    // Everything listed, and nothing else, is no restriction.
+    filters.apply({ ...noFilters(), categories: ['Food'] })
+    expect(filters.chips).toEqual([])
   })
 
   it('describes only the selected options that are offered', () => {
