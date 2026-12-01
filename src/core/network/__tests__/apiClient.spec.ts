@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { apiRequest } from '../apiClient'
 import { ApiError } from '../ApiError'
@@ -27,6 +28,10 @@ function serverWithExpiredToken(refresh: () => { status: number; body: unknown }
 
 function okRefresh() {
   return { status: 200, body: envelope({ token: 'new' }) }
+}
+
+function user(id: string): User {
+  return { id, name: id, email: `${id}@email.com`, avatar: null, isPinEnabled: false, family: null }
 }
 
 function calls(fetchMock: ReturnType<typeof stubFetch>, path: string) {
@@ -68,6 +73,31 @@ describe('apiRequest', () => {
       ApiError,
     )
     expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(0)
+  })
+
+  it('neither refreshes nor repeats once the user has signed out', async () => {
+    const session = useSessionStore()
+    session.unlock(user('a'))
+    const fetchMock = serverWithExpiredToken()
+
+    const request = apiRequest('/user')
+    session.clear()
+
+    await expect(request).rejects.toMatchObject({ status: 401 })
+    expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(0)
+    expect(calls(fetchMock, '/api/user')).toBe(1)
+  })
+
+  it('does not repeat a request for the user who took over during the refresh', async () => {
+    const session = useSessionStore()
+    session.unlock(user('a'))
+    const fetchMock = serverWithExpiredToken(() => {
+      session.unlock(user('b'))
+      return okRefresh()
+    })
+
+    await expect(apiRequest('/user')).rejects.toMatchObject({ status: 401 })
+    expect(calls(fetchMock, '/api/user')).toBe(1)
   })
 
   it('gives up with the 401 and signs out when the refresh is refused', async () => {
