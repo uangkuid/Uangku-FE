@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
 import { signIn } from './support/mockApi'
+import { test, expect, type Page } from './support/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
 

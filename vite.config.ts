@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import vueDevTools from 'vite-plugin-vue-devtools'
+import { contentSecurityPolicyPlugin } from './build/contentSecurityPolicy.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -17,7 +18,7 @@ export default defineConfig({
     // API on another origin with VITE_API_BASE_URL (docs/api-contract.md §1.1).
     proxy: { '/api': { target: 'http://localhost:8000', changeOrigin: true } },
   },
-  plugins: [tailwindcss(), vue(), vueJsx(), vueDevTools()],
+  plugins: [tailwindcss(), vue(), vueJsx(), vueDevTools(), contentSecurityPolicyPlugin()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

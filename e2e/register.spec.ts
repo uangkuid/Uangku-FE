@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect, type Page } from '@playwright/test'
 import { ACCOUNT, mockBackend, SIGN_UP_CODE } from './support/mockApi'
+import { test, expect, type Page } from './support/test'
 
 const NEW_USER = { name: 'Budi', email: 'budi@uangku.id', password: 'a-long-Password-1' }
 

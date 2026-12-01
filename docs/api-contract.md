@@ -340,8 +340,8 @@ family yang butuh kripto menunggu library menambah API tersebut (lihat §7, A8).
   Setelah reload, unlock cukup memakai password. Ini tidak melemahkan fungsi Secret Key (melindungi
   dari brute-force kalau database server bocor), karena Secret Key saja tidak membuka apa pun tanpa
   password. Enkripsi ini menyembunyikan Secret Key saat disimpan, tapi **tidak** menahan XSS (kode di
-  halaman tetap bisa memanggil dekripsi), jadi CSP tetap wajib (belum dipasang; wajib sebelum rilis
-  produksi). Default checkbox **tidak dicentang di login**, tetapi **dicentang di Emergency Kit
+  halaman tetap bisa memanggil dekripsi), jadi CSP tetap wajib. Build sudah memasangnya sebagai meta
+  tag; saat deploy, host juga harus mengirim header-nya (`docs/security-headers.md`). Default checkbox **tidak dicentang di login**, tetapi **dicentang di Emergency Kit
   register** (keputusan produk, 1 Des 2026; di sana ada catatan "Only on a device you own"). Sign out
   tidak menghapusnya; login dengan Secret Key yang diketik tanpa centang akan menghapusnya. Hanya satu
   Secret Key yang disimpan per browser: menyimpan yang baru menimpa yang lama.
