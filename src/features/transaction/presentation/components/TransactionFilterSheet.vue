@@ -36,6 +36,9 @@ const draft = reactive<TransactionFilters>({
 })
 const open = reactive({ date: true, types: false, wallets: false, categories: false })
 
+/** A refresh of the list must not hide a ticked box, which "Search" would still apply. */
+const categoryOptions = computed(() => store.categoryOptionsFor(draft.categories))
+
 const summaries = computed(() => ({
   date:
     draft.from && !draft.to
@@ -45,7 +48,7 @@ const summaries = computed(() => ({
   wallets: describeSelection(draft.wallets, store.walletOptions),
   categories: describeSelection(
     draft.categories,
-    store.categoryOptions,
+    categoryOptions.value,
     store.categoryTotal(draft.categories),
   ),
 }))
@@ -112,7 +115,7 @@ function reset() {
           v-model="draft.categories"
           label="Category"
           two-columns
-          :options="store.categoryOptions"
+          :options="categoryOptions"
         />
         <div v-else class="flex min-h-24 flex-col items-center justify-center gap-2 p-4">
           <template v-if="categoryStore.status === 'error'">

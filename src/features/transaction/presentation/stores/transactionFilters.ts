@@ -73,13 +73,15 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   const categories = useCategoriesStore()
   const listedNames = computed(() => new Set(categories.list.map((category) => category.name)))
   /**
-   * One option per name: income and expense can both have a category of that name. A name in force
-   * stays an option when the list no longer has it, so that its filter never lapses unseen.
+   * One option per name: income and expense can both have a category of that name. The names in
+   * force, and any in `selected`, stay options when the list no longer has them, so that they can
+   * be seen and unticked.
    */
-  const categoryOptions = computed(() => {
-    const names = new Set([...listedNames.value, ...applied.value.categories])
+  function categoryOptionsFor(selected: string[]) {
+    const names = new Set([...listedNames.value, ...applied.value.categories, ...selected])
     return [...names].map((name) => ({ value: name, label: name }))
-  })
+  }
+  const categoryOptions = computed(() => categoryOptionsFor([]))
   /**
    * How many names make "everything" for this selection: all the listed ones. A selection with a
    * name the list no longer has is never everything, so it stays in force.
@@ -160,6 +162,7 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     search,
     walletOptions,
     categoryOptions,
+    categoryOptionsFor,
     categoryTotal,
     chips,
     matches,
