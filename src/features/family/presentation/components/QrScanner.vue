@@ -71,7 +71,7 @@ const corners = [
 <template>
   <section
     :aria-labelledby="titleId"
-    class="relative flex min-h-130 flex-1 flex-col overflow-hidden rounded-corner-xxl bg-neutral-900 text-white lg:min-h-160"
+    class="relative flex min-h-130 flex-1 flex-col overflow-hidden rounded-corner-xxl bg-neutral-900 text-white max-sm:min-h-100 max-sm:rounded-card lg:min-h-160"
   >
     <h2 :id="titleId" class="sr-only">Camera</h2>
 
@@ -82,16 +82,16 @@ const corners = [
       ></div>
       <div
         aria-hidden="true"
-        class="absolute top-1/2 left-1/2 flex h-90 w-75 -translate-x-1/2 -translate-y-[46%] -rotate-3 flex-col items-center justify-center gap-3.5 rounded-corner-xl bg-linear-160 from-stone-100 to-stone-300 text-neutral-800 shadow-2xl"
+        class="absolute top-1/2 left-1/2 flex h-90 w-75 -translate-x-1/2 -translate-y-[46%] -rotate-3 flex-col items-center justify-center gap-3.5 rounded-corner-xl bg-linear-160 from-stone-100 to-stone-300 text-neutral-800 shadow-2xl max-sm:h-60 max-sm:w-52 max-sm:gap-2.5"
         :class="camera === 'scanning' && 'blur-[0.6px]'"
       >
         <span class="font-display text-[15px] font-bold">Join Uangku Family</span>
-        <MockQr seed="invitation" class="size-42" />
+        <MockQr seed="invitation" class="size-42 max-sm:size-28" />
         <span class="text-body-small text-neutral-600">Scan with the Uangku app</span>
       </div>
       <div
         aria-hidden="true"
-        class="absolute top-1/2 left-1/2 size-70 -translate-1/2 [transition:scale_var(--motion-default-spatial)]"
+        class="absolute top-1/2 left-1/2 size-70 -translate-1/2 [transition:scale_var(--motion-default-spatial)] max-sm:size-62"
         :class="camera === 'found' ? 'scale-90 text-success-container' : 'text-white'"
       >
         <svg

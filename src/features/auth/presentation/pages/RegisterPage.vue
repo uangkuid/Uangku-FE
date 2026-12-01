@@ -69,19 +69,25 @@ function submit() {
 
 <template>
   <AuthLayout>
-    <OraIconButton
-      :as="RouterLink"
-      :to="{ name: 'login' }"
-      label="Back to sign in"
-      class="-mb-2 -ml-2 self-start text-on-surface!"
-    >
-      <IconArrowLeft />
-    </OraIconButton>
+    <template #back>
+      <OraIconButton
+        :as="RouterLink"
+        :to="{ name: 'login' }"
+        label="Back to sign in"
+        class="text-on-surface!"
+      >
+        <IconArrowLeft />
+      </OraIconButton>
+    </template>
 
     <StepProgress :current="1" :total="4" />
 
     <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <h1 class="text-headline-medium font-semibold">Join Uangku Today</h1>
+      <h1
+        class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+      >
+        Join Uangku Today
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         Take control of your finances and achieve your goals. Create your account in just a few
         simple steps!

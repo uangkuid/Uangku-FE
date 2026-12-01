@@ -15,7 +15,6 @@ import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
-import OraSelectMenu from '@/core/designsystem/select-menu/OraSelectMenu.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { newTransactionData } from '@/features/transaction/data/prototype/newTransaction'
@@ -119,8 +118,8 @@ const emptyText = computed(() => {
 
 <template>
   <OraPageShell>
-    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 sm:px-10">
-      <div class="mx-auto flex max-w-310 flex-col gap-5">
+    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
+      <div class="mx-auto flex max-w-310 flex-col gap-5 max-sm:gap-4">
         <OraPageHeader
           :overline="
             filtering
@@ -132,20 +131,12 @@ const emptyText = computed(() => {
           <TransactionTotals :entries="filtering ? results : inMonth" />
         </OraPageHeader>
 
-        <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex items-center gap-2.5">
           <OraSearchField
             v-model="filters.search"
-            class="flex-[1_1_360px]"
+            class="min-w-0 flex-1"
             label="Search transactions"
             placeholder="Search"
-          />
-          <OraSelectMenu
-            v-if="!filtering"
-            size="m"
-            label="Year"
-            :options="years"
-            :selected="year"
-            @select="year = $event"
           />
           <OraIconButton
             ref="filterButton"
@@ -178,10 +169,11 @@ const emptyText = computed(() => {
 
         <div v-else class="flex flex-wrap items-start gap-6">
           <TransactionCalendar
+            v-model:year="year"
             v-model:month="month"
             v-model:day="day"
             class="max-w-115 flex-[1_1_340px] split:sticky split:top-6"
-            :year="year"
+            :years="years"
             :today="today"
             :entries="transactions.entries"
           />
@@ -189,17 +181,21 @@ const emptyText = computed(() => {
           <section
             ref="list"
             aria-label="Transaction list"
-            class="relative flex min-w-0 flex-[2_1_400px] flex-col gap-4.5 rounded-card bg-surface-container-low px-3.5 pt-5 pb-3.5"
+            class="relative flex min-w-0 flex-[2_1_400px] flex-col gap-4.5 rounded-card bg-surface-container-low px-3.5 pt-5 pb-3.5 max-sm:px-2"
           >
             <div
               v-if="day"
               data-motion-key="day-filter"
-              class="flex flex-wrap items-center justify-between gap-3 px-2.5"
+              class="flex flex-wrap items-center justify-between gap-3 px-2.5 max-sm:order-last"
             >
               <span class="text-body-small text-on-surface-variant">
                 Showing {{ formatDayMonth(day) }} only
               </span>
-              <OraButton variant="tonal" @click="day = undefined">
+              <OraButton
+                variant="tonal"
+                class="max-sm:bg-transparent! max-sm:text-primary!"
+                @click="day = undefined"
+              >
                 Show all {{ monthName }}
               </OraButton>
             </div>

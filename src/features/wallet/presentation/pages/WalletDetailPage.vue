@@ -20,6 +20,7 @@ import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
+import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import OraSleepingIcon from '@/core/designsystem/sleeping-icon/OraSleepingIcon.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraTabs from '@/core/designsystem/tabs/OraTabs.vue'
@@ -44,6 +45,7 @@ const wallets = useWalletsStore()
 const transactionForm = useTransactionFormStore()
 const editing = useOverlay()
 const adding = useOverlay()
+const isPhone = useIsPhone()
 const panelId = useId()
 
 const wallet = computed(() => wallets.find(props.id))
@@ -111,49 +113,61 @@ function invite(emails: string[]) {
 
 <template>
   <OraPageShell>
-    <main v-if="wallet && look" class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 pb-14 sm:px-10">
-      <header class="flex flex-wrap items-center gap-4">
+    <main
+      v-if="wallet && look"
+      class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 pb-14 max-sm:gap-4 max-sm:pt-3 max-sm:pb-24 sm:px-10"
+    >
+      <!-- On a phone: the way back, the name and the app's actions, then the wallet's own line. -->
+      <header class="flex flex-wrap items-center gap-4 max-sm:gap-x-2 max-sm:gap-y-2">
         <OraIconButton
           :as="RouterLink"
           :to="{ name: 'wallets' }"
           label="Back to wallets"
-          class="bg-surface-container-high text-on-surface!"
+          class="bg-surface-container-high text-on-surface! max-sm:order-1 max-sm:-ml-2 max-sm:bg-transparent"
         >
           <IconArrowLeft />
         </OraIconButton>
         <span
           aria-hidden="true"
-          class="flex size-14 items-center justify-center text-title-medium font-semibold"
+          class="flex size-14 items-center justify-center text-title-medium font-semibold max-sm:order-5"
           :class="[look.glyph, wallet.family ? 'rounded-[50%_50%_50%_18px]' : 'rounded-full']"
         >
           {{ wallet.glyph }}
         </span>
-        <div class="flex min-w-0 flex-col gap-1">
-          <span class="text-label-large text-on-surface-variant">Wallets</span>
-          <h1 class="font-display text-display-small font-bold tracking-[-0.5px]">
+        <div class="flex min-w-0 flex-col gap-1 max-sm:order-2 max-sm:flex-1 max-sm:gap-0">
+          <span class="text-label-large text-on-surface-variant max-sm:text-body-small">
+            Wallets
+          </span>
+          <h1
+            class="font-display text-display-small font-bold tracking-[-0.5px] max-sm:text-title-large max-sm:font-bold"
+          >
             {{ wallet.name }}
           </h1>
         </div>
         <span
           v-if="wallet.family"
-          class="inline-flex h-8 items-center gap-1.5 rounded-full bg-tertiary-container pr-3 pl-2 text-label-large font-semibold text-on-tertiary-container"
+          class="inline-flex h-8 items-center gap-1.5 rounded-full bg-tertiary-container pr-3 pl-2 text-label-large font-semibold text-on-tertiary-container max-sm:order-6"
         >
           <IconFamily class="size-4.5" />
           Family
         </span>
-        <OraSleepingIcon v-if="wallet.sleeping" />
-        <div class="ml-auto flex flex-wrap items-center justify-end gap-4">
-          <div class="flex flex-wrap gap-2">
+        <OraSleepingIcon v-if="wallet.sleeping" class="max-sm:order-7" />
+        <span aria-hidden="true" class="order-4 basis-full sm:hidden"></span>
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
+          <div class="flex flex-wrap gap-2 max-sm:order-8 max-sm:flex-1">
             <OraButton
               variant="outlined"
-              class="text-on-surface!"
+              :size="isPhone ? 'm' : 's'"
+              class="text-on-surface! max-sm:flex-1!"
               aria-haspopup="dialog"
               @click="editing.open()"
             >
               <IconPencil />
               Edit wallet
             </OraButton>
+            <!-- A phone adds transactions with the FAB. -->
             <OraButton
+              v-if="!isPhone"
               aria-haspopup="dialog"
               :disabled="wallet.sleeping"
               :title="wallet.sleeping ? 'Wake the wallet up to add a transaction' : undefined"
@@ -163,13 +177,14 @@ function invite(emails: string[]) {
               Add transaction
             </OraButton>
           </div>
-          <OraHeaderActions />
+          <OraHeaderActions class="max-sm:order-3" />
         </div>
       </header>
 
       <OraTabs
         v-if="wallet.family"
         v-model="tab"
+        class="max-sm:*:flex-1 max-sm:*:justify-center"
         label="Wallet sections"
         :panel-id="panelId"
         :options="tabs"
@@ -178,7 +193,7 @@ function invite(emails: string[]) {
       <div :id="panelId" :role="wallet.family ? 'tabpanel' : undefined">
         <div
           v-if="!wallet.family || tab === 'summary'"
-          class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]"
+          class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]"
         >
           <div class="flex min-w-0 flex-col gap-4">
             <WalletBalanceCard
@@ -188,7 +203,10 @@ function invite(emails: string[]) {
               :spending="activity.spending"
             />
 
-            <OraCard class="gap-18 pt-6 pr-8 pb-5 pl-7" aria-labelledby="asset-title">
+            <OraCard
+              class="gap-18 pt-6 pr-8 pb-5 pl-7 max-sm:gap-5 max-sm:px-4"
+              aria-labelledby="asset-title"
+            >
               <div class="flex flex-wrap items-start justify-between gap-4">
                 <div class="flex flex-col gap-1">
                   <h2 id="asset-title" class="text-title-large font-semibold">Asset Summary</h2>
@@ -211,7 +229,7 @@ function invite(emails: string[]) {
               </div>
               <CumulativeChart
                 v-bind="activity.chart"
-                tooltip-above
+                :tooltip-above="!isPhone"
                 :hidden="hidden"
                 label="Cumulative income and expenses from 22 to 29 July"
               />
@@ -231,7 +249,7 @@ function invite(emails: string[]) {
       <OraSnackbar
         v-if="notice"
         action="OK"
-        class="fixed bottom-8 left-1/2 z-30 w-max max-w-[calc(100%-32px)] -translate-x-1/2"
+        class="fixed bottom-8 left-1/2 z-40 w-max max-w-[calc(100%-32px)] -translate-x-1/2 max-sm:bottom-24"
         @action="notice = ''"
       >
         {{ notice }}

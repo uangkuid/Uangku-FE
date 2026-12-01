@@ -10,7 +10,7 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 <template>
   <section
     aria-labelledby="insight-title"
-    class="relative flex flex-wrap items-center gap-6 overflow-hidden rounded-card bg-secondary-container px-7 py-6 text-on-secondary-container"
+    class="relative flex flex-wrap items-center gap-6 overflow-hidden rounded-card bg-secondary-container px-7 py-6 text-on-secondary-container max-sm:gap-3 max-sm:p-5"
   >
     <ShapeScallop class="absolute -top-17.5 -right-15 size-55 text-primary-container opacity-35" />
     <span class="relative flex size-16 flex-none items-center justify-center">
@@ -21,7 +21,7 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
       <div class="flex flex-wrap items-center gap-2">
         <h2 id="insight-title" class="text-title-medium font-semibold">Smart insight</h2>
         <span
-          class="inline-flex h-6 items-center gap-1 rounded-full bg-surface-container-lowest px-2.5 text-label-small font-semibold text-on-surface"
+          class="inline-flex h-6 items-center gap-1 rounded-full bg-surface-container-lowest px-2.5 text-label-small font-semibold text-on-surface max-sm:tracking-normal"
         >
           <IconLock class="size-3" stroke-width="2.4" />
           Calculated on your device

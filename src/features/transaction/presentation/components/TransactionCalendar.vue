@@ -5,16 +5,19 @@ import CalendarMonth from '@/features/transaction/presentation/components/Calend
 import { useSwipePager } from '@/features/transaction/presentation/composables/useSwipePager'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraMonthStrip from '@/core/designsystem/month-strip/OraMonthStrip.vue'
+import OraSelectMenu from '@/core/designsystem/select-menu/OraSelectMenu.vue'
 import { readSpring } from '@/core/designsystem/shared/useListMotion'
 import { FULL_MONTH_NAMES, WEEKDAY_NAMES, type IsoDate } from '@/core/common/date'
 
-const props = defineProps<{
-  year: number
+defineProps<{
+  /** The years to choose from. */
+  years: number[]
   today: IsoDate
   /** The transactions to mark on the days, of any month. */
   entries: { date: IsoDate; amount: number }[]
 }>()
 
+const year = defineModel<number>('year', { required: true })
 /** 0 for January. */
 const month = defineModel<number>('month', { required: true })
 /** The only day listed; none while the whole month is. */
@@ -22,7 +25,7 @@ const day = defineModel<IsoDate | undefined>('day')
 
 const expanded = ref(false)
 
-const gridLabel = computed(() => `${FULL_MONTH_NAMES[month.value]} ${props.year}`)
+const gridLabel = computed(() => `${FULL_MONTH_NAMES[month.value]} ${year.value}`)
 
 function hasMonth(index: number) {
   return index >= 0 && index <= 11
@@ -59,7 +62,7 @@ const neighbours = computed(() =>
 const forward = ref(true)
 // Runs before the DOM is patched, so the pages that are about to move know which way to go.
 watch(
-  () => props.year * 12 + month.value,
+  () => year.value * 12 + month.value,
   (next, previous) => {
     forward.value = next > previous
     // Set on the element itself, as the pages read it before Vue would have patched a style.
@@ -104,6 +107,11 @@ function enterPage(page: Element) {
     aria-label="Calendar"
     class="flex min-w-0 flex-col gap-3.5 rounded-card bg-surface-container-low px-3 pt-5 pb-2 sm:px-5"
   >
+    <div class="flex items-center justify-between gap-3 pl-2">
+      <h2 class="text-title-medium font-semibold">{{ FULL_MONTH_NAMES[month] }}</h2>
+      <OraSelectMenu label="Year" :options="years" :selected="year" @select="year = $event" />
+    </div>
+
     <OraMonthStrip
       class="-mx-2"
       :month="month"

@@ -59,8 +59,8 @@ watch(
 </script>
 
 <!--
-  A modal side sheet with its scrim, for `OraOverlay`. Escape, the scrim and the close button ask to
-  close it. Put `data-autofocus` on the control that takes focus; otherwise the sheet does. Slots:
+  A modal side sheet (a bottom sheet on a phone) with its scrim, for `OraOverlay`. Escape, the scrim,
+  the close button and the phone's drag handle ask to close it. Put `data-autofocus` on the control that takes focus; otherwise the sheet does. Slots:
   default (scrolls), `footer` and `title-end` (beside the title).
 -->
 <template>
@@ -79,7 +79,8 @@ watch(
       :overline="overline"
       :covered="covered"
       tabindex="-1"
-      class="w-[min(480px,calc(100%-32px))] outline-none [transition:translate_var(--motion-default-spatial)] starting:translate-x-[calc(100%+32px)] sheet-leaving:translate-x-[calc(100%+32px)]"
+      class="w-[min(480px,calc(100%-32px))] outline-none [transition:translate_var(--motion-default-spatial),transform_var(--motion-default-spatial)] max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
+      @dismiss="emit('close')"
     >
       <template #title-end><slot name="title-end" /></template>
       <template #action>

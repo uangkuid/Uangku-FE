@@ -8,28 +8,39 @@ import ShapeCookie from './ShapeCookie.vue'
 </script>
 
 <!--
-  Below `split` (not covered by the design) this is a compact banner above the form. The default slot
-  replaces the illustration.
+  Below `split` this is a compact banner above the form (not covered by the design); on a phone, the
+  logo above the illustration. The default slot replaces the illustration.
 -->
 <template>
   <section
-    class="relative flex flex-col justify-between gap-8 overflow-hidden rounded-card bg-primary-container p-6 text-on-primary-container split:rounded-corner-xxl split:p-12"
+    class="relative flex flex-col justify-between gap-8 overflow-hidden rounded-card bg-primary-container p-6 text-on-primary-container max-sm:gap-4 max-sm:overflow-visible max-sm:rounded-none max-sm:bg-transparent max-sm:p-0 split:rounded-corner-xxl split:p-12"
     aria-label="About Uangku"
   >
     <ShapeCookie
-      class="absolute -right-22.5 -bottom-25 size-65 text-tertiary-container opacity-55 split:-right-42.5 split:-bottom-37.5 split:size-140"
+      class="absolute -right-22.5 -bottom-25 size-65 text-tertiary-container opacity-55 max-sm:hidden split:-right-42.5 split:-bottom-37.5 split:size-140"
     />
     <ShapeClover
       class="absolute top-52.5 -left-25 hidden size-75 text-secondary-container opacity-70 split:block"
     />
-    <img :src="logoUrl" alt="Uangku" width="144" height="36" class="relative h-9 w-36 self-start" />
+    <img
+      :src="logoUrl"
+      alt="Uangku"
+      width="144"
+      height="36"
+      class="relative h-9 w-36 self-start max-sm:self-center"
+    />
 
     <!-- Decorative -->
-    <div class="relative hidden self-center split:block" aria-hidden="true">
-      <slot><LockedAccountArt /></slot>
+    <div
+      class="relative hidden self-center max-sm:flex max-sm:justify-center max-sm:self-stretch max-sm:overflow-hidden max-sm:rounded-card max-sm:bg-primary-container max-sm:py-7 split:block"
+      aria-hidden="true"
+    >
+      <div class="max-sm:[zoom:0.82]">
+        <slot><LockedAccountArt /></slot>
+      </div>
     </div>
 
-    <div class="relative flex max-w-130 flex-col gap-4">
+    <div class="relative flex max-w-130 flex-col gap-4 max-sm:hidden">
       <p class="font-display text-headline-medium font-semibold split:text-display-medium">
         Your money,<br />your eyes only.
       </p>

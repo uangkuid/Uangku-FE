@@ -6,15 +6,18 @@ import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 const { net, income, expense, savingsRate } = reportData
 const rate = `${savingsRate.toLocaleString('id-ID')}%`
 
-const cardClasses = 'flex flex-col gap-2 rounded-corner-xl p-6'
-const figureClasses = 'font-display text-headline-large font-bold tabular-nums'
+const cardClasses = 'flex flex-col gap-2 rounded-corner-xl p-6 max-sm:p-4'
+const figureClasses =
+  'font-display text-headline-large font-bold tabular-nums max-sm:text-[18px] max-sm:leading-7 max-sm:font-bold max-sm:whitespace-nowrap'
 const pillClasses =
   'inline-flex h-7 items-center self-start rounded-full px-3 text-label-medium font-semibold'
 </script>
 
 <!-- The month in four figures. -->
 <template>
-  <dl class="grid grid-cols-[repeat(auto-fit,minmax(min(230px,100%),1fr))] gap-4">
+  <dl
+    class="grid grid-cols-[repeat(auto-fit,minmax(min(230px,100%),1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2.5"
+  >
     <div class="bg-primary text-on-primary" :class="cardClasses">
       <dt class="text-label-large">Net cashflow</dt>
       <dd :class="figureClasses">{{ formatSignedRupiah(net) }}</dd>

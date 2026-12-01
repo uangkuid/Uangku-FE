@@ -50,7 +50,7 @@ const { as = 'button' } = defineProps<{
     </template>
     <template #supporting>{{ notes }}</template>
     <template #trailing>
-      <span class="flex flex-wrap items-center gap-2.5 sm:flex-col sm:items-end">
+      <span class="flex flex-col items-end gap-2.5">
         <span class="text-label-small font-semibold text-on-surface-variant">{{ date }}</span>
         <span class="inline-flex items-center gap-1.5">
           <FamilyIcon v-if="family" />

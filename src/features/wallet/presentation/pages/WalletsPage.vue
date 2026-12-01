@@ -13,6 +13,7 @@ import OraButtonGroup from '@/core/designsystem/button-group/OraButtonGroup.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
+import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import { familyData } from '@/features/family/data/prototype/family'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
@@ -28,6 +29,7 @@ const filterOptions: { value: Filter; label: string }[] = [
 const router = useRouter()
 const wallets = useWalletsStore()
 const create = useOverlay()
+const isPhone = useIsPhone()
 
 const filter = ref<Filter>('all')
 const search = ref('')
@@ -59,8 +61,8 @@ function showWallet(id: string) {
 
 <template>
   <OraPageShell>
-    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 sm:px-10">
-      <div class="mx-auto flex max-w-310 flex-col gap-6">
+    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
+      <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-4">
         <OraPageHeader
           :overline="`${wallets.list.length} wallets · ${familyCount} shared with ${familyData.name}`"
           title="Wallet"
@@ -73,27 +75,34 @@ function showWallet(id: string) {
 
         <WalletTotalCard :wallets="wallets.list" />
 
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
           <OraSearchField
             v-model="search"
             variant="filled"
-            class="flex-[1_1_320px]"
+            class="sm:flex-[1_1_320px]"
             label="Search wallets"
             placeholder="Search wallet"
           />
           <OraButtonGroup
             label="Filter wallets"
             size="m"
+            :fill="isPhone"
             :options="filterOptions"
             :selected="filter"
             @select="filter = $event"
           />
         </div>
 
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5">
+        <ul
+          class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5 max-sm:gap-3"
+        >
           <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
           <li class="flex">
-            <AddWalletTile label="Add a wallet" @click="create.open()" />
+            <AddWalletTile
+              label="Add a wallet"
+              class="max-sm:min-h-20 max-sm:flex-row max-sm:justify-start max-sm:gap-3.5 max-sm:p-3.5"
+              @click="create.open()"
+            />
           </li>
         </ul>
 

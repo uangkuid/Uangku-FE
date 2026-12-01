@@ -47,14 +47,11 @@ const {
       message
     }}</OraBanner>
 
-    <OraIconButton
-      v-if="step === 'unlock' && !isLocked"
-      label="Back to email"
-      class="-mb-2 -ml-2 self-start text-on-surface!"
-      @click="backToEmail"
-    >
-      <IconArrowLeft />
-    </OraIconButton>
+    <template v-if="step === 'unlock' && !isLocked" #back>
+      <OraIconButton label="Back to email" class="text-on-surface!" @click="backToEmail">
+        <IconArrowLeft />
+      </OraIconButton>
+    </template>
 
     <StepProgress :current="step === 'email' ? 1 : 2" :total="2" />
 
@@ -64,7 +61,9 @@ const {
       novalidate
       @submit.prevent="onContinue"
     >
-      <h1 class="text-headline-medium font-medium">Welcome Back to Uangku</h1>
+      <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
+        Welcome Back to Uangku
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         Your journey to smarter financial management continues. Log in to access your personalized
         dashboard.
@@ -99,7 +98,9 @@ const {
     </form>
 
     <form v-else class="flex flex-col gap-4.5" novalidate @submit.prevent="onSignIn">
-      <h1 class="text-headline-medium font-medium">Unlock your data</h1>
+      <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
+        Unlock your data
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         <template v-if="isLocked">
           You're still signed in, but your data stays locked after the page reloads.

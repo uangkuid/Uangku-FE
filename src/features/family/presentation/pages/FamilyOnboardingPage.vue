@@ -9,12 +9,14 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 </script>
 
 <template>
-  <FamilyFlowLayout>
+  <FamilyFlowLayout phone-title="Family">
     <template #panel><FamilyNetworkPanel :badge="IconPlus" /></template>
 
-    <span class="text-label-large text-on-surface-variant">Family</span>
-    <div class="-mt-3 flex flex-col gap-4">
-      <h1 class="font-display text-display-small font-bold">
+    <span class="text-label-large text-on-surface-variant max-sm:hidden">Family</span>
+    <div class="-mt-3 flex flex-col gap-4 max-sm:mt-0">
+      <h1
+        class="font-display text-display-small font-bold max-sm:text-headline-small max-sm:font-bold"
+      >
         Create Your Family, Share Your Finances
       </h1>
       <p class="text-body-large text-on-surface-variant">

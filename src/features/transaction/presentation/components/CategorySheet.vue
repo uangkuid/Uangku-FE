@@ -78,16 +78,17 @@ watch(
     title="Category"
     :overline="`New transaction · ${typeName}`"
     :inert="!open || undefined"
-    class="z-10 w-[min(460px,calc(100%-32px))] sheet-leaving:translate-x-[calc(100%+32px)]"
+    class="z-10 w-[min(460px,calc(100%-32px))] max-sm:max-h-[calc(100%-64px)]! max-sm:sheet-leaving:translate-y-full sm:sheet-leaving:translate-x-[calc(100%+32px)]"
     :class="
       open
-        ? '[transition:translate_var(--motion-default-spatial)]'
-        : 'invisible translate-x-[calc(100%+32px)] [transition:translate_var(--motion-default-spatial),visibility_0s_linear_500ms]'
+        ? '[transition:translate_var(--motion-default-spatial),transform_var(--motion-default-spatial)]'
+        : 'invisible max-sm:translate-y-full sm:translate-x-[calc(100%+32px)] [transition:translate_var(--motion-default-spatial),transform_var(--motion-default-spatial),visibility_0s_linear_500ms]'
     "
+    @dismiss="emit('close')"
   >
     <span
       aria-hidden="true"
-      class="absolute top-1/2 left-2 -mt-5 h-10 w-1 rounded-full bg-outline-variant"
+      class="absolute top-1/2 left-2 -mt-5 h-10 w-1 rounded-full bg-outline-variant max-sm:hidden"
     ></span>
 
     <ul

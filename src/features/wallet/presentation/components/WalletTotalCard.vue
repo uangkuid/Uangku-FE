@@ -34,7 +34,7 @@ const shares = computed(() =>
 <template>
   <OraCard
     variant="primary"
-    class="relative flex-row! flex-wrap items-end justify-between gap-6 overflow-hidden p-7"
+    class="relative flex-row! flex-wrap items-end justify-between gap-6 overflow-hidden p-7 max-sm:gap-4 max-sm:p-5"
     aria-labelledby="total-title"
   >
     <ShapeScallop class="absolute -bottom-37.5 -left-20 size-75 opacity-16" />

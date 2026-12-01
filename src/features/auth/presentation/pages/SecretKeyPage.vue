@@ -36,19 +36,25 @@ const facts = [
   <AuthLayout>
     <template #art><SecretKeyArt /></template>
 
-    <OraIconButton
-      :as="RouterLink"
-      :to="{ name: 'verify-email' }"
-      label="Back to email verification"
-      class="-mb-2 -ml-2 self-start text-on-surface!"
-    >
-      <IconArrowLeft />
-    </OraIconButton>
+    <template #back>
+      <OraIconButton
+        :as="RouterLink"
+        :to="{ name: 'verify-email' }"
+        label="Back to email verification"
+        class="text-on-surface!"
+      >
+        <IconArrowLeft />
+      </OraIconButton>
+    </template>
 
     <StepProgress :current="3" :total="4" />
 
     <div class="flex flex-col gap-4">
-      <h1 class="text-headline-medium font-semibold">Generate Secret Key</h1>
+      <h1
+        class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+      >
+        Generate Secret Key
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         At Uangku, your data is safeguarded with unmatched security. Here's how it works:
       </p>

@@ -14,10 +14,12 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
+import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 
 const CODE_LENGTH = 8
 
 const route = useRoute()
+const isPhone = useIsPhone()
 const states: CameraState[] = ['prompt', 'scanning', 'found', 'denied']
 /** `?camera=prompt` and `?camera=denied` show the states that a real camera would lead to. */
 const camera = ref<CameraState>(states.find((state) => state === route.query.camera) ?? 'scanning')
@@ -42,7 +44,7 @@ const canContinue = computed(() => complete.value || camera.value === 'found')
 
 <template>
   <FamilyFlowLayout>
-    <template #panel><QrScanner v-model="camera" /></template>
+    <template v-if="!isPhone" #panel><QrScanner v-model="camera" /></template>
 
     <OraIconButton
       :as="RouterLink"
@@ -55,13 +57,20 @@ const canContinue = computed(() => complete.value || camera.value === 'found')
     <StepProgress :current="1" :total="3" />
 
     <div class="flex flex-col gap-4">
-      <h1 class="text-headline-medium font-semibold">Scan Family QR</h1>
+      <h1
+        class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+      >
+        Scan Family QR
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         Ask the family admin to open
         <strong class="font-semibold text-on-surface">Family › Invite member</strong> and show you
         their QR code. Hold it in front of your camera.
       </p>
     </div>
+
+    <!-- Beside the content on a wide window; in it on a phone. -->
+    <QrScanner v-if="isPhone" v-model="camera" />
 
     <OraDivider>or enter an invite code</OraDivider>
 

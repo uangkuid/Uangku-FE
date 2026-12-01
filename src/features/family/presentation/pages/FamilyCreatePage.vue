@@ -50,8 +50,12 @@ function submit() {
     </OraIconButton>
     <StepProgress :current="1" :total="2" />
 
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <h1 class="text-headline-medium font-semibold">Create Family</h1>
+    <form class="flex flex-col gap-4 max-sm:flex-1" novalidate @submit.prevent="submit">
+      <h1
+        class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+      >
+        Create Family
+      </h1>
       <p class="text-body-large text-on-surface-variant">
         Create a Family to securely share wallets and transactions with up to 5 members. Keep your
         finances transparent while ensuring privacy and security.
@@ -80,14 +84,14 @@ function submit() {
         </span>
       </div>
 
-      <OraButton v-if="phase === 'idle'" type="submit" size="m" class="mt-2">
+      <OraButton v-if="phase === 'idle'" type="submit" size="m" class="mt-2 max-sm:mt-auto">
         Create Family
       </OraButton>
-      <OraBusyStatus v-else-if="phase === 'busy'" class="mt-2">
+      <OraBusyStatus v-else-if="phase === 'busy'" class="mt-2 max-sm:mt-auto">
         Generating Family Secret Key…
       </OraBusyStatus>
       <template v-else>
-        <OraBanner tone="success" role="status" class="mt-2">
+        <OraBanner tone="success" role="status" class="mt-2 max-sm:mt-auto">
           <strong class="font-semibold">{{ name.trim() }} created.</strong> Its Secret Key was
           generated on this device.
         </OraBanner>

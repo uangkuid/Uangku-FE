@@ -46,7 +46,8 @@ const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
       </li>
     </ul>
 
-    <OraButton :as="RouterLink" :to="{ name: 'report' }" class="self-start">
+    <!-- A phone has the report in its bottom navigation. -->
+    <OraButton :as="RouterLink" :to="{ name: 'report' }" class="self-start max-sm:hidden">
       Open report
       <IconChevronRight />
     </OraButton>

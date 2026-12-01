@@ -7,6 +7,11 @@ import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import { userInitials } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 
+defineProps<{
+  /** Smaller buttons, for a phone header that is short of room. */
+  compact?: boolean
+}>()
+
 const session = useSessionStore()
 const name = computed(() => session.user?.name ?? '')
 const initials = computed(() => userInitials(name.value))
@@ -21,15 +26,17 @@ const initials = computed(() => userInitials(name.value))
     <OraIconButton
       label="Notifications, 1 unread"
       title="Notifications"
+      :size="compact ? 'xs' : 's'"
       class="bg-surface-container-high text-on-surface!"
     >
       <IconBell />
-      <OraBadge class="absolute top-2 right-2" />
+      <OraBadge class="absolute" :class="compact ? 'top-1 right-1' : 'top-2 right-2'" />
     </OraIconButton>
     <OraIconButton
       :as="ComingSoonLink"
       :label="`Account, ${name}`"
       :title="name"
+      :size="compact ? 'xs' : 's'"
       class="bg-primary-container text-on-primary-container!"
     >
       <span aria-hidden="true" class="text-title-medium font-semibold">{{ initials }}</span>

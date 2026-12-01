@@ -216,9 +216,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       title="New transaction"
       overline="Transactions"
       :covered="categoriesOpen"
-      class="w-[min(580px,calc(100%-32px))] origin-right [transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial)] starting:translate-x-[calc(100%+32px)] sheet-leaving:translate-x-[calc(100%+32px)]"
-      :class="categoriesOpen && '-translate-x-10 scale-94'"
+      class="w-[min(580px,calc(100%-32px))] [transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial)] max-sm:origin-top max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:origin-right sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
+      :class="categoriesOpen && 'max-sm:scale-95 sm:-translate-x-10 sm:scale-94'"
       @uncover="categoriesOpen = false"
+      @dismiss="emit('close')"
     >
       <template #action>
         <OraIconButton

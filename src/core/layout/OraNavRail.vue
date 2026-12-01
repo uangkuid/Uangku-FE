@@ -1,50 +1,18 @@
 <script setup lang="ts">
-import { inject, type Component } from 'vue'
+import { inject } from 'vue'
 import { storeToRefs } from 'pinia'
-import { routeLocationKey, RouterLink, type RouteLocationRaw } from 'vue-router'
+import { routeLocationKey, RouterLink } from 'vue-router'
 import logoUrl from '@/assets/uangku-logo.svg'
-import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
-import IconHome from '@/core/designsystem/icons/IconHome.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import IconMenu from '@/core/designsystem/icons/IconMenu.vue'
 import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
-import IconReport from '@/core/designsystem/icons/IconReport.vue'
-import IconTransactions from '@/core/designsystem/icons/IconTransactions.vue'
-import IconUser from '@/core/designsystem/icons/IconUser.vue'
-import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
+import { mainNavItems, sharedNavItems, type NavItem } from '@/core/layout/navItems'
 import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraFab from '@/core/designsystem/fab/OraFab.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraNavRailItem from '@/core/designsystem/nav-rail-item/OraNavRailItem.vue'
-import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
-import type { NavSection } from '@/core/layout/navSection'
 import { useNavRailStore } from '@/core/layout/navRail'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
-
-interface NavItem {
-  label: string
-  icon: Component
-  /** Absent while the screen is not built. */
-  to?: RouteLocationRaw
-  /** The screens that mark this item as current. */
-  section?: NavSection
-}
-
-const mainItems: NavItem[] = [
-  { label: 'Home', icon: IconHome, to: { name: 'home' }, section: 'home' },
-  {
-    label: 'Transactions',
-    icon: IconTransactions,
-    to: { name: 'transactions' },
-    section: 'transactions',
-  },
-  { label: 'Wallet', icon: IconWallet, to: { name: 'wallets' }, section: 'wallets' },
-  { label: 'Report', icon: IconReport, to: { name: 'report' }, section: 'report' },
-]
-const sharedItems: NavItem[] = [
-  { label: 'Family', icon: IconFamily, to: { name: 'family' }, section: 'family' },
-  { label: 'My Account', icon: IconUser },
-]
 
 const transactionForm = useTransactionFormStore()
 /** `useRoute`, but silent where the rail is mounted without a router. */
@@ -52,7 +20,7 @@ const route = inject(routeLocationKey, undefined)
 
 /** A `RouterLink` marks only its own route; a section also covers the screens under it. */
 function currentAttrs(item: NavItem) {
-  return item.section && route?.meta.section === item.section ? { 'aria-current': 'page' } : {}
+  return route?.meta.section === item.section ? { 'aria-current': 'page' } : {}
 }
 
 /** Collapsed (icons over labels) or expanded (96px or 240px wide). */
@@ -95,7 +63,7 @@ const { expanded } = storeToRefs(useNavRailStore())
     </OraFab>
 
     <div class="flex w-full flex-col" :class="expanded ? 'gap-0.5' : 'gap-1'">
-      <template v-for="(items, group) in [mainItems, sharedItems]" :key="group">
+      <template v-for="(items, group) in [mainNavItems, sharedNavItems]" :key="group">
         <template v-if="group === 1">
           <OraDivider :class="expanded ? 'mx-4 my-2' : 'my-1 w-10 self-center!'" />
           <span
@@ -109,8 +77,8 @@ const { expanded } = storeToRefs(useNavRailStore())
         <OraNavRailItem
           v-for="item in items"
           :key="item.label"
-          :as="item.to ? RouterLink : ComingSoonLink"
-          v-bind="{ ...(item.to ? { to: item.to } : {}), ...currentAttrs(item) }"
+          :as="RouterLink"
+          v-bind="{ to: item.to, ...currentAttrs(item) }"
           :icon="item.icon"
           :label="item.label"
           :expanded="expanded"

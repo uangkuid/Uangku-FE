@@ -23,7 +23,7 @@ const authors: Record<MemberKey, { name: string; color: string }> = {
 </script>
 
 <template>
-  <OraCard class="gap-4 px-4 pt-6 pb-4" aria-labelledby="last-title">
+  <OraCard class="gap-4 px-4 pt-6 pb-4 max-sm:px-2" aria-labelledby="last-title">
     <div class="flex items-start justify-between gap-3 px-2">
       <div class="flex flex-col gap-1">
         <h2 id="last-title" class="text-title-large font-semibold">Last Transactions</h2>
@@ -41,7 +41,9 @@ const authors: Record<MemberKey, { name: string; color: string }> = {
         <template #leading>
           <CategoryIcon :category="transaction.category" />
         </template>
-        <template #headline>{{ transaction.categoryName }}</template>
+        <template #headline>
+          <span class="block truncate max-sm:text-[14px]">{{ transaction.categoryName }}</span>
+        </template>
         <template #supporting>
           <span
             v-if="showAuthor"
@@ -57,7 +59,7 @@ const authors: Record<MemberKey, { name: string; color: string }> = {
         <template #trailing>
           <span class="flex flex-col gap-0.5">
             <span
-              class="text-title-medium font-semibold whitespace-nowrap tabular-nums"
+              class="text-title-medium font-semibold whitespace-nowrap tabular-nums max-sm:text-label-large max-sm:font-semibold"
               :class="transaction.amount < 0 ? 'text-error' : 'text-success'"
             >
               {{ hidden ? 'Rp ••••' : formatSignedRupiah(transaction.amount) }}

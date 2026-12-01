@@ -47,7 +47,7 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">
+  <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">
     <OraCard class="gap-4 px-4 pt-6 pb-4" aria-labelledby="members-title">
       <div class="flex flex-wrap items-center justify-between gap-3 px-2">
         <div class="flex flex-col gap-1">
@@ -58,7 +58,11 @@ const rows = computed(() =>
             Everyone here can see and add transactions to this wallet.
           </p>
         </div>
-        <OraButton aria-haspopup="dialog" @click="$emit('add')">
+        <OraButton
+          aria-haspopup="dialog"
+          class="max-sm:-ml-3 max-sm:bg-transparent! max-sm:text-primary!"
+          @click="$emit('add')"
+        >
           <IconUserPlus />
           Add member
         </OraButton>
@@ -94,7 +98,11 @@ const rows = computed(() =>
       </OraList>
     </OraCard>
 
-    <OraCard variant="tertiary" class="gap-4 p-6" aria-labelledby="share-title">
+    <OraCard
+      variant="tertiary"
+      class="gap-4 p-6 max-sm:order-first max-sm:p-5"
+      aria-labelledby="share-title"
+    >
       <h2 id="share-title" class="text-title-large font-semibold">Spending by member</h2>
       <div v-for="member in rows" :key="member.email" class="flex flex-col gap-1.5">
         <div class="flex justify-between gap-2 text-label-large">

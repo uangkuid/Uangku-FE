@@ -60,18 +60,33 @@ function showWallet(id: string) {
 
 <template>
   <OraPageShell>
-    <main class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-8 pb-14 sm:px-10">
-      <header class="flex flex-wrap items-center justify-between gap-4">
-        <div class="flex flex-col gap-1">
-          <span class="inline-flex items-center gap-2 text-label-large text-on-surface-variant">
-            <FamilyIcon />
+    <main
+      class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-8 pb-14 max-sm:gap-4 max-sm:pt-3 max-sm:pb-24 sm:px-10"
+    >
+      <header
+        class="flex flex-wrap items-center justify-between gap-4 max-sm:gap-x-2 max-sm:gap-y-3"
+      >
+        <div class="flex flex-col gap-1 max-sm:min-w-0 max-sm:flex-1 max-sm:gap-0">
+          <span
+            class="inline-flex items-center gap-2 text-label-large text-on-surface-variant max-sm:text-body-small"
+          >
+            <FamilyIcon class="max-sm:hidden" />
             Family · {{ members.length }} members
           </span>
-          <h1 class="font-display text-display-small font-bold">{{ familyData.name }}</h1>
+          <h1
+            class="font-display text-display-small font-bold max-sm:text-title-large max-sm:font-bold"
+          >
+            {{ familyData.name }}
+          </h1>
         </div>
-        <div class="ml-auto flex flex-wrap items-center justify-end gap-4">
-          <div class="flex gap-2">
-            <OraButton variant="tonal" aria-haspopup="dialog" @click="invite.open()">
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
+          <div class="flex gap-2 max-sm:order-last max-sm:basis-full">
+            <OraButton
+              variant="tonal"
+              class="max-sm:flex-1!"
+              aria-haspopup="dialog"
+              @click="invite.open()"
+            >
               <IconUserPlus />
               Invite member
             </OraButton>
@@ -90,7 +105,7 @@ function showWallet(id: string) {
 
       <section
         aria-label="Family balance"
-        class="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container px-9 py-8 text-on-primary-container"
+        class="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container px-9 py-8 text-on-primary-container max-sm:flex-col max-sm:items-stretch max-sm:gap-4 max-sm:rounded-card max-sm:p-5"
       >
         <ShapeBlob class="absolute -top-30 -right-15 size-80 text-tertiary-container opacity-45" />
         <div class="relative flex flex-col gap-2">
@@ -117,8 +132,8 @@ function showWallet(id: string) {
             <span>this week</span>
           </span>
         </div>
-        <div class="relative flex flex-col items-end gap-3">
-          <ul aria-label="Members" class="flex -space-x-3">
+        <div class="relative flex flex-col items-end gap-3 max-sm:items-stretch">
+          <ul aria-label="Members" class="flex -space-x-3 max-sm:self-start">
             <li v-for="(member, index) in members" :key="member" :title="member">
               <span class="sr-only">{{ member }}</span>
               <OraAvatar
@@ -151,8 +166,11 @@ function showWallet(id: string) {
           </div>
           <OraButton :as="RouterLink" :to="{ name: 'wallets' }" variant="text">See all</OraButton>
         </div>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3">
-          <li v-for="wallet in shared" :key="wallet.id" class="flex">
+        <!-- On a phone the wallets form a row that is swiped sideways. -->
+        <ul
+          class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3 max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]"
+        >
+          <li v-for="wallet in shared" :key="wallet.id" class="flex max-sm:w-52 max-sm:flex-none">
             <RouterLink
               :to="{ name: 'wallet', params: { id: wallet.id } }"
               class="state-layer focus-ring transition-morph flex w-full flex-col justify-between gap-4 rounded-corner-xl bg-surface-container-low px-5 pt-5 pb-4.5 inset-ring inset-ring-outline-variant active:rounded-corner-lg"
@@ -167,7 +185,7 @@ function showWallet(id: string) {
               <span class="flex flex-col gap-0.5">
                 <span class="text-label-medium text-on-surface-variant">{{ wallet.kind }}</span>
                 <OraMaskedAmount
-                  class="font-display text-headline-small font-bold tabular-nums"
+                  class="font-display text-headline-small font-bold whitespace-nowrap tabular-nums max-sm:text-title-large max-sm:font-bold"
                   :value="formatRupiah(wallet.balance)"
                   :mask="MASK"
                   :masked="hidden"
@@ -175,14 +193,20 @@ function showWallet(id: string) {
               </span>
             </RouterLink>
           </li>
-          <li class="flex">
-            <AddWalletTile label="Add family wallet" @click="create.open()" />
+          <li class="flex max-sm:w-52 max-sm:flex-none">
+            <AddWalletTile
+              label="Add family wallet"
+              class="max-sm:min-h-0"
+              @click="create.open()"
+            />
           </li>
         </ul>
       </section>
 
-      <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <OraCard class="gap-4 px-6 pt-6 pb-5" aria-labelledby="chart-title">
+      <div
+        class="grid grid-cols-1 items-start gap-6 max-sm:gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+      >
+        <OraCard class="gap-4 px-6 pt-6 pb-5 max-sm:px-4" aria-labelledby="chart-title">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex flex-col gap-0.5">
               <h2 id="chart-title" class="text-title-large font-semibold">Family asset summary</h2>
@@ -209,7 +233,7 @@ function showWallet(id: string) {
           />
         </OraCard>
 
-        <OraCard class="gap-3 px-4 pt-6 pb-4" aria-labelledby="top-title">
+        <OraCard class="gap-3 px-4 pt-6 pb-4 max-sm:px-2" aria-labelledby="top-title">
           <div class="flex items-center justify-between gap-3 px-2">
             <div class="flex flex-col gap-0.5">
               <h2 id="top-title" class="text-title-large font-semibold">Top transactions</h2>
