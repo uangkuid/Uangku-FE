@@ -32,6 +32,54 @@ export default defineConfigWithVueTs(
     files: ['src/**/__tests__/*'],
   },
 
+  // Clean Architecture boundaries, standing in for Gradle module boundaries.
+  {
+    name: 'app/layers/core',
+    files: ['src/core/**/*.{ts,vue}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['@/features/*', '@/app/*'], message: 'core must not depend on features or app.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    name: 'app/layers/domain',
+    files: ['src/features/*/domain/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['vue', 'pinia', 'vue-router', '@uangku/core-crypto'],
+          patterns: [
+            {
+              group: ['**/data/**', '**/presentation/**', '@/app/*'],
+              message: 'domain is plain TypeScript and depends on nothing but core/model.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    name: 'app/layers/data',
+    files: ['src/features/*/data/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['**/presentation/**', '@/app/*'], message: 'data must not depend on presentation.' },
+          ],
+        },
+      ],
+    },
+  },
+
   ...pluginOxlint.buildFromOxlintConfigFile('.oxlintrc.json'),
 
   skipFormatting,

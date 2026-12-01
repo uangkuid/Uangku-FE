@@ -1,0 +1,35 @@
+import type { User } from '@/core/model'
+
+export interface Credentials {
+  email: string
+  password: string
+  /** Already normalized and checked with `isSecretKey`. */
+  secretKey: string
+}
+
+/** The session with the backend. Every method throws `AuthFailure`. */
+export interface AuthRepository {
+  /**
+   * Asks the server whether this browser still has a session, after a load. Returns the user, whose
+   * data stays locked until `signIn`, or null when there is no session.
+   */
+  restoreSession(): Promise<User | null>
+
+  /** Signs in and unlocks the keys. Also unlocks a restored (locked) session. */
+  signIn(credentials: Credentials): Promise<User>
+
+  /** Ends the session on the server and in this tab. */
+  signOut(): Promise<void>
+}
+
+/** The Secret Key a user chose to remember on this device, kept encrypted. */
+export interface SecretKeyRepository {
+  /** Whether a key is remembered for `email`, without reading it. */
+  has(email: string): boolean
+  /** The key, or null when there is none or it can no longer be read (it is then forgotten). */
+  find(email: string): Promise<string | null>
+  /** Best effort: never throws, and stores nothing when the device can't keep it encrypted. */
+  remember(email: string, secretKey: string): Promise<void>
+  /** Forgets the key, if it belongs to `email`. */
+  forget(email: string): Promise<void>
+}

@@ -1,0 +1,38 @@
+import { useSessionStore } from '@/core/session/sessionStore'
+import { refreshAccessToken } from '@/core/session/tokenRefresher'
+import { ApiError } from './ApiError'
+import { sendRequest, type Envelope, type RequestOptions } from './http'
+
+/**
+ * A signed-in request, like an OkHttp client with an `Authenticator`: it sends the access token and,
+ * when the server answers 401, refreshes the token once (shared by every request that hit 401 at the
+ * same time) and repeats the request once.
+ *
+ * `/auth/*` endpoints are never refreshed: login answers 400, and refresh and logout handle their
+ * own 401 (`docs/api-contract.md` §2.3).
+ */
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<Envelope<T>> {
+  const session = useSessionStore()
+  const usedToken = session.accessToken
+
+  try {
+    return await sendRequest<T>(path, withBearer(options, usedToken))
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401 || path.startsWith('/auth/')) {
+      throw error
+    }
+    // Another request may have refreshed the token while this one was in flight.
+    if (!session.accessToken || session.accessToken === usedToken) {
+      if ((await refreshAccessToken()) === 'signedOut') throw error
+    }
+    return sendRequest<T>(path, withBearer(options, session.accessToken))
+  }
+}
+
+function withBearer(options: RequestOptions, token: string | null): RequestOptions {
+  if (!token) return options
+  return { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } }
+}

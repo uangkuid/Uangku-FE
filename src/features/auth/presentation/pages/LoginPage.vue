@@ -1,0 +1,207 @@
+<script setup lang="ts">
+import { RouterLink } from 'vue-router'
+import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
+import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
+import { useLoginForm } from '@/features/auth/presentation/composables/useLoginForm'
+import IconApple from '@/core/designsystem/icons/IconApple.vue'
+import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
+import IconEye from '@/core/designsystem/icons/IconEye.vue'
+import IconGoogle from '@/core/designsystem/icons/IconGoogle.vue'
+import IconKey from '@/core/designsystem/icons/IconKey.vue'
+import IconMail from '@/core/designsystem/icons/IconMail.vue'
+import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
+import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
+import OraButton from '@/core/designsystem/button/OraButton.vue'
+import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
+import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
+import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
+
+const {
+  step,
+  email,
+  password,
+  secretKey,
+  remember,
+  useAnotherKey,
+  showPassword,
+  busy,
+  isLocked,
+  usesRememberedKey,
+  emailError,
+  passwordError,
+  secretKeyError,
+  message,
+  hasFailure,
+  onContinue,
+  backToEmail,
+  changeAccount,
+  onSignIn,
+} = useLoginForm()
+</script>
+
+<template>
+  <AuthLayout>
+    <OraBanner v-if="message && step === 'email'" tone="error" role="alert">{{
+      message
+    }}</OraBanner>
+
+    <template v-if="step === 'unlock' && !isLocked" #back>
+      <OraIconButton label="Back to email" class="text-on-surface!" @click="backToEmail">
+        <IconArrowLeft />
+      </OraIconButton>
+    </template>
+
+    <StepProgress :current="step === 'email' ? 1 : 2" :total="2" />
+
+    <form
+      v-if="step === 'email'"
+      class="flex flex-col gap-4.5"
+      novalidate
+      @submit.prevent="onContinue"
+    >
+      <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
+        Welcome Back to Uangku
+      </h1>
+      <p class="text-body-large text-on-surface-variant">
+        Your journey to smarter financial management continues. Log in to access your personalized
+        dashboard.
+      </p>
+
+      <OraButton variant="outlined" size="m">
+        <IconGoogle />
+        <span class="flex-1 pr-8.5 text-center">Sign in with Google</span>
+      </OraButton>
+      <OraButton variant="outlined" size="m">
+        <IconApple />
+        <span class="flex-1 pr-8.5 text-center">Sign in with Apple</span>
+      </OraButton>
+
+      <OraDivider>OR</OraDivider>
+
+      <OraTextField
+        id="email"
+        v-model="email"
+        label="Email"
+        type="email"
+        inputmode="email"
+        autocomplete="username"
+        placeholder="Enter your email address"
+        required
+        :error="emailError"
+      >
+        <template #icon><IconMail /></template>
+      </OraTextField>
+
+      <OraButton type="submit" size="m">Continue</OraButton>
+    </form>
+
+    <form v-else class="flex flex-col gap-4.5" novalidate @submit.prevent="onSignIn">
+      <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
+        Unlock your data
+      </h1>
+      <p class="text-body-large text-on-surface-variant">
+        <template v-if="isLocked">
+          You're still signed in, but your data stays locked after the page reloads.
+        </template>
+        Enter your password and secret key. Both stay on this device and are never sent to us.
+      </p>
+
+      <OraTextField
+        id="locked-email"
+        :model-value="email.trim()"
+        label="Email"
+        type="email"
+        autocomplete="username"
+        required
+        readonly
+      >
+        <template #icon><IconMail /></template>
+        <template #trailing>
+          <OraDivider vertical />
+          <OraButton
+            v-if="isLocked"
+            variant="text"
+            aria-label="Not you? Sign out"
+            :disabled="busy"
+            @click="changeAccount"
+          >
+            Sign out
+          </OraButton>
+          <OraButton v-else variant="text" aria-label="Change email" @click="backToEmail">
+            Change
+          </OraButton>
+        </template>
+      </OraTextField>
+
+      <OraTextField
+        id="password"
+        v-model="password"
+        label="Password"
+        :type="showPassword ? 'text' : 'password'"
+        autocomplete="current-password"
+        placeholder="Enter your password"
+        required
+        :error="passwordError"
+      >
+        <template #icon><IconPassword /></template>
+        <template #trailing>
+          <OraIconButton
+            :label="showPassword ? 'Hide password' : 'Show password'"
+            :selected="showPassword"
+            @click="showPassword = !showPassword"
+          >
+            <IconEye :off="showPassword" />
+          </OraIconButton>
+        </template>
+      </OraTextField>
+
+      <div
+        v-if="usesRememberedKey"
+        class="flex items-center gap-3 rounded-field bg-surface-container-high py-2 pr-2 pl-4 text-body-medium"
+      >
+        <IconKey class="size-5 text-on-surface-variant" />
+        <span class="flex-1">Secret Key saved on this device</span>
+        <OraButton variant="text" @click="useAnotherKey = true">Use another</OraButton>
+      </div>
+      <template v-else>
+        <OraTextField
+          id="secret-key"
+          v-model="secretKey"
+          label="Secret Key"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
+          required
+          :error="secretKeyError"
+        >
+          <template #icon><IconKey /></template>
+        </OraTextField>
+        <label class="-my-2 -ml-2.5 flex items-center gap-1 text-body-medium">
+          <OraCheckbox v-model="remember" />
+          Remember Secret Key on this device
+        </label>
+      </template>
+
+      <OraBusyStatus v-if="busy">Unlocking your data…</OraBusyStatus>
+      <OraButton v-else type="submit" size="m">Sign in</OraButton>
+
+      <OraBanner v-if="message" tone="error" :role="hasFailure ? 'alert' : undefined">
+        {{ message }}
+      </OraBanner>
+    </form>
+
+    <p class="mt-1 text-center text-body-medium text-on-surface-variant">
+      New to Uangku?
+      <RouterLink
+        :to="{ name: 'register' }"
+        class="focus-ring rounded-corner-xs text-label-large font-semibold text-primary hover:underline"
+      >
+        Create account
+      </RouterLink>
+    </p>
+  </AuthLayout>
+</template>

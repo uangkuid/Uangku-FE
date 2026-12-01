@@ -1,0 +1,31 @@
+import type { AuthError } from '../domain/model/AuthError'
+
+export const UNREACHABLE_NOTICE = "We couldn't reach Uangku. Check your connection and try again."
+
+/** The message the login screen shows for each failure. */
+export function authErrorMessage(error: AuthError, usedRememberedKey = false): string {
+  switch (error.kind) {
+    case 'invalidCredentials':
+      return usedRememberedKey
+        ? 'Email, password or the Secret Key saved on this device is incorrect. If you changed your Secret Key, use another one.'
+        : 'Email, password or Secret Key is incorrect.'
+    case 'accountDisabled':
+      return error.message
+    case 'rateLimited':
+      return error.retryAfter
+        ? `Too many attempts. Try again in ${error.retryAfter} seconds.`
+        : 'Too many attempts. Try again in a minute.'
+    case 'unreachable':
+      return UNREACHABLE_NOTICE
+    case 'keysUnreadable':
+      return "Signed in, but your encryption keys couldn't be opened. Contact support."
+    case 'invalidSecretKey':
+      return 'Secret Key is invalid. It looks like UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX'
+    case 'savedSecretKeyLost':
+      return "The Secret Key saved on this device can't be read anymore. Enter it again."
+    case 'unsupportedBrowser':
+      return "This browser can't unlock your data. Open Uangku over HTTPS in an up-to-date browser."
+    case 'unexpected':
+      return 'Something went wrong. Try again.'
+  }
+}

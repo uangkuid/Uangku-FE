@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { signIn } from './support/mockApi'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -6,7 +7,7 @@ const scrollsSideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
 
 test('moves between the screens with the bottom navigation', async ({ page }) => {
-  await page.goto('/')
+  await signIn(page, '/')
   const navigation = page.getByRole('navigation', { name: 'Main' })
   await expect(page.getByRole('button', { name: 'Expand navigation' })).toHaveCount(0)
 
@@ -28,7 +29,7 @@ test('moves between the screens with the bottom navigation', async ({ page }) =>
 })
 
 test('opens the form as a bottom sheet that a drag closes', async ({ page }) => {
-  await page.goto('/')
+  await signIn(page, '/')
   await page.getByRole('button', { name: 'New transaction' }).click()
   const sheet = page.getByRole('dialog', { name: 'New transaction' })
 
@@ -51,7 +52,7 @@ test('opens the form as a bottom sheet that a drag closes', async ({ page }) => 
 })
 
 test('picks the year inside the transaction calendar', async ({ page }) => {
-  await page.goto('/transactions')
+  await signIn(page, '/transactions')
   const calendar = page.getByRole('region', { name: 'Calendar' })
 
   await calendar.getByRole('button', { name: 'Year, 2025' }).click()

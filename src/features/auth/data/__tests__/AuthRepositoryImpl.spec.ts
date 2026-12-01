@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { keyring } from '@/core/crypto/keyring'
+import { envelope, headersOf, stubFetch } from '@/core/network/__tests__/fakeFetch'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { AuthFailure } from '../../domain/model/AuthError'
+import { AuthRepositoryImpl } from '../AuthRepositoryImpl'
+import { WRONG_CREDENTIALS } from '../remote/mappers'
+
+const crypto = vi.hoisted(() => {
+  class UangkuCryptoError extends Error {
+    constructor(readonly code: string) {
+      super(code)
+    }
+  }
+  const session = { isDestroyed: false, destroy: vi.fn<() => void>() }
+  const preparation = { destroy: vi.fn<() => void>() }
+  return {
+    UangkuCryptoError,
+    session,
+    preparation,
+    prepareLogin: vi.fn<
+      (...args: unknown[]) => Promise<{ authKey: string; preparation: typeof preparation }>
+    >(async () => ({ authKey: 'AUTH', preparation })),
+    completeLogin: vi.fn<(...args: unknown[]) => Promise<typeof session>>(async () => session),
+  }
+})
+
+vi.mock('@uangku/core-crypto', () => ({
+  UangkuCrypto: class {
+    prepareLogin = crypto.prepareLogin
+    completeLogin = crypto.completeLogin
+  },
+  UangkuCryptoError: crypto.UangkuCryptoError,
+}))
+
+const USER_DTO = {
+  id: 'u1',
+  name: 'Budi',
+  email: 'budi@uangku.id',
+  avatar: null,
+  config: { is_pin_enabled: 1, start_date_month: null },
+  family: { id: 'f1', role: 'Owner' },
+}
+const LOGIN = {
+  id: 'u1',
+  name: 'Budi',
+  avatar: null,
+  token: 'access',
+  public_key: 'PUB',
+  wrapped_private_key: 'WRAPPED',
+}
+const CREDENTIALS = {
+  email: 'budi@uangku.id',
+  password: 'pw',
+  secretKey: 'UANGKU-ABC123-DEF456-GH789-JK012-MN345',
+}
+
+type Answer = { status?: number; body: unknown }
+
+function backend(answers: Record<string, Answer | (() => Answer)>) {
+  return stubFetch((path) => {
+    const answer = answers[path.replace('/api', '')]
+    if (!answer) throw new Error(`unexpected ${path}`)
+    return typeof answer === 'function' ? answer() : answer
+  })
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  keyring.clear()
+})
+
+describe('signIn', () => {
+  const happy = {
+    '/auth/salt': { body: envelope({ salt: 'SALT', iterations: 600000 }) },
+    '/auth/login': { body: envelope(LOGIN) },
+    '/user': { body: envelope(USER_DTO) },
+  }
+
+  it('derives the auth key, logs in as the web client and unlocks the keys', async () => {
+    const fetchMock = backend(happy)
+
+    const user = await new AuthRepositoryImpl().signIn(CREDENTIALS)
+
+    expect(crypto.prepareLogin).toHaveBeenCalledWith('pw', CREDENTIALS.secretKey, 'SALT', 600000)
+    const login = fetchMock.mock.calls.find(([url]) => url === '/api/auth/login')!
+    expect(JSON.parse(login[1]!.body as string)).toEqual({
+      email: 'budi@uangku.id',
+      auth_key: 'AUTH',
+    })
+    expect(headersOf(login[1])['X-Client-Type']).toBe('web')
+    expect(crypto.completeLogin).toHaveBeenCalledWith(crypto.preparation, 'WRAPPED')
+
+    expect(user).toEqual({
+      id: 'u1',
+      name: 'Budi',
+      email: 'budi@uangku.id',
+      avatar: null,
+      isPinEnabled: true,
+      family: { id: 'f1', role: 'Owner' },
+    })
+    const session = useSessionStore()
+    expect(session.status).toBe('unlocked')
+    expect(session.accessToken).toBe('access')
+    expect(keyring.publicKey).toBe('PUB')
+    expect(keyring.session).toBe(crypto.session)
+  })
+
+  it('maps wrong credentials and destroys the preparation', async () => {
+    backend({
+      ...happy,
+      '/auth/login': { status: 400, body: envelope(null, 400, WRONG_CREDENTIALS) },
+    })
+
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
+      new AuthFailure({ kind: 'invalidCredentials' }),
+    )
+    expect(crypto.preparation.destroy).toHaveBeenCalled()
+    expect(useSessionStore().status).toBe('unknown')
+  })
+
+  it('reports a blocked account with its message', async () => {
+    const message = 'Akun Anda telah dinonaktifkan. Silakan hubungi dukungan.'
+    backend({ ...happy, '/auth/login': { status: 400, body: envelope(null, 400, message) } })
+
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
+      new AuthFailure({ kind: 'accountDisabled', message }),
+    )
+  })
+
+  it('reports keys that cannot be opened', async () => {
+    backend(happy)
+    crypto.completeLogin.mockRejectedValueOnce(
+      new crypto.UangkuCryptoError('INTEGRITY_CHECK_FAILURE'),
+    )
+
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
+      new AuthFailure({ kind: 'keysUnreadable' }),
+    )
+    expect(useSessionStore().accessToken).toBeNull()
+  })
+})
+
+describe('restoreSession', () => {
+  it('refreshes, loads the profile and leaves the data locked', async () => {
+    backend({
+      '/auth/refresh-token': { body: envelope({ token: 'access' }) },
+      '/user': { body: envelope(USER_DTO) },
+    })
+
+    const user = await new AuthRepositoryImpl().restoreSession()
+
+    expect(user?.id).toBe('u1')
+    expect(useSessionStore().status).toBe('locked')
+  })
+
+  it('returns null when there is no session', async () => {
+    backend({ '/auth/refresh-token': { status: 401, body: envelope(null, 401, 'Invalid') } })
+
+    await expect(new AuthRepositoryImpl().restoreSession()).resolves.toBeNull()
+    expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it('fails as unreachable without signing out when the server is down', async () => {
+    backend({ '/auth/refresh-token': { status: 503, body: null } })
+
+    await expect(new AuthRepositoryImpl().restoreSession()).rejects.toEqual(
+      new AuthFailure({ kind: 'unreachable' }),
+    )
+  })
+})
+
+describe('signOut', () => {
+  beforeEach(() => {
+    const session = useSessionStore()
+    session.setAccessToken('expired')
+    session.lock({ ...USER_DTO, isPinEnabled: false, family: null })
+  })
+
+  it('logs out and clears the session', async () => {
+    const fetchMock = backend({ '/auth/logout': { body: envelope(null) } })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(headersOf(fetchMock.mock.calls[0]![1]).Authorization).toBe('Bearer expired')
+    expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it('refreshes once and retries after a 401', async () => {
+    let logouts = 0
+    const fetchMock = backend({
+      '/auth/logout': () =>
+        ++logouts === 1
+          ? { status: 401, body: envelope(null, 401, 'Unauthenticated.') }
+          : { body: envelope(null) },
+      '/auth/refresh-token': { body: envelope({ token: 'fresh' }) },
+    })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(logouts).toBe(2)
+    expect(headersOf(fetchMock.mock.calls[2]![1]).Authorization).toBe('Bearer fresh')
+    expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it('treats a refused refresh as already signed out', async () => {
+    backend({
+      '/auth/logout': { status: 401, body: envelope(null, 401, 'Unauthenticated.') },
+      '/auth/refresh-token': { status: 401, body: envelope(null, 401, 'Invalid') },
+    })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it("clears only this tab on 403, the cookie being another account's", async () => {
+    backend({
+      '/auth/logout': {
+        status: 403,
+        body: envelope(null, 403, 'Refresh token does not belong to this user'),
+      },
+    })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it('keeps the session when the server cannot be reached', async () => {
+    backend({ '/auth/logout': { status: 502, body: null } })
+
+    await expect(new AuthRepositoryImpl().signOut()).rejects.toEqual(
+      new AuthFailure({ kind: 'unreachable' }),
+    )
+    expect(useSessionStore().status).toBe('locked')
+  })
+})

@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test'
+import { signIn } from './support/mockApi'
 
 test('filters transactions from a sheet over the list', async ({ page }) => {
-  await page.goto('/transactions')
+  await signIn(page, '/transactions')
   await page.getByRole('button', { name: 'Filter', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Filter' })
   await expect(page).toHaveURL((url) => url.pathname === '/transactions')
@@ -27,7 +28,7 @@ test('filters transactions from a sheet over the list', async ({ page }) => {
 })
 
 test('deletes a transaction from its detail sheet', async ({ page }) => {
-  await page.goto('/transactions')
+  await signIn(page, '/transactions')
   await page.getByRole('button', { name: /Bitcoin.*Bank Jago/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Transaction Detail' })
 
@@ -44,7 +45,7 @@ test('deletes a transaction from its detail sheet', async ({ page }) => {
 
 test('closes the dialog, then the sheet, then leaves the page on Back', async ({ page }) => {
   // Opening the wallet from the list leaves a page of the app to go back to.
-  await page.goto('/wallets')
+  await signIn(page, '/wallets')
   await page.getByRole('link', { name: /Bank BCA/ }).click()
   const opener = page.getByRole('button', { name: 'Edit wallet' })
   // Opened from the keyboard: Safari on macOS doesn't focus a button that is clicked, so there
@@ -69,7 +70,7 @@ test('closes the dialog, then the sheet, then leaves the page on Back', async ({
 })
 
 test('puts a wallet to sleep and undoes it', async ({ page }) => {
-  await page.goto('/wallets/bank-bca')
+  await signIn(page, '/wallets/bank-bca')
   await page.getByRole('button', { name: 'Edit wallet' }).click()
   const sheet = page.getByRole('dialog', { name: 'Edit Wallet' })
 
@@ -87,7 +88,7 @@ test('puts a wallet to sleep and undoes it', async ({ page }) => {
 })
 
 test('opens a wallet that was just created', async ({ page }) => {
-  await page.goto('/wallets')
+  await signIn(page, '/wallets')
   await page.getByRole('button', { name: 'New wallet' }).click()
   const sheet = page.getByRole('dialog', { name: 'New Wallet' })
   await sheet.getByRole('textbox', { name: 'Name' }).fill('Holiday savings')

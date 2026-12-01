@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import { onUnmounted } from 'vue'
+import { RouterView, useRouter } from 'vue-router'
+import NewTransactionSheet from '@/features/transaction/presentation/components/NewTransactionSheet.vue'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
+import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
+import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
+import { useTransactionFormStore } from '@/core/layout/transactionForm'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { wireSession } from './sessionWiring'
+
+const overlays = useOverlayStore()
+const transactionForm = useTransactionFormStore()
+const session = useSessionStore()
+
+onUnmounted(wireSession(useRouter()))
+</script>
+
+<template>
+  <!-- The first screen waits until the server says whether this browser still has a session. -->
+  <div
+    v-if="session.status === 'unknown'"
+    class="flex min-h-dvh items-center justify-center bg-surface"
+  >
+    <OraLoadingIndicator label="Opening Uangku" />
+  </div>
+  <!-- While an overlay is open, the page behind it takes no focus or clicks. -->
+  <div v-else :inert="overlays.isOpen || undefined">
+    <RouterView />
+  </div>
+  <OraOverlay>
+    <NewTransactionSheet v-if="transactionForm.isOpen" @close="transactionForm.close()" />
+  </OraOverlay>
+</template>

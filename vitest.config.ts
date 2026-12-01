@@ -9,6 +9,8 @@ export default mergeConfig(
       environment: 'jsdom',
       exclude: [...configDefaults.exclude, 'e2e/**'],
       root: fileURLToPath(new URL('./', import.meta.url)),
+      // Tests call the API at /api, whatever a local .env points the app at.
+      env: { VITE_API_BASE_URL: '' },
     },
   }),
 )
