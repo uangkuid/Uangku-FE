@@ -14,7 +14,7 @@ export function signOutUseCase(auth: AuthRepository) {
   return (): Promise<void> => auth.signOut()
 }
 
-/** The Secret Key remembered on this device for `email`, if any. */
-export function findRememberedSecretKeyUseCase(secretKeys: SecretKeyRepository) {
-  return (email: string): string | null => secretKeys.find(email.trim())
+/** Whether a Secret Key is remembered on this device for `email`. It stays encrypted until sign-in. */
+export function hasRememberedSecretKeyUseCase(secretKeys: SecretKeyRepository) {
+  return (email: string): boolean => secretKeys.has(email.trim())
 }

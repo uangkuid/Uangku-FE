@@ -21,6 +21,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return "Signed in, but your encryption keys couldn't be opened. Contact support."
     case 'invalidSecretKey':
       return 'Secret Key is invalid. It looks like UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX'
+    case 'savedSecretKeyLost':
+      return "The Secret Key saved on this device can't be read anymore. Enter it again."
     case 'unsupportedBrowser':
       return "This browser can't unlock your data. Open Uangku over HTTPS in an up-to-date browser."
     case 'unexpected':

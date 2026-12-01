@@ -333,11 +333,23 @@ family yang butuh kripto menunggu library menambah API tersebut (lihat §7, A8).
 - `UnlockedSession` dan password **hanya di memori**. Jangan pernah menyimpan plaintext di
   `localStorage`, IndexedDB, atau cookie.
 - **Pengecualian: Secret Key di perangkat tepercaya (keputusan produk, 30 Nov 2026).** Kalau user
-  mencentang "Remember Secret Key on this device" saat login, Secret Key disimpan di `localStorage`
-  (`uangku.device-secret-key`, satu entri `{ email, secretKey }`), seperti trusted device di 1Password.
+  mencentang "Remember Secret Key on this device" saat login, Secret Key disimpan **terenkripsi**,
+  seperti trusted device di 1Password (yang web app-nya menyimpan Secret Key sebagai objek AES-256-GCM
+  di local storage):
+  - `localStorage` `uangku.device-secret-key` hanya berisi
+    `{ v: 1, email, kid, enc: 'A256GCM', iv, data }`. `data` adalah Secret Key yang dienkripsi
+    AES-256-GCM, dengan email (sudah dinormalisasi) sebagai additional data, supaya entri tidak bisa
+    dipindah ke akun lain.
+  - Kunci AES-nya `CryptoKey` **non-extractable** di IndexedDB (`uangku-device` / `keys`, dengan id
+    `kid`). Byte kuncinya tidak pernah bisa dibaca JavaScript, DevTools, atau backup profil.
+  - Kalau kunci atau entri tidak bisa dibaca lagi (site data dihapus sebagian), entri dilupakan dan
+    user diminta mengetik Secret Key lagi. Tanpa IndexedDB (sebagian private window), tidak ada yang
+    disimpan. Tidak pernah plaintext.
+
   Setelah reload, unlock cukup memakai password. Ini tidak melemahkan fungsi Secret Key (melindungi
   dari brute-force kalau database server bocor), karena Secret Key saja tidak membuka apa pun tanpa
-  password. Risikonya ada pada komputer bersama dan XSS, jadi defaultnya tidak dicentang. Sign out
+  password. Enkripsi ini menyembunyikan Secret Key saat disimpan, tapi **tidak** menahan XSS (kode di
+  halaman tetap bisa memanggil dekripsi), jadi CSP tetap wajib dan defaultnya tidak dicentang. Sign out
   tidak menghapusnya; login dengan Secret Key yang diketik tanpa centang akan menghapusnya.
 - Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.

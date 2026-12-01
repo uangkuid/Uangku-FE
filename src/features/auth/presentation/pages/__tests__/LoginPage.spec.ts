@@ -21,7 +21,7 @@ const useCases = vi.hoisted(() => ({
   restoreSession: vi.fn<() => Promise<null>>(),
   signIn: vi.fn<(input: unknown) => Promise<unknown>>(async () => ({})),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
-  findRememberedSecretKey: vi.fn<(email: string) => string | null>(() => null),
+  hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
 }))
 vi.mock('@/features/auth/di', () => ({ authUseCases: useCases }))
 
@@ -31,7 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks()
-  useCases.findRememberedSecretKey.mockReturnValue(null)
+  useCases.hasRememberedSecretKey.mockReturnValue(false)
   route.query = {}
 })
 
@@ -131,7 +131,7 @@ describe('LoginPage', () => {
   })
 
   it('only asks for the password when the secret key is saved on this device', async () => {
-    useCases.findRememberedSecretKey.mockReturnValue(KEY)
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
     const wrapper = await goToUnlockStep()
 
     expect(wrapper.find('#secret-key').exists()).toBe(false)
@@ -143,8 +143,21 @@ describe('LoginPage', () => {
     )
   })
 
+  it('asks for the key again when the saved one can no longer be read', async () => {
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    useCases.signIn.mockRejectedValueOnce(new AuthFailure({ kind: 'savedSecretKeyLost' }))
+    const wrapper = await goToUnlockStep()
+
+    await signIn(wrapper, '')
+
+    expect(wrapper.find('#secret-key').exists()).toBe(true)
+    expect(wrapper.findAll('[role="alert"]').map((alert) => alert.text())).toEqual([
+      "The Secret Key saved on this device can't be read anymore. Enter it again.",
+    ])
+  })
+
   it('lets the user type another key instead of the saved one', async () => {
-    useCases.findRememberedSecretKey.mockReturnValue(KEY)
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
     const wrapper = await goToUnlockStep()
 
     await wrapper

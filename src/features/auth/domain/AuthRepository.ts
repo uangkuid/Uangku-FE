@@ -22,10 +22,14 @@ export interface AuthRepository {
   signOut(): Promise<void>
 }
 
-/** The Secret Key a user chose to remember on this device. */
+/** The Secret Key a user chose to remember on this device, kept encrypted. */
 export interface SecretKeyRepository {
-  find(email: string): string | null
-  remember(email: string, secretKey: string): void
+  /** Whether a key is remembered for `email`, without reading it. */
+  has(email: string): boolean
+  /** The key, or null when there is none or it can no longer be read (it is then forgotten). */
+  find(email: string): Promise<string | null>
+  /** Best effort: never throws, and stores nothing when the device can't keep it encrypted. */
+  remember(email: string, secretKey: string): Promise<void>
   /** Forgets the key, if it belongs to `email`. */
-  forget(email: string): void
+  forget(email: string): Promise<void>
 }

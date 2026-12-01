@@ -22,9 +22,10 @@ function fakes(remembered: string | null = null) {
     signOut: vi.fn<AuthRepository['signOut']>(),
   }
   const secretKeys: SecretKeyRepository = {
-    find: vi.fn<SecretKeyRepository['find']>(() => remembered),
-    remember: vi.fn<SecretKeyRepository['remember']>(),
-    forget: vi.fn<SecretKeyRepository['forget']>(),
+    has: vi.fn<SecretKeyRepository['has']>(() => remembered !== null),
+    find: vi.fn<SecretKeyRepository['find']>(async () => remembered),
+    remember: vi.fn<SecretKeyRepository['remember']>(async () => {}),
+    forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
   }
   return { auth, secretKeys, signIn: signInUseCase(auth, secretKeys) }
 }
@@ -75,6 +76,15 @@ describe('signInUseCase', () => {
 
     expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ secretKey: KEY }))
     expect(secretKeys.forget).not.toHaveBeenCalled()
+  })
+
+  it('asks for the key again when the saved one can no longer be read', async () => {
+    const { auth, signIn } = fakes(null)
+
+    await expect(
+      signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: null, remember: false }),
+    ).rejects.toEqual(new AuthFailure({ kind: 'savedSecretKeyLost' }))
+    expect(auth.signIn).not.toHaveBeenCalled()
   })
 
   it('rejects a malformed key before any request', async () => {

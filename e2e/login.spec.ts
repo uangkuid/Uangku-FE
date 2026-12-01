@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { ACCOUNT, mockBackend, signIn, unlock } from './support/mockApi'
+import { ACCOUNT, accountKeys, mockBackend, signIn, unlock } from './support/mockApi'
 
 const greeting = 'Good evening, Orata'
 
@@ -58,6 +58,11 @@ test('only asks for the password when the Secret Key is saved on this device', a
   await page.getByRole('button', { name: 'Continue' }).click()
   await unlock(page, { remember: true })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting)
+  // Only ciphertext is stored: the AES key stays in IndexedDB as a non-extractable CryptoKey.
+  const { secretKey } = await accountKeys()
+  const saved = await page.evaluate(() => JSON.stringify(localStorage))
+  expect(saved).toContain('A256GCM')
+  expect(saved).not.toContain(secretKey)
 
   await page.reload()
 

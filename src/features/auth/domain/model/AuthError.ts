@@ -9,6 +9,8 @@ export type AuthError =
   /** Signed in, but the keys stored on the server could not be opened. */
   | { kind: 'keysUnreadable' }
   | { kind: 'invalidSecretKey' }
+  /** The Secret Key saved on this device can no longer be read, e.g. site data was cleared. */
+  | { kind: 'savedSecretKeyLost' }
   /** The browser lacks WebCrypto, e.g. the app is served over http from a non-localhost address. */
   | { kind: 'unsupportedBrowser' }
   | { kind: 'unexpected' }

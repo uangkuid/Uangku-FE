@@ -19,14 +19,16 @@ export interface SignInInput {
 export function signInUseCase(auth: AuthRepository, secretKeys: SecretKeyRepository) {
   return async ({ email, password, secretKey, remember }: SignInInput): Promise<User> => {
     const address = email.trim()
-    const key = normalizeSecretKey(secretKey ?? secretKeys.find(address) ?? '')
+    const saved = secretKey === null ? await secretKeys.find(address) : null
+    if (secretKey === null && saved === null) throw new AuthFailure({ kind: 'savedSecretKeyLost' })
+    const key = normalizeSecretKey(secretKey ?? saved ?? '')
     if (!isSecretKey(key)) throw new AuthFailure({ kind: 'invalidSecretKey' })
 
     const user = await auth.signIn({ email: address, password, secretKey: key })
 
     if (secretKey !== null) {
-      if (remember) secretKeys.remember(address, key)
-      else secretKeys.forget(address)
+      if (remember) await secretKeys.remember(address, key)
+      else await secretKeys.forget(address)
     }
     return user
   }

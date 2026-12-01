@@ -33,10 +33,10 @@ export function useLoginForm() {
   const failure = ref('')
 
   const isEmailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()))
-  const rememberedKey = computed(() =>
-    step.value === 'unlock' ? authUseCases.findRememberedSecretKey(email.value) : null,
+  const hasRememberedKey = computed(
+    () => step.value === 'unlock' && authUseCases.hasRememberedSecretKey(email.value),
   )
-  const usesRememberedKey = computed(() => rememberedKey.value !== null && !useAnotherKey.value)
+  const usesRememberedKey = computed(() => hasRememberedKey.value && !useAnotherKey.value)
 
   const emailError = computed(() => {
     if (!triedContinue.value || isEmailValid.value) return ''
@@ -114,6 +114,11 @@ export function useLoginForm() {
       await router.replace(safeRedirect(route.query.redirect) ?? { name: 'home' })
     } catch (error) {
       failure.value = messageFor(error)
+      // The saved key is gone (and forgotten): ask for it, keeping the message on screen.
+      if (error instanceof AuthFailure && error.error.kind === 'savedSecretKeyLost') {
+        useAnotherKey.value = true
+        triedSignIn.value = false
+      }
     } finally {
       busy.value = false
     }

@@ -1,7 +1,7 @@
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
 import {
-  findRememberedSecretKeyUseCase,
+  hasRememberedSecretKeyUseCase,
   restoreSessionUseCase,
   signOutUseCase,
 } from './domain/usecase/session'
@@ -18,7 +18,7 @@ export const authUseCases = {
   restoreSession: restoreSessionUseCase(authRepository),
   signIn: signInUseCase(authRepository, secretKeyStorage),
   signOut: signOutUseCase(authRepository),
-  findRememberedSecretKey: findRememberedSecretKeyUseCase(secretKeyStorage),
+  hasRememberedSecretKey: hasRememberedSecretKeyUseCase(secretKeyStorage),
 }
 
 export type AuthUseCases = typeof authUseCases
