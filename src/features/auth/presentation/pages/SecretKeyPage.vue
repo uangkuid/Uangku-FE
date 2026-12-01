@@ -3,7 +3,7 @@ import { RouterLink } from 'vue-router'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
 import SecretKeyArt from '@/features/auth/presentation/components/SecretKeyArt.vue'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
-import { useGeneration } from '@/features/auth/presentation/composables/useGeneration'
+import { useRegistrationKeys } from '@/features/auth/presentation/composables/useRegistrationKeys'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconArrowRight from '@/core/designsystem/icons/IconArrowRight.vue'
 import IconDevices from '@/core/designsystem/icons/IconDevices.vue'
@@ -16,7 +16,7 @@ import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 
-const { phase, start } = useGeneration()
+const { phase, failure, generate } = useRegistrationKeys()
 
 const facts = [
   {
@@ -39,15 +39,15 @@ const facts = [
     <template #back>
       <OraIconButton
         :as="RouterLink"
-        :to="{ name: 'verify-email' }"
-        label="Back to email verification"
+        :to="{ name: 'register' }"
+        label="Back to create account"
         class="text-on-surface!"
       >
         <IconArrowLeft />
       </OraIconButton>
     </template>
 
-    <StepProgress :current="3" :total="4" />
+    <StepProgress :current="2" :total="4" />
 
     <div class="flex flex-col gap-4">
       <h1
@@ -85,7 +85,7 @@ const facts = [
         </span>
       </div>
 
-      <OraButton v-if="phase === 'idle'" size="m" class="mt-2" @click="start">
+      <OraButton v-if="phase === 'idle'" size="m" class="mt-2" @click="generate">
         <IconKey class="size-5!" />
         Generate Secret Key
       </OraButton>
@@ -95,13 +95,14 @@ const facts = [
       <template v-else>
         <OraBanner tone="success" role="status" class="mt-2">
           <strong class="font-semibold">Secret Key generated.</strong> It was created on this device
-          and never sent to us.
+          and never sent to us. You'll save it once your email is verified.
         </OraBanner>
-        <OraButton :as="RouterLink" :to="{ name: 'emergency-kit' }" size="m">
-          View Emergency Kit
+        <OraButton :as="RouterLink" :to="{ name: 'verify-email' }" size="m">
+          Verify your email
           <IconArrowRight class="size-5!" />
         </OraButton>
       </template>
+      <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
     </div>
   </AuthLayout>
 </template>

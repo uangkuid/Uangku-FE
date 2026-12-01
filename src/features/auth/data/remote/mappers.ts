@@ -7,6 +7,27 @@ import type { UserDto } from './dto'
 /** The backend's login message for a wrong email, password or Secret Key. */
 export const WRONG_CREDENTIALS = 'Wrong email or credentials!'
 
+/** Sign-up messages. The backend has no error codes, so the message is all that tells them apart. */
+export const EMAIL_TAKEN = 'Email already taken!'
+export const SIGN_UP_EXPIRED = 'Pre-register expired please try again!'
+const WRONG_CODE = ['Invalid OTP!', 'Illegal OTP access!']
+
+/** Maps a failed sign-up request (§4.2). Anything not about the sign-up goes to `toAuthError`. */
+export function toRegistrationError(error: unknown): AuthError {
+  if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 409)) {
+    return toAuthError(error)
+  }
+  if (error.message === EMAIL_TAKEN) return { kind: 'emailTaken' }
+  if (error.status === 409) {
+    // Anything but a wrong code ("Pre-register expired…", "Failed to create account…") means the
+    // server dropped the code's session.
+    return { kind: WRONG_CODE.includes(error.message) ? 'wrongCode' : 'codeExpired' }
+  }
+  // A 400 with field errors is a validation failure. Without them no code is waiting: none was sent
+  // for this session ("Invalid OTP!"), or the session is gone.
+  return { kind: error.data === null ? 'codeExpired' : 'unexpected' }
+}
+
 export function toUser(dto: UserDto): User {
   return {
     id: dto.id,

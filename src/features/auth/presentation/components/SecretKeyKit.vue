@@ -31,13 +31,29 @@ const props = defineProps<{
   /** Said while the key is not saved yet. */
   hint: string
   next: { label: string; to: RouteLocationRaw }
+  /** Writes the kit to a file. Without it (the prototype screens) only the confirmation shows. */
+  save?: () => Promise<void>
+  /** Prints the kit, likewise. */
+  print?: () => Promise<void>
 }>()
 
 const id = useId()
 const shown = ref(false)
 const copied = ref(false)
-// Nothing is written to disk or printed yet: saving only shows the confirmation.
-const saved = ref(false)
+/** How the kit was last handed over; null until it has been. */
+const handed = ref<'saved' | 'printed' | null>(null)
+const failed = ref(false)
+
+async function handOver(how: 'saved' | 'printed') {
+  failed.value = false
+  try {
+    await (how === 'saved' ? props.save : props.print)?.()
+    // The prototype screens have no printout of their own to announce.
+    handed.value = how === 'printed' && props.print ? 'printed' : 'saved'
+  } catch {
+    failed.value = true
+  }
+}
 
 /** The first group stays readable; the rest is dotted until the key is shown. */
 const masked = computed(() =>
@@ -120,7 +136,7 @@ async function copy() {
     </div>
 
     <div class="flex gap-2">
-      <OraButton size="m" class="flex-1!" @click="saved = true">
+      <OraButton size="m" class="flex-1!" @click="handOver('saved')">
         <IconDownload class="size-5!" />
         Save Secret Key
       </OraButton>
@@ -130,15 +146,24 @@ async function copy() {
         variant="outlined"
         size="m"
         class="border-outline! text-primary!"
-        @click="saved = true"
+        @click="handOver('printed')"
       >
         <IconPrint />
       </OraIconButton>
     </div>
 
-    <template v-if="saved">
+    <slot name="options" />
+
+    <OraBanner v-if="failed" tone="error" role="alert">
+      Couldn't make your {{ kitName }}. Try again, and copy your {{ keyName }} somewhere safe.
+    </OraBanner>
+
+    <template v-if="handed">
       <OraBanner tone="success" role="status">
-        <strong class="font-semibold">Saved as {{ fileName }}.</strong> {{ savedNote }}
+        <strong class="font-semibold">
+          {{ handed === 'saved' ? `Saved as ${fileName}.` : `Opened ${fileName} for printing.` }}
+        </strong>
+        {{ savedNote }}
       </OraBanner>
       <OraButton :as="RouterLink" :to="next.to" variant="tonal" size="m">
         {{ next.label }}
