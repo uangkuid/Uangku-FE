@@ -2,14 +2,14 @@
  * Prototype data for the report screen, taken from the design. It draws December 2024 only. There
  * is no API yet: replace this module with real requests once it exists.
  */
-import type { Category } from '@/core/model'
+import type { CategoryKey } from '@/core/model'
 
 export type ReportKind = 'expense' | 'income'
 export type ReportGroup = 'category' | 'wallet' | 'member'
 
 export interface ReportRow {
   /** Set for category rows. */
-  category?: Category
+  category?: CategoryKey
   /** Initials, for wallet and member rows. */
   glyph?: string
   name: string
@@ -20,7 +20,7 @@ export interface ReportRow {
 }
 
 function category(
-  key: Category,
+  key: CategoryKey,
   name: string,
   percent: number,
   amount: number,
@@ -103,6 +103,6 @@ export const reportData = {
   ] as const,
 }
 
-function expense(key: Category, title: string, meta: string, amount: number, family = false) {
+function expense(key: CategoryKey, title: string, meta: string, amount: number, family = false) {
   return { category: key, title, meta, amount, family }
 }

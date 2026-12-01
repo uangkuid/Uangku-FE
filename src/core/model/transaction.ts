@@ -1,7 +1,7 @@
-import type { Category } from './category'
+import type { CategoryKey } from './category'
 
 export interface Transaction {
-  category: Category
+  category: CategoryKey
   categoryName: string
   notes: string
   date: string

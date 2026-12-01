@@ -45,6 +45,33 @@ export function accountKeys(): Promise<Keys> {
   return keys
 }
 
+/** A dot, as a `data:` URL: the built app's Content-Security-Policy lets it load. */
+const ICON =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+const CATEGORIES = [
+  ...['Salary', 'Bonus', 'Investment', 'Other Income'].map((name) => ['Income', name]),
+  ...[
+    'Beauty',
+    'Bills',
+    'Education',
+    'Entertainment',
+    'Food',
+    'Health',
+    'Others',
+    'Shopping',
+    'Transportation',
+  ].map((name) => ['Spending', name]),
+].map(([type, name], index) => ({
+  id: `category-${index}`,
+  name,
+  icon: ICON,
+  transaction_types: { id: `type-${type}`, name: type },
+}))
+
+/** The account's subcategories, by the name of their category. */
+const SUB_CATEGORIES: Record<string, string[]> = { Food: ['Coffee', 'Groceries'] }
+
 /** The code the fake backend "emails" during sign-up. */
 export const SIGN_UP_CODE = '123456'
 
@@ -63,16 +90,37 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
-    const path = new URL(request.url()).pathname.replace(/^\/api/, '')
+    const url = new URL(request.url())
+    const path = url.pathname.replace(/^\/api/, '')
     const body = (request.postDataJSON() ?? {}) as Record<string, unknown>
-    const reply = (status: number, data: unknown, message = 'Success') =>
+    const reply = (status: number, data: unknown, message = 'Success', meta?: object) =>
       route.fulfill({
         status,
         contentType: 'application/json',
-        body: JSON.stringify({ status, message, data }),
+        body: JSON.stringify({ status, message, data, meta }),
       })
+    /** One page of ten, with the backend's wrong `total_page` for the categories. */
+    const replyPage = (items: unknown[]) => {
+      const page = Number(url.searchParams.get('page') ?? 1)
+      return reply(200, items.slice((page - 1) * 10, page * 10), 'Success', {
+        current_page: page,
+        total_data: items.length,
+        total_page: page,
+      })
+    }
+
+    const subCategoriesOf = /^\/categories\/([^/]+)$/.exec(path)
+    if (request.method() === 'GET' && subCategoriesOf) {
+      const parent = CATEGORIES.find((category) => category.id === subCategoriesOf[1])
+      const names = SUB_CATEGORIES[parent?.name ?? ''] ?? []
+      return replyPage(
+        names.map((name) => ({ id: `${parent!.id}-${name}`, name, families: null })),
+      )
+    }
 
     switch (`${request.method()} ${path}`) {
+      case 'GET /categories':
+        return replyPage(CATEGORIES)
       case 'POST /auth/pre-register':
         return body.email === ACCOUNT.email
           ? reply(400, null, 'Email already taken!')

@@ -4,7 +4,11 @@ import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconClose from '@/core/designsystem/icons/IconClose.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import AmountField from '@/features/transaction/presentation/components/AmountField.vue'
-import { gridChoices } from '@/features/transaction/presentation/components/categories'
+import {
+  GRID_SIZE,
+  gridChoices,
+  type CategoryChoice,
+} from '@/features/transaction/presentation/components/categories'
 import CategoryGrid from '@/features/transaction/presentation/components/CategoryGrid.vue'
 import CategorySheet from '@/features/transaction/presentation/components/CategorySheet.vue'
 import DatePicker from '@/features/transaction/presentation/components/DatePicker.vue'
@@ -16,6 +20,7 @@ import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSplitButton from '@/core/designsystem/split-button/OraSplitButton.vue'
 import OraTextArea from '@/core/designsystem/text-area/OraTextArea.vue'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { homeData } from '@/features/home/data/prototype/home'
 import {
   newTransactionData,
@@ -27,15 +32,10 @@ import { formatRupiah } from '@/core/common/rupiah'
 
 type DateChoice = 'yesterday' | 'today' | 'pick'
 
-const {
-  today,
-  wallets: listed,
-  defaultWallet,
-  defaultTransfer,
-  categories,
-  gridSize,
-  quickAmounts,
-} = newTransactionData
+const { today, wallets: listed, defaultWallet, defaultTransfer, quickAmounts } = newTransactionData
+
+const categoryStore = useCategoriesStore()
+void categoryStore.load()
 
 const walletStore = useWalletsStore()
 /** The wallets that are awake: the form's own order first, then new or renamed ones. */
@@ -69,7 +69,8 @@ const notesId = useId()
 
 const type = ref<TransactionType>('expense')
 const amount = ref(0)
-const category = ref<string>()
+/** The picked category or subcategory. */
+const category = ref<CategoryChoice>()
 const wallet = ref(usable(defaultWallet))
 const from = ref(usable(defaultTransfer.from))
 const to = ref(usable(defaultTransfer.to))
@@ -91,11 +92,13 @@ const pickerOpen = ref(false)
 const categoriesOpen = ref(false)
 
 const typeName = computed(() => types.find((option) => option.value === type.value)!.label)
-const categoryList = computed(() => (type.value === 'transfer' ? [] : categories[type.value]))
+const categoryList = computed(() =>
+  type.value === 'transfer' ? [] : categoryStore.ofType(type.value),
+)
 const choices = computed(() =>
   type.value === 'transfer'
     ? []
-    : gridChoices(categoryList.value, gridSize[type.value], category.value),
+    : gridChoices(categoryList.value, GRID_SIZE[type.value], category.value),
 )
 
 // Errors show from the first attempt to save.
@@ -147,8 +150,12 @@ function closePicker(confirmed?: IsoDate) {
   focusDate()
 }
 
-function pickCategory(key: string) {
-  category.value = key
+function pickShortcut(key?: string) {
+  category.value = choices.value.find((choice) => choice.key === key)
+}
+
+function pickCategory(choice: CategoryChoice) {
+  category.value = choice
   categoriesOpen.value = false
 }
 
@@ -268,11 +275,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         </div>
         <template v-else>
           <CategoryGrid
-            v-model="category"
+            :model-value="category?.key"
             :choices="choices"
+            :status="categoryStore.status"
             :more-open="categoriesOpen"
             :error="categoryError"
+            @update:model-value="pickShortcut"
             @more="categoriesOpen = true"
+            @retry="categoryStore.load()"
           />
           <WalletPicker
             v-model="wallet"
@@ -349,7 +359,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       :open="categoriesOpen"
       :type-name="typeName"
       :categories="categoryList"
-      :selected="category"
+      :selected="category?.key"
       @select="pickCategory"
       @close="categoriesOpen = false"
     />

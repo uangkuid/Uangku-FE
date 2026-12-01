@@ -6,8 +6,9 @@ import FilterChecklist from '@/features/transaction/presentation/components/Filt
 import FilterSection from '@/features/transaction/presentation/components/FilterSection.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { newTransactionData } from '@/features/transaction/data/prototype/newTransaction'
-import { filterCategories } from '@/features/transaction/data/prototype/transactions'
 import {
   describeSelection,
   filterTypes,
@@ -23,6 +24,8 @@ const emit = defineEmits<{
 }>()
 
 const store = useTransactionFiltersStore()
+const categoryStore = useCategoriesStore()
+void categoryStore.load()
 
 /** Edited here and applied only by "Search". */
 const draft = reactive<TransactionFilters>({
@@ -40,7 +43,7 @@ const summaries = computed(() => ({
       : formatDateRange(draft),
   types: describeSelection(draft.types, filterTypes),
   wallets: describeSelection(draft.wallets, store.walletOptions),
-  categories: describeSelection(draft.categories, filterCategories),
+  categories: describeSelection(draft.categories, store.categoryOptions),
 }))
 
 const activeCount = computed(() => Object.values(summaries.value).filter(Boolean).length)
@@ -99,12 +102,23 @@ function reset() {
         :summary="summaries.categories"
         placeholder="All categories"
       >
+        <!-- Not before the list arrives: "Select All" of nothing would show as checked. -->
         <FilterChecklist
+          v-if="categoryStore.status === 'ready'"
           v-model="draft.categories"
           label="Category"
           two-columns
-          :options="filterCategories"
+          :options="store.categoryOptions"
         />
+        <div v-else class="flex min-h-24 flex-col items-center justify-center gap-2 p-4">
+          <template v-if="categoryStore.status === 'error'">
+            <span role="alert" class="text-body-medium text-on-surface-variant">
+              Couldn't load categories
+            </span>
+            <OraButton variant="tonal" @click="categoryStore.load()">Retry</OraButton>
+          </template>
+          <OraLoadingIndicator v-else label="Loading categories" />
+        </div>
       </FilterSection>
     </div>
 

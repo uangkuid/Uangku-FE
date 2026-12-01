@@ -76,7 +76,7 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraTag`                     | — (Uangku)                          | `color`, `size`                                                     |
 | `OraBanner`                  | — (Uangku)                          | `tone`                                                              |
 | `OraAvatar`                  | — (Uangku)                          | `initials`, `size` xs/sm/md                                         |
-| `CategoryIcon`, `FamilyIcon` | — (Uangku)                          | `category`; `labelled`                                              |
+| `CategoryIcon`, `FamilyIcon` | — (Uangku)                          | `category`, `src` (the backend's picture); `labelled`               |
 | `OraSleepingIcon`            | — (Uangku)                          |                                                                     |
 | `OraMaskedAmount`            | — (Uangku)                          | `value`, `mask`, `masked`; the digits roll both ways                |
 | `OraRollingNumber`           | — (Uangku)                          | `from`, `to`, `morph`; emits `done`                                 |
@@ -160,6 +160,10 @@ dialogs use the dialog component's own motion. That covers the header actions to
 (`layout/OraHeaderActions`): the account is a 40px icon button holding an initial (32px in the phone home header,
 which also holds the balance toggle), and the unread
 dot is the M3 small badge, without the canvas's ring.
+
+A category with a picture from the backend (`CategoryIcon`'s `src`) shows it as it comes, with the
+picture's own rounder background instead of the canvas's rounded square. The vector icon stands in
+when the picture cannot be loaded.
 
 The components that no screen uses yet follow M3, with these simplifications: carousel items keep
 their size while scrolling; the wavy indicators and the loading indicator approximate the M3 shapes

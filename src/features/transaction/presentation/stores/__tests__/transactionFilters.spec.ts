@@ -1,11 +1,21 @@
-import { beforeEach, describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 
 import { createPinia, setActivePinia } from 'pinia'
+import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { ledger } from '@/features/transaction/data/prototype/transactions'
 import { filterTypes, noFilters, useTransactionFiltersStore } from '../transactionFilters'
 
+vi.mock('@/features/category/di', async () => {
+  const { CATEGORIES } = await import('@/features/category/__tests__/fixtures')
+  return { categoryUseCases: { getCategories: async () => CATEGORIES } }
+})
+
 describe('transaction filters', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    await useCategoriesStore().load()
+  })
 
   const matching = () => {
     const filters = useTransactionFiltersStore()
@@ -24,7 +34,7 @@ describe('transaction filters', () => {
       from: '2025-01-01',
       to: '2025-01-10',
       types: ['expense'],
-      categories: ['investment'],
+      categories: ['Investment'],
     })
 
     expect(matching()).toEqual(['t5b', 't5c'])
@@ -46,6 +56,18 @@ describe('transaction filters', () => {
     filters.apply({ ...noFilters(), types: filterTypes.map((type) => type.value) })
 
     expect(matching()).toHaveLength(ledger.length)
+    expect(filters.chips).toEqual([])
+  })
+
+  it('offers each category name once', () => {
+    const filters = useTransactionFiltersStore()
+    const names = filters.categoryOptions.map((option) => option.value)
+
+    // Income and expense both have an "Investment".
+    expect(names.filter((name) => name === 'Investment')).toHaveLength(1)
+    expect(names).toHaveLength(CATEGORIES.length - 1)
+
+    filters.apply({ ...noFilters(), categories: names })
     expect(filters.chips).toEqual([])
   })
 

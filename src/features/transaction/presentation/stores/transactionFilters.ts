@@ -1,10 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { Category } from '@/core/model'
-import {
-  filterCategories,
-  type LedgerEntry,
-} from '@/features/transaction/data/prototype/transactions'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { formatShortDate, type IsoDate } from '@/core/common/date'
 
@@ -16,7 +13,8 @@ export interface TransactionFilters {
   to?: IsoDate
   types: FilterType[]
   wallets: string[]
-  categories: Category[]
+  /** Names, which is all the prototype's transactions know of their category. */
+  categories: string[]
 }
 
 export type FilterGroup = 'date' | 'types' | 'wallets' | 'categories'
@@ -70,9 +68,18 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     })),
   )
 
+  const categories = useCategoriesStore()
+  /** One option per name: income and expense can both have a category of that name. */
+  const categoryOptions = computed(() =>
+    [...new Set(categories.list.map((category) => category.name))].map((name) => ({
+      value: name,
+      label: name,
+    })),
+  )
+
   /** One entry per group that narrows the list, for the chips of the result screen. */
   const chips = computed(() => {
-    const { types, categories } = applied.value
+    const { types } = applied.value
     const groups: { group: FilterGroup; label: string; name: string }[] = [
       { group: 'date', name: 'date', label: formatDateRange(applied.value) },
       {
@@ -90,8 +97,8 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
       {
         group: 'categories',
         name: 'category',
-        label: narrows(categories, filterCategories.length)
-          ? describeSelection(categories, filterCategories)
+        label: narrows(applied.value.categories, categoryOptions.value.length)
+          ? describeSelection(applied.value.categories, categoryOptions.value)
           : '',
       },
     ]
@@ -112,7 +119,7 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
       return false
     }
     if (active.has('wallets') && !applied.value.wallets.includes(entry.wallet)) return false
-    if (active.has('categories') && !categories.includes(entry.category)) return false
+    if (active.has('categories') && !categories.includes(entry.categoryName)) return false
     return matchesSearch(entry)
   }
 
@@ -135,5 +142,16 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     applied.value = noFilters()
   }
 
-  return { applied, search, walletOptions, chips, matches, matchesSearch, apply, remove, clear }
+  return {
+    applied,
+    search,
+    walletOptions,
+    categoryOptions,
+    chips,
+    matches,
+    matchesSearch,
+    apply,
+    remove,
+    clear,
+  }
 })

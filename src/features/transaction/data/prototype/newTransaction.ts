@@ -2,16 +2,10 @@
  * Prototype data for the new transaction form, taken from the design. There is no API yet: replace
  * this module with real requests once it exists.
  */
-import type { Category, Wallet } from '@/core/model'
+import type { Wallet } from '@/core/model'
 import type { IsoDate } from '@/core/common/date'
 
 export type TransactionType = 'expense' | 'income' | 'transfer'
-
-export interface CategoryOption {
-  category: Category
-  name: string
-  subcategories?: string[]
-}
 
 /** Which kinds of transactions a day already has. */
 export interface DayActivity {
@@ -70,44 +64,4 @@ export const newTransactionData = {
   ] satisfies Pick<Wallet, 'name' | 'family'>[],
   defaultWallet: 'Cash',
   defaultTransfer: { from: 'Bank Permata', to: 'Cash' },
-  /** The category grid shows the first few of each list; "More" opens all of them. */
-  categories: {
-    expense: [
-      { category: 'food', name: 'Food', subcategories: ['Groceries', 'Restaurant', 'Coffee'] },
-      {
-        category: 'transportation',
-        name: 'Transport',
-        subcategories: ['Fuel', 'Parking', 'Ride-hailing'],
-      },
-      { category: 'shopping', name: 'Shopping' },
-      { category: 'bills', name: 'Bills', subcategories: ['Electricity', 'Internet', 'Water'] },
-      { category: 'entertainment', name: 'Fun' },
-      { category: 'health', name: 'Health' },
-      { category: 'education', name: 'Education' },
-      { category: 'others', name: 'Others' },
-      { category: 'telecommunication', name: 'Phone & data' },
-      { category: 'meals', name: 'Meals' },
-      { category: 'clothes', name: 'Clothes' },
-      { category: 'beauty', name: 'Beauty' },
-      { category: 'vacation', name: 'Vacation' },
-      { category: 'pet', name: 'Pet' },
-      { category: 'sport', name: 'Sport' },
-      { category: 'technology', name: 'Technology' },
-      { category: 'insurance', name: 'Insurance' },
-      { category: 'donation', name: 'Donation' },
-    ],
-    income: [
-      {
-        category: 'salary',
-        name: 'Salary',
-        subcategories: ['Company A', 'Company B', 'Company C'],
-      },
-      { category: 'investment', name: 'Investment' },
-      { category: 'bonus', name: 'Bonus' },
-      { category: 'other-income', name: 'Other Income' },
-      { category: 'beauty', name: 'Beauty' },
-    ],
-  } satisfies Record<Exclude<TransactionType, 'transfer'>, CategoryOption[]>,
-  /** How many categories the grid shows. */
-  gridSize: { expense: 8, income: 4 },
 }
