@@ -4,7 +4,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { CATEGORIES } from '@/features/category/__tests__/fixtures'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { ledger } from '@/features/transaction/data/prototype/transactions'
-import { filterTypes, noFilters, useTransactionFiltersStore } from '../transactionFilters'
+import {
+  describeSelection,
+  filterTypes,
+  noFilters,
+  useTransactionFiltersStore,
+} from '../transactionFilters'
 
 vi.mock('@/features/category/di', async () => {
   const { CATEGORIES } = await import('@/features/category/__tests__/fixtures')
@@ -69,6 +74,26 @@ describe('transaction filters', () => {
 
     filters.apply({ ...noFilters(), categories: names })
     expect(filters.chips).toEqual([])
+  })
+
+  it('keeps a filter in sight when the list no longer has its category', () => {
+    const filters = useTransactionFiltersStore()
+    // As after the server renamed or removed a category that is filtered on.
+    filters.apply({ ...noFilters(), categories: ['Groceries'] })
+
+    expect(filters.categoryOptions.map((option) => option.value)).toContain('Groceries')
+    expect(filters.chips.map((chip) => chip.label)).toEqual(['Groceries'])
+    expect(matching()).toEqual([])
+  })
+
+  it('describes only the selected options that are offered', () => {
+    const options = [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ]
+
+    expect(describeSelection(['x', 'y'], options)).toBe('')
+    expect(describeSelection(['a', 'x'], options)).toBe('A')
   })
 
   it('drops one group at a time and searches the text', () => {

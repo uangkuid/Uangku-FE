@@ -39,18 +39,16 @@ export function formatDateRange({ from, to }: TransactionFilters) {
   return to ? `${formatShortDate(from)} – ${formatShortDate(to)}` : formatShortDate(from)
 }
 
-/** Names the selection of one group; empty when nothing is selected. */
+/** Names the selection of one group; empty when none of the options is selected. */
 export function describeSelection<Value extends string>(
   selected: Value[],
   options: { value: Value; label: string }[],
 ) {
-  if (!selected.length) return ''
-  if (selected.length === options.length) return 'All selected'
-  if (selected.length > 2) return `${selected.length} selected`
-  return options
-    .filter((option) => selected.includes(option.value))
-    .map((option) => option.label)
-    .join(', ')
+  const chosen = options.filter((option) => selected.includes(option.value))
+  if (!chosen.length) return ''
+  if (chosen.length === options.length) return 'All selected'
+  if (chosen.length > 2) return `${chosen.length} selected`
+  return chosen.map((option) => option.label).join(', ')
 }
 
 /** The filters in force, and the search text shared by the transaction screens. */
@@ -69,13 +67,15 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   )
 
   const categories = useCategoriesStore()
-  /** One option per name: income and expense can both have a category of that name. */
-  const categoryOptions = computed(() =>
-    [...new Set(categories.list.map((category) => category.name))].map((name) => ({
-      value: name,
-      label: name,
-    })),
-  )
+  /**
+   * One option per name: income and expense can both have a category of that name. A name in force
+   * stays an option when the list no longer has it, so that its filter never lapses unseen.
+   */
+  const categoryOptions = computed(() => {
+    const listed = categories.list.map((category) => category.name)
+    const names = new Set([...listed, ...applied.value.categories])
+    return [...names].map((name) => ({ value: name, label: name }))
+  })
 
   /** One entry per group that narrows the list, for the chips of the result screen. */
   const chips = computed(() => {

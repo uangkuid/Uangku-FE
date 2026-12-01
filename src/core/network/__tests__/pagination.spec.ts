@@ -40,10 +40,19 @@ describe('fetchAllPages', () => {
   })
 
   it('keeps one of an item that shows up on two pages', async () => {
+    // An item added in front while reading pushes another one to the next page.
     const pages = [numbered(1, 10), ['10', '11']]
-    const items = await fetchAllPages(async (number) => page(pages[number - 1]!, 12, number))
+    const items = await fetchAllPages(async (number) => page(pages[number - 1]!, 11, number))
 
     expect(items.map((item) => item.id)).toEqual(numbered(1, 11))
+  })
+
+  it('fails when a repeated item leaves another one out', async () => {
+    // Twelve items, but the second page repeats one of the first in place of the twelfth.
+    const pages = [numbered(1, 10), ['10', '11']]
+    const read = fetchAllPages(async (number) => page(pages[number - 1]!, 12, number))
+
+    await expect(read).rejects.toThrow('Incomplete list')
   })
 
   it('fails when any page fails', async () => {

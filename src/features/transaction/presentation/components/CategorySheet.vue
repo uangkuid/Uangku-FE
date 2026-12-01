@@ -8,6 +8,7 @@ import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import type { Category } from '@/core/model'
+import { useSessionStore } from '@/core/session/sessionStore'
 import {
   useCategoriesStore,
   type LoadStatus,
@@ -35,6 +36,12 @@ const store = useCategoriesStore()
 
 /** Categories whose subcategories show. */
 const expanded = reactive(new Set<string>())
+// Another user's subcategories are not read yet, so the categories close.
+const session = useSessionStore()
+watch(
+  () => session.user?.id,
+  () => expanded.clear(),
+)
 
 /** Subcategories are read when a category is first opened. */
 function toggle(categoryId: string) {

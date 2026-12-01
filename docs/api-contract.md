@@ -881,6 +881,9 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 24. `GET /categories` → `meta.total_page` berisi nomor halaman saat ini. Hitung sendiri dengan
     `ceil(total_data / 10)`.
 25. `GET /categories?filter=` mencocokkan nama transaction type, bukan ID (§4.1).
+26. Urutan `GET /categories` tidak dijamin, jadi satu item bisa muncul di dua halaman dan item lain
+    tidak muncul sama sekali. Web client menolak hasil yang item uniknya lebih sedikit dari
+    `total_data` (user melihat tombol Retry). BE sebaiknya menambah `ORDER BY` pada kolom unik.
 
 ---
 

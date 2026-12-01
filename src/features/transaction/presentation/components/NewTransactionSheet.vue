@@ -29,6 +29,7 @@ import {
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { addDays, formatDayMonth, formatWeekday, type IsoDate } from '@/core/common/date'
 import { formatRupiah } from '@/core/common/rupiah'
+import { useSessionStore } from '@/core/session/sessionStore'
 
 type DateChoice = 'yesterday' | 'today' | 'pick'
 
@@ -71,6 +72,12 @@ const type = ref<TransactionType>('expense')
 const amount = ref(0)
 /** The picked category or subcategory. */
 const category = ref<CategoryChoice>()
+// A subcategory is its user's own: the pick does not outlive the user who made it.
+const session = useSessionStore()
+watch(
+  () => session.user?.id,
+  () => (category.value = undefined),
+)
 const wallet = ref(usable(defaultWallet))
 const from = ref(usable(defaultTransfer.from))
 const to = ref(usable(defaultTransfer.to))

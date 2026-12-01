@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Category, SubCategory } from '@/core/model'
-import { CATEGORIES, subCategory } from '@/features/category/__tests__/fixtures'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
@@ -256,6 +257,25 @@ describe('NewTransactionSheet', () => {
 
     expect(alerts(wrapper)).toEqual([])
     expect(button(wrapper, 'Water').exists()).toBe(true)
+  })
+
+  it("forgets a user's pick and subcategories when the session ends", async () => {
+    const session = useSessionStore()
+    session.unlock(user('orata'))
+    const wrapper = await mountForm()
+    await button(wrapper, 'More').trigger('click')
+    await wrapper.get('[aria-label="Expand Bills"]').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Water').trigger('click')
+    expect(shortcuts(wrapper)).toContain('Water')
+
+    session.clear()
+    await flushPromises()
+
+    expect(shortcuts(wrapper)).not.toContain('Water')
+    const grid = wrapper.get('[role="radiogroup"][aria-labelledby]')
+    expect(grid.find('[aria-checked="true"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Collapse Bills"]').exists()).toBe(false)
   })
 
   it('selects a date only once it is confirmed', async () => {
