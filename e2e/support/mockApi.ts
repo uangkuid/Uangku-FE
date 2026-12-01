@@ -45,16 +45,21 @@ export function accountKeys(): Promise<Keys> {
   return keys
 }
 
+/** The code the fake backend "emails" during sign-up. */
+export const SIGN_UP_CODE = '123456'
+
 export interface FakeBackend {
   /** Whether the browser holds a refresh cookie: a session that survives a reload. */
   hasSession: boolean
   logins: number
+  /** The bodies of the sign-up requests that created an account. */
+  registrations: Record<string, unknown>[]
 }
 
 /** Routes `/api/**` of this page to the fake backend. */
 export async function mockBackend(page: Page): Promise<FakeBackend> {
   const { authKey, salt, publicKey, wrappedPrivateKey } = await accountKeys()
-  const backend: FakeBackend = { hasSession: false, logins: 0 }
+  const backend: FakeBackend = { hasSession: false, logins: 0, registrations: [] }
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -68,6 +73,19 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       })
 
     switch (`${request.method()} ${path}`) {
+      case 'POST /auth/pre-register':
+        return body.email === ACCOUNT.email
+          ? reply(400, null, 'Email already taken!')
+          : reply(200, { email: body.email })
+      case 'POST /otp/send/register':
+        return body.email === ACCOUNT.email
+          ? reply(400, null, 'Pre-register expired please try again!')
+          : reply(200, { email: body.email, uuid: 'sign-up-uuid' })
+      case 'POST /auth/register':
+        if (body.otp !== SIGN_UP_CODE) return reply(409, null, 'Invalid OTP!')
+        backend.registrations.push(body)
+        backend.hasSession = true
+        return reply(201, { id: 'user-new', token: 'access-token' })
       case 'POST /auth/salt':
         return reply(200, { salt, iterations: ITERATIONS })
       case 'POST /auth/login':

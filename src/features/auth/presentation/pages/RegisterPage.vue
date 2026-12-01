@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
 import PasswordStrength from '@/features/auth/presentation/components/PasswordStrength.vue'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
+import { useRegisterForm } from '@/features/auth/presentation/composables/useRegisterForm'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
@@ -13,58 +13,13 @@ import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
 import IconPasswordCheck from '@/core/designsystem/icons/IconPasswordCheck.vue'
 import IconUser from '@/core/designsystem/icons/IconUser.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
-import { useRegistrationStore } from '@/features/auth/presentation/stores/registration'
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-
-const registration = useRegistrationStore()
-
-const form = reactive({ name: '', email: '', password: '', confirmation: '' })
-const showPassword = ref(false)
-const showConfirmation = ref(false)
-const tried = ref(false)
-const created = ref(false)
-
-const isEmailValid = computed(() => EMAIL_PATTERN.test(form.email.trim()))
-const matches = computed(() => !!form.confirmation && form.confirmation === form.password)
-
-const errors = computed(() => ({
-  name: tried.value && !form.name.trim() ? 'Name is required' : '',
-  email:
-    tried.value && !isEmailValid.value
-      ? form.email.trim()
-        ? 'Email is invalid. Use a format like name@email.com'
-        : 'Email is required'
-      : '',
-  password:
-    tried.value && form.password.length < 8
-      ? form.password
-        ? 'Password must be at least 8 characters'
-        : 'Password is required'
-      : '',
-  confirmation: confirmationError(),
-}))
-
-/** A mismatch shows once the confirmation is as long as the password, or on submitting. */
-function confirmationError() {
-  if (!form.confirmation) return tried.value ? 'Please confirm your password' : ''
-  const due = tried.value || form.confirmation.length >= form.password.length
-  return due && !matches.value ? "Passwords don't match" : ''
-}
-
-watch(form, () => (created.value = false))
-
-/** Nothing is stored yet: a valid form only shows the confirmation. */
-function submit() {
-  tried.value = true
-  const valid = form.name.trim() && isEmailValid.value && form.password.length >= 8 && matches.value
-  if (!valid) return
-  registration.email = form.email.trim()
-  created.value = true
-}
+const { form, showPassword, showConfirmation, busy, failure, errors, matches, submit } =
+  useRegisterForm()
 </script>
 
 <template>
@@ -176,18 +131,10 @@ function submit() {
         </span>
       </div>
 
-      <OraButton type="submit" size="m" class="mt-2">Create account</OraButton>
+      <OraBusyStatus v-if="busy" class="mt-2">Checking your email…</OraBusyStatus>
+      <OraButton v-else type="submit" size="m" class="mt-2">Create account</OraButton>
 
-      <OraBanner v-if="created" tone="success" role="status">
-        <strong class="font-semibold">Account created.</strong> We sent a verification code to
-        {{ registration.email }}. Next you'll generate your secret key.
-        <RouterLink
-          :to="{ name: 'verify-email' }"
-          class="focus-ring rounded-corner-xs font-semibold underline"
-        >
-          Enter the code
-        </RouterLink>
-      </OraBanner>
+      <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
     </form>
 
     <p class="flex items-start gap-2 text-body-small text-on-surface-variant">

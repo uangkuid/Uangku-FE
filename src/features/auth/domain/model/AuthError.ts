@@ -1,5 +1,11 @@
-/** Why signing in, restoring or ending a session failed, in terms the UI can word. */
+/** Why signing up or in, restoring or ending a session failed, in terms the UI can word. */
 export type AuthError =
+  /** Sign-up: the email already has an account. */
+  | { kind: 'emailTaken' }
+  /** Sign-up: the emailed code was not the one sent. */
+  | { kind: 'wrongCode' }
+  /** Sign-up: the code can no longer be used, so a new one must be sent. */
+  | { kind: 'codeExpired' }
   /** Wrong email, password or Secret Key: the server cannot tell which. */
   | { kind: 'invalidCredentials' }
   | { kind: 'accountDisabled'; message: string }

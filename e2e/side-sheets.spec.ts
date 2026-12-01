@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
 import { signIn } from './support/mockApi'
+import { test, expect } from './support/test'
 
 test('filters transactions from a sheet over the list', async ({ page }) => {
   await signIn(page, '/transactions')

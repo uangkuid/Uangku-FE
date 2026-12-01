@@ -2,6 +2,10 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import '@/core/layout/navSection'
 import { authGuard } from '@/features/auth/presentation/guards/authGuard'
+import {
+  dropAbandonedRegistration,
+  registrationGuard,
+} from '@/features/auth/presentation/guards/registrationGuard'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -23,15 +27,15 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true },
   },
   {
-    path: '/register/verify-email',
-    name: 'verify-email',
-    component: () => import('@/features/auth/presentation/pages/VerifyEmailPage.vue'),
-    meta: { public: true },
-  },
-  {
     path: '/register/secret-key',
     name: 'secret-key',
     component: () => import('@/features/auth/presentation/pages/SecretKeyPage.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/register/verify-email',
+    name: 'verify-email',
+    component: () => import('@/features/auth/presentation/pages/VerifyEmailPage.vue'),
     meta: { public: true },
   },
   {
@@ -132,5 +136,11 @@ router.beforeEach(() => {
 
 // Every screen except sign-in, sign-up and the design system needs an unlocked session.
 router.beforeEach(authGuard)
+
+// The sign-up steps open in order, and leaving them before the account exists drops the draft.
+router.beforeEach(registrationGuard)
+router.afterEach((to, _from, failure) => {
+  if (!failure) dropAbandonedRegistration(to)
+})
 
 export default router

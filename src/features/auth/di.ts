@@ -1,5 +1,14 @@
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
+import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
+import {
+  createAccountUseCase,
+  discardRegistrationUseCase,
+  finishRegistrationUseCase,
+  prepareKeysUseCase,
+  reserveEmailUseCase,
+  sendCodeUseCase,
+} from './domain/usecase/registration'
 import {
   hasRememberedSecretKeyUseCase,
   restoreSessionUseCase,
@@ -13,6 +22,16 @@ import { signInUseCase } from './domain/usecase/signIn'
  */
 const authRepository = new AuthRepositoryImpl()
 const secretKeyStorage = new SecretKeyStorage()
+const registrationRepository = new RegistrationRepositoryImpl()
+
+export const registrationUseCases = {
+  reserveEmail: reserveEmailUseCase(registrationRepository),
+  sendCode: sendCodeUseCase(registrationRepository),
+  prepareKeys: prepareKeysUseCase(registrationRepository),
+  createAccount: createAccountUseCase(registrationRepository),
+  discard: discardRegistrationUseCase(registrationRepository),
+  finish: finishRegistrationUseCase(secretKeyStorage),
+}
 
 export const authUseCases = {
   restoreSession: restoreSessionUseCase(authRepository),

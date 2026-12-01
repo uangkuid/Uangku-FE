@@ -3,9 +3,10 @@
 Dokumen serah-terima untuk agent/engineer Frontend yang mengganti data prototipe di `src/data/`
 dengan request ke backend Uangku-BE.
 
-- **Sumber kebenaran:** repo `uangkuid/Uangku-BE`, branch `feat/web-refresh-cookie`
-  ([PR #223](https://github.com/uangkuid/Uangku-BE/pull/223), belum merge ke `main`). Kalau dokumen ini
-  dan kode BE berbeda, kode BE yang benar. Laporkan perbedaannya.
+- **Sumber kebenaran:** repo `uangkuid/Uangku-BE`. Sesi web
+  ([PR #223](https://github.com/uangkuid/Uangku-BE/pull/223)) sudah merge ke `main`; CORS
+  ber-credentials (§1.1) diverifikasi di branch `feat/web-cors-credentials` pada 1 Des 2026. Kalau
+  dokumen ini dan kode BE berbeda, kode BE yang benar. Laporkan perbedaannya.
 - **Dokumen BE yang dirujuk:** `docs/web-auth.md` (sesi web, cookie refresh token) dan
   `docs/encryption.md` (kripto Zero-Knowledge). Bagian penting keduanya sudah dirangkum di sini.
 - **Kripto:** pakai paket **`@uangku/core-crypto`** (sudah ada di `package.json`). Ini library yang
@@ -57,24 +58,13 @@ dengan request ke backend Uangku-BE.
 
 - App dan API harus satu domain terdaftar dan keduanya HTTPS. Domain lain (misalnya `uangku.app` →
   `uangku.com`) membuat cookie tidak terkirim (cross-site).
-- BE belum siap untuk ini. Saat ini tidak ada `config/cors.php`, jadi dipakai default Laravel
-  (`allowed_origins: ['*']`, tanpa credentials), dan browser akan menolak request ber-cookie.
-  `php artisan config:publish cors`, lalu:
-
-```php
-'paths' => ['api/*'],
-'allowed_methods' => ['GET', 'POST', 'PUT', 'DELETE'],
-'allowed_origins' => ['https://app.uangku.com'],        // persis, jangan '*'
-'allowed_headers' => ['Accept', 'Content-Type', 'Authorization', 'X-Client-Type'],
-'exposed_headers' => ['Retry-After'],                    // supaya FE bisa membaca waktu tunggu 429
-'max_age' => 7200,                                       // batas cache preflight di Chrome
-'supports_credentials' => true,
-```
-
-- Ini mengubah satu lapis CSRF di BE: komentar `EnsureWebOrigin` mengandalkan preflight yang "tidak
-  pernah mengizinkan credentials". Dengan konfigurasi di atas, credentials diizinkan **hanya** untuk
-  origin app. Dua lapis lainnya (`SameSite=Strict` dan allowlist `Origin`) tetap berlaku. Perbarui
-  komentar dan `docs/web-auth.md` BE saat mengaktifkannya.
+- BE mendukungnya lewat `config/cors.php` (commit `f40fba4`, branch `feat/web-cors-credentials`,
+  diverifikasi 1 Des 2026). Isi `CORS_ALLOWED_ORIGINS` dengan origin app (dipisah koma, mis.
+  `https://app.uangku.com`). Hanya origin itu yang diizinkan memakai credentials, dengan method
+  `GET/POST/PUT/DELETE`, header di §1.2, `exposed_headers: ['Retry-After']`, dan `max_age` 7200.
+  Tanpa variabel itu berlaku default Laravel (`*` tanpa credentials), dan browser menolak request
+  ber-cookie.
+- Dua lapis CSRF lain (`SameSite=Strict` dan allowlist `Origin`) tetap berlaku.
 
 ### 1.2 Header
 
@@ -332,8 +322,9 @@ family yang butuh kripto menunggu library menambah API tersebut (lihat §7, A8).
 
 - `UnlockedSession` dan password **hanya di memori**. Jangan pernah menyimpan plaintext di
   `localStorage`, IndexedDB, atau cookie.
-- **Pengecualian: Secret Key di perangkat tepercaya (keputusan produk, 30 Nov 2026).** Kalau user
-  mencentang "Remember Secret Key on this device" saat login, Secret Key disimpan **terenkripsi**,
+- **Pengecualian: Secret Key di perangkat tepercaya (keputusan produk, 30 Nov 2026).** Kalau
+  "Remember Secret Key on this device" dicentang saat login atau di Emergency Kit setelah register,
+  Secret Key disimpan **terenkripsi**,
   seperti trusted device di 1Password (yang web app-nya menyimpan Secret Key sebagai objek AES-256-GCM
   di local storage):
   - `localStorage` `uangku.device-secret-key` hanya berisi
@@ -349,8 +340,11 @@ family yang butuh kripto menunggu library menambah API tersebut (lihat §7, A8).
   Setelah reload, unlock cukup memakai password. Ini tidak melemahkan fungsi Secret Key (melindungi
   dari brute-force kalau database server bocor), karena Secret Key saja tidak membuka apa pun tanpa
   password. Enkripsi ini menyembunyikan Secret Key saat disimpan, tapi **tidak** menahan XSS (kode di
-  halaman tetap bisa memanggil dekripsi), jadi CSP tetap wajib dan defaultnya tidak dicentang. Sign out
-  tidak menghapusnya; login dengan Secret Key yang diketik tanpa centang akan menghapusnya.
+  halaman tetap bisa memanggil dekripsi), jadi CSP tetap wajib. Build sudah memasangnya sebagai meta
+  tag; saat deploy, host juga harus mengirim header-nya (`docs/security-headers.md`). Default checkbox **tidak dicentang di login**, tetapi **dicentang di Emergency Kit
+  register** (keputusan produk, 1 Des 2026; di sana ada catatan "Only on a device you own"). Sign out
+  tidak menghapusnya; login dengan Secret Key yang diketik tanpa centang akan menghapusnya. Hanya satu
+  Secret Key yang disimpan per browser: menyimpan yang baru menimpa yang lama.
 - Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.
   `LoginPreparation` bisa langsung di-destroy setelah `completeLogin`.
@@ -404,9 +398,23 @@ Publik, di-paginate. `filter` opsional (ID transaction type).
 
 Urutan wajib: `pre-register` → `otp/send/register` → `register`. Sesi OTP berlaku **5 menit**.
 
+Perilaku sesi (diverifikasi dari kode BE, 1 Des 2026):
+
+- Sesinya satu key Redis per email, dengan string email **apa adanya** (case-sensitive). Normalisasi
+  sekali (trim + lowercase) dan kirim string yang sama di ketiga request.
+- OTP **hanya diperiksa** oleh `POST /auth/register`. Tidak ada endpoint verifikasi terpisah. Tebakan
+  salah tidak menghapus sesi.
+- Setiap `otp/send/register` membuat kode dan `uuid` baru dan memulai ulang 5 menit. "Kirim ulang"
+  cukup memanggil endpoint ini lagi.
+- Setelah OTP benar, sesi **langsung dihapus**, juga kalau pembuatan akun gagal sesudahnya.
+- Email OTP dikirim lewat Resend (`RESEND_API_KEY`), bukan Laravel mailer. Sesi sudah tersimpan
+  sebelum email dikirim.
+
 #### `POST /auth/pre-register`
 Body `{ "email": "user@example.com" }` → `200 { "data": { "email": "…" } }`.
-`400` kalau email tidak memenuhi syarat (mis. sudah terdaftar).
+`400 "Email already taken!"` kalau email sudah terdaftar **atau masih punya sesi register yang belum
+habis**. Client membedakannya dengan memanggil `otp/send/register`: sukses berarti sesi tertunda,
+`"Pre-register expired please try again!"` berarti email memang sudah terdaftar.
 
 #### `POST /otp/send/register`
 Body `{ "email": "…" }` → `200 { "data": { "email": "…", "uuid": "ac7d6cc7-…" } }`.
@@ -432,10 +440,23 @@ Field kunci diisi dari hasil `prepareRegistration` (§3.1).
 }
 ```
 - `201` + `Set-Cookie` refresh token: `{ "data": { "id": "<user id>", "token": "<access token>" } }`.
-- `wallet_name` + `wallet_amount` diisi → wallet pribadi pertama langsung dibuat.
-- `400` validasi; `409` OTP/uuid salah, sesi expired, akun sudah ada; `429`.
+- `wallet_name` + `wallet_amount` diisi → wallet pribadi pertama langsung dibuat. Web client selalu
+  mengisinya: nama `"Cash"`, saldo `"0"` (keputusan produk, 1 Des 2026; lihat §7 A1).
 - Tampilkan Secret Key ke user **sekali** (emergency kit) dan wajibkan user menyimpannya. Server tidak
   bisa memulihkannya.
+
+| Response | Arti | Tindakan client |
+|---|---|---|
+| `409 "Invalid OTP!"`, `409 "Illegal OTP access!"` | Kode atau `uuid` salah | Minta ketik ulang |
+| `400 "Invalid OTP!"` (`data: null`) | Sesi ada tapi belum pernah dikirimi kode | Kirim kode baru |
+| `409 "Pre-register expired please try again!"` | Sesi habis atau sudah terpakai | Kirim kode baru |
+| `409 "Failed to create account …"` | Gagal setelah sesi dipakai | Kirim kode baru |
+| `409 "Email already taken!"` | Akun sudah ada | Kembali ke form email |
+| `400` dengan `data` per field | Validasi | Bug client |
+| `429` | Rate limit | Tunggu `Retry-After` |
+
+Kalau request tidak terjawab (jaringan atau 5xx), akunnya mungkin sudah dibuat. Web client mencoba
+`POST /auth/login` dengan `auth_key` yang sama, dan melanjutkan kalau berhasil.
 
 ### 4.3 Login
 
@@ -696,14 +717,20 @@ lalu penerima memanggil `POST /family/join`.
 ## 5. Alur end-to-end
 
 ### 5.1 Registrasi
-1. Form email → `POST /auth/pre-register` → `POST /otp/send/register` (simpan `uuid`).
-2. Form OTP + nama + password.
-3. `secretKey = await crypto.generateSecretKey()` →
-   `reg = await crypto.prepareRegistration(password, secretKey, crypto.defaultKdfIterations)`.
-4. Opsional: `sealEnvelope(reg.publicKeyBase64, ...)` untuk `wallet_name`, `wallet_amount`,
-   `start_date_month`.
-5. `POST /auth/register` (web) → simpan access token dan `reg.session` di memori.
-6. Tampilkan `reg.secretKey` / emergency kit, lalu wajibkan user menyimpannya.
+
+Urutan layar web: form → Secret Key → verifikasi email → Emergency Kit. Verifikasi diletakkan paling
+akhir karena OTP baru diperiksa saat akun dibuat dan hanya berlaku 5 menit (§4.2).
+
+1. Form nama + email + password → `POST /auth/pre-register`.
+2. `reg = await crypto.prepareRegistration(password, null, crypto.defaultKdfIterations)` (Secret Key
+   dibuat di dalamnya), lalu buang password.
+3. Masuk layar verifikasi → `POST /otp/send/register` (simpan `uuid`; kalau sesi sudah habis, ulangi
+   `pre-register` dulu).
+4. Submit kode: `sealEnvelope(reg.publicKeyBase64, ...)` untuk `wallet_name` dan `wallet_amount`, lalu
+   `POST /auth/register` (web) di dalam lock `uangku-auth` → simpan access token dan `reg.session` di
+   memori. `start_date_month` tidak dikirim.
+5. Emergency Kit: tampilkan `reg.secretKey`, wajibkan user mengunduh atau mencetak PDF-nya (dibuat di
+   browser, tidak diunggah), dan tawarkan "Remember Secret Key" (§3.5).
 
 ### 5.2 Login
 1. `POST /auth/salt { email }` → `{ salt, iterations }`.
@@ -779,7 +806,9 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 1. **Transaksi pertama di wallet baru merusak saldo.** Kalau `snapshot_id` kosong, server menyimpan
    `amount` transaksi sebagai `balance` dan mengabaikan `balance` yang dikirim. Saldo awal wallet ikut
    hilang dari perhitungan (`WalletServiceImplement::createWalletSnapshot`).
-   *Sementara:* tidak ada workaround yang bersih di FE.
+   *Sementara:* tidak ada workaround yang bersih di FE. Wallet "Cash" dari register bersaldo awal 0,
+   jadi hasilnya benar hanya kalau pengeluaran disimpan negatif. Putuskan sebelum membuat fitur
+   transaksi.
 2. **`snapshot_id` opsional di `POST /transaction`.** Kalau dikosongkan padahal snapshot sudah ada,
    tidak ada pengecekan bentrok dan `balance` diisi `amount`. FE wajib **selalu** mengirim `snapshot_id`
    kalau snapshot ada.

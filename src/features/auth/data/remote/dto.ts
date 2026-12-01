@@ -14,6 +14,32 @@ export interface LoginDto {
   wrapped_private_key: string
 }
 
+export interface CodeDto {
+  email: string
+  uuid: string
+}
+
+/** The body of `POST /auth/register` (§4.2). */
+export interface RegisterRequestDto {
+  name: string
+  email: string
+  otp: string
+  uuid: string
+  salt: string
+  iterations: number
+  auth_key: string
+  public_key: string
+  wrapped_private_key: string
+  /** Envelopes; sending both creates the first wallet. */
+  wallet_name: string
+  wallet_amount: string
+}
+
+export interface RegisterDto {
+  id: string
+  token: string
+}
+
 export interface UserDto {
   id: string
   name: string
