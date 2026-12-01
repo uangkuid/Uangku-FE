@@ -24,8 +24,21 @@ export interface RequestOptions {
 export const WEB_CLIENT_HEADERS = { 'X-Client-Type': 'web' } as const
 
 /**
- * One request to `/api` with no session handling: no Bearer token unless `headers` carries one, and no
- * refresh on 401. Use `apiRequest` for signed-in calls.
+ * The URL of an API path. The API is at `/api` on the app's own origin unless the build sets
+ * `VITE_API_BASE_URL`, e.g. `https://uangku.com/api` for an app served at `app.uangku.com`
+ * (`docs/api-contract.md` §1.1).
+ */
+export function apiUrl(path: string): string {
+  const base = import.meta.env.VITE_API_BASE_URL || '/api'
+  return `${base.replace(/\/+$/, '')}${path}`
+}
+
+/**
+ * One request to the API with no session handling: no Bearer token unless `headers` carries one, and
+ * no refresh on 401. Use `apiRequest` for signed-in calls.
+ *
+ * Credentials are always included, so the refresh cookie also reaches an API on another origin of
+ * the same site; the backend must then allow this origin with credentials (§1.1).
  *
  * It fails when the HTTP status is not 2xx or the envelope's `status` is 400 or more (§1.4). An
  * envelope `status` of 500 on HTTP 200 is a server error the backend did not catch.
@@ -36,7 +49,7 @@ export async function sendRequest<T>(
 ): Promise<Envelope<T>> {
   const init: RequestInit = {
     method,
-    credentials: 'same-origin',
+    credentials: 'include',
     headers: { Accept: 'application/json', ...headers },
   }
   if (body !== undefined) {
@@ -46,7 +59,7 @@ export async function sendRequest<T>(
 
   let response: Response
   try {
-    response = await fetch(`/api${path}`, init)
+    response = await fetch(apiUrl(path), init)
   } catch {
     throw new ApiError(0, 'Network error')
   }

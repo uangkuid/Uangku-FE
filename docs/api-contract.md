@@ -37,10 +37,44 @@ dengan request ke backend Uangku-BE.
 
 ### 1.1 Base URL & topologi
 
-- Semua endpoint di bawah **`/api`**, **same-origin** dengan SPA (`https://app.uangku.id/api/...`).
-  Di produksi `/api` di-reverse-proxy ke Laravel, di lokal lewat proxy Vite (§8).
-- Cross-origin tidak didukung: cookie refresh token tidak akan jalan.
-- Path di dokumen ini ditulis tanpa prefix `/api`. `GET /wallet` artinya `GET /api/wallet`.
+- Semua endpoint di bawah **`/api`**. Path di dokumen ini ditulis tanpa prefix itu: `GET /wallet` artinya
+  `GET /api/wallet`.
+- FE membaca base URL dari `VITE_API_BASE_URL` saat build (`core/network/http.ts`, `apiUrl`). Kalau
+  kosong, dipakai `/api` di origin app sendiri. Di lokal, `/api` diteruskan proxy Vite ke Laravel (§8).
+- Ada dua topologi produksi yang didukung:
+
+| | Same-origin (paling sederhana) | Subdomain (cross-origin, same-site) |
+|---|---|---|
+| Contoh | `app.uangku.com/api/*` di-reverse-proxy ke Laravel | app di `app.uangku.com`, API di `uangku.com/api` |
+| `VITE_API_BASE_URL` | kosong | `https://uangku.com/api` |
+| CORS di BE | tidak perlu | wajib, dengan credentials (di bawah) |
+| Preflight `OPTIONS` | tidak ada | setiap request dengan `Authorization`/`X-Client-Type`/JSON, di-cache `max_age` |
+| `AUTH_WEB_ALLOWED_ORIGINS` | `https://app.uangku.com` | `https://app.uangku.com` |
+
+**Topologi subdomain**: cookie refresh tetap jalan karena app dan API ada di *site* yang sama
+(domain terdaftar `uangku.com`). `SameSite=Strict` hanya memblokir request antar-site, dan cookie
+`__Host-` milik `uangku.com` tetap terkirim. Syaratnya:
+
+- App dan API harus satu domain terdaftar dan keduanya HTTPS. Domain lain (misalnya `uangku.app` →
+  `uangku.com`) membuat cookie tidak terkirim (cross-site).
+- BE belum siap untuk ini. Saat ini tidak ada `config/cors.php`, jadi dipakai default Laravel
+  (`allowed_origins: ['*']`, tanpa credentials), dan browser akan menolak request ber-cookie.
+  `php artisan config:publish cors`, lalu:
+
+```php
+'paths' => ['api/*'],
+'allowed_methods' => ['GET', 'POST', 'PUT', 'DELETE'],
+'allowed_origins' => ['https://app.uangku.com'],        // persis, jangan '*'
+'allowed_headers' => ['Accept', 'Content-Type', 'Authorization', 'X-Client-Type'],
+'exposed_headers' => ['Retry-After'],                    // supaya FE bisa membaca waktu tunggu 429
+'max_age' => 7200,                                       // batas cache preflight di Chrome
+'supports_credentials' => true,
+```
+
+- Ini mengubah satu lapis CSRF di BE: komentar `EnsureWebOrigin` mengandalkan preflight yang "tidak
+  pernah mengizinkan credentials". Dengan konfigurasi di atas, credentials diizinkan **hanya** untuk
+  origin app. Dua lapis lainnya (`SameSite=Strict` dan allowlist `Origin`) tetap berlaku. Perbarui
+  komentar dan `docs/web-auth.md` BE saat mengaktifkannya.
 
 ### 1.2 Header
 
@@ -52,7 +86,8 @@ dengan request ke backend Uangku-BE.
 | `X-Client-Type` | `register`, `login`, `refresh-token`, `logout` | `web` (wajib untuk web client) |
 | `Origin` | `refresh-token`, `logout` | diisi otomatis oleh browser |
 
-Selalu `fetch(..., { credentials: 'same-origin' })`. Jangan `include`.
+FE selalu memakai `fetch(..., { credentials: 'include' })`. Di topologi same-origin hasilnya sama
+dengan `same-origin`, dan di topologi subdomain cookie refresh ikut terkirim ke API (§1.1).
 
 ### 1.3 Amplop response
 
@@ -779,7 +814,8 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 
 ## 8. Setup development lokal
 
-**FE (`vite.config.ts`):** tambahkan proxy supaya `/api` tetap same-origin.
+**FE (`vite.config.ts`):** proxy membuat `/api` same-origin, jadi lokal tidak butuh CORS. Biarkan
+`VITE_API_BASE_URL` kosong saat development.
 ```ts
 server: {
   host: '::',

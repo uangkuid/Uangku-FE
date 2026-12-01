@@ -5,6 +5,7 @@ import { envelope, headersOf, stubFetch } from './fakeFetch'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 async function failure(promise: Promise<unknown>) {
@@ -17,7 +18,18 @@ async function failure(promise: Promise<unknown>) {
 }
 
 describe('sendRequest', () => {
-  it('sends JSON to /api with the same-origin credentials and returns the envelope', async () => {
+  it('calls an API on another origin when the build sets its base URL', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://uangku.com/api/')
+    const fetchMock = stubFetch(() => ({ body: envelope(null) }))
+
+    await sendRequest('/user')
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('https://uangku.com/api/user')
+    expect(init?.credentials).toBe('include')
+  })
+
+  it('sends JSON to /api with credentials and returns the envelope', async () => {
     const fetchMock = stubFetch(() => ({ body: envelope({ salt: 'abc' }) }))
 
     const result = await sendRequest('/auth/salt', { method: 'POST', body: { email: 'a@b.co' } })
@@ -25,7 +37,7 @@ describe('sendRequest', () => {
     expect(result.data).toEqual({ salt: 'abc' })
     const [path, init] = fetchMock.mock.calls[0]!
     expect(path).toBe('/api/auth/salt')
-    expect(init?.credentials).toBe('same-origin')
+    expect(init?.credentials).toBe('include')
     expect(init?.body).toBe('{"email":"a@b.co"}')
     expect(headersOf(init)).toMatchObject({
       Accept: 'application/json',
