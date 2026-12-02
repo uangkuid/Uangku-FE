@@ -138,6 +138,37 @@ describe('WalletRepositoryImpl', () => {
     await expect(new WalletRepositoryImpl().getWallets()).rejects.toMatchObject({ status: 500 })
   })
 
+  it('fails only once every snapshot request has settled', async () => {
+    let answerSlow!: () => void
+    const slowAnswered = new Promise<void>((resolve) => (answerSlow = resolve))
+    let settled = false
+    stubFetch((path) => {
+      if (path.startsWith('/api/wallet?')) {
+        return list([dto('w1', 'sealed:Cash', 'sealed:0'), dto('w2', 'sealed:Dana', 'sealed:0')])
+      }
+      if (path.includes('/w1/')) return { status: 500, body: envelope(null, 500, 'Failed') }
+      return { body: envelope(null) }
+    })
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo, init?: RequestInit) => {
+      if (String(input).includes('/w2/')) {
+        await slowAnswered
+        settled = true
+      }
+      return realFetch(input, init)
+    })
+
+    const reading = new WalletRepositoryImpl().getWallets()
+    let failed = false
+    reading.catch(() => (failed = true))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(failed).toBe(false)
+
+    answerSlow()
+    await expect(reading).rejects.toMatchObject({ status: 500 })
+    expect(settled).toBe(true)
+  })
+
   it('asks for no snapshot once the keys have changed', async () => {
     const fetchMock = stubFetch(() => {
       keys.unlocked = false // signed out while the list was on its way

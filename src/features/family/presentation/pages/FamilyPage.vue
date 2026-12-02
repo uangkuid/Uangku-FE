@@ -203,6 +203,15 @@ function showWallet(id: string) {
             />
           </li>
         </ul>
+        <div
+          v-if="wallets.status === 'error'"
+          class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
+        >
+          <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
+            Couldn't load your wallets
+          </span>
+          <OraButton variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
+        </div>
       </section>
 
       <div

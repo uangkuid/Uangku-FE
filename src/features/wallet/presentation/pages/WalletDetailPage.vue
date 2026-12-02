@@ -61,15 +61,22 @@ const notice = ref('')
 
 watch(
   () => props.id,
-  async (id, _previous, onCleanup) => {
+  () => {
     tab.value = props.initialTab === 'member' ? 'member' : 'summary'
     notice.value = ''
-    // Another wallet, or leaving the page, makes this lookup stale: it must not redirect then.
-    let stale = false
-    onCleanup(() => (stale = true))
     // Opened from its address, before the list was read.
-    if (!wallet.value) await wallets.load()
-    if (!stale && !wallets.find(id)) router.replace({ name: 'wallets' })
+    if (!wallet.value) void wallets.load()
+  },
+  { immediate: true },
+)
+
+// Only a wallet that is not in the list read sends the user back to it; while the list is on its
+// way, or after it failed (the page offers a Retry), the page stays. The check follows the current
+// id, and stops with the page, so a lookup for a wallet left behind never redirects.
+watch(
+  () => wallets.status === 'ready' && !wallet.value,
+  (missing) => {
+    if (missing) router.replace({ name: 'wallets' })
   },
   { immediate: true },
 )
@@ -261,9 +268,15 @@ function invite(emails: string[]) {
         {{ notice }}
       </OraSnackbar>
     </main>
-    <!-- Opened from its address: the wallets are still on their way. -->
-    <main v-else class="flex min-w-0 flex-1 items-center justify-center p-10">
-      <OraLoadingIndicator label="Loading wallet" />
+    <!-- Opened from its address: the wallets are still on their way, or could not be read. -->
+    <main v-else class="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-10">
+      <template v-if="wallets.status === 'error'">
+        <p role="alert" class="text-body-large text-on-surface-variant">
+          Couldn't load this wallet
+        </p>
+        <OraButton variant="tonal" @click="wallets.load()">Retry</OraButton>
+      </template>
+      <OraLoadingIndicator v-else label="Loading wallet" />
     </main>
   </OraPageShell>
 
