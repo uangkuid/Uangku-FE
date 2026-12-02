@@ -2,7 +2,7 @@
  * Prototype data for the family screens, taken from the design. There is no API yet: replace this
  * module with real requests once it exists.
  */
-import type { Category } from '@/core/model'
+import type { CategoryKey } from '@/core/model'
 
 export const familyData = {
   name: 'Oratakashi Family',
@@ -37,6 +37,6 @@ export const familyData = {
   },
 }
 
-function transaction(category: Category, categoryName: string, amount: number, notes: string) {
+function transaction(category: CategoryKey, categoryName: string, amount: number, notes: string) {
   return { category, categoryName, amount, notes, date: '1 Jan 25', wallet: 'Cash' }
 }

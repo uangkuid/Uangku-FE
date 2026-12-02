@@ -1,4 +1,4 @@
-import type { Category } from '@/core/model'
+import type { CategoryKey } from '@/core/model'
 
 export interface CategoryPath {
   transform: string
@@ -6,8 +6,14 @@ export interface CategoryPath {
   evenOdd?: boolean
 }
 
+/** The vector icon that fits a category of this name; `others` when there is none. */
+export function categoryKeyFor(name: string): CategoryKey {
+  const key = name.trim().toLowerCase().replace(/\s+/g, '-')
+  return Object.prototype.hasOwnProperty.call(categoryIcons, key) ? (key as CategoryKey) : 'others'
+}
+
 /** Vector paths of the design system's category icons, placed in a 20px box. */
-export const categoryIcons: Record<Category, CategoryPath[]> = {
+export const categoryIcons: Record<CategoryKey, CategoryPath[]> = {
   salary: [
     {
       transform: 'translate(2 4)',

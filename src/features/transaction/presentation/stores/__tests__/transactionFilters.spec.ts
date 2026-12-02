@@ -1,11 +1,26 @@
-import { beforeEach, describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 
 import { createPinia, setActivePinia } from 'pinia'
+import type { Category } from '@/core/model'
+import { CATEGORIES, category } from '@/features/category/__tests__/fixtures'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { ledger } from '@/features/transaction/data/prototype/transactions'
-import { filterTypes, noFilters, useTransactionFiltersStore } from '../transactionFilters'
+import {
+  describeSelection,
+  filterTypes,
+  noFilters,
+  useTransactionFiltersStore,
+} from '../transactionFilters'
+
+const getCategories = vi.hoisted(() => vi.fn<() => Promise<Category[]>>())
+vi.mock('@/features/category/di', () => ({ categoryUseCases: { getCategories } }))
 
 describe('transaction filters', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    getCategories.mockResolvedValue(CATEGORIES)
+    await useCategoriesStore().load()
+  })
 
   const matching = () => {
     const filters = useTransactionFiltersStore()
@@ -24,7 +39,7 @@ describe('transaction filters', () => {
       from: '2025-01-01',
       to: '2025-01-10',
       types: ['expense'],
-      categories: ['investment'],
+      categories: ['Investment'],
     })
 
     expect(matching()).toEqual(['t5b', 't5c'])
@@ -47,6 +62,55 @@ describe('transaction filters', () => {
 
     expect(matching()).toHaveLength(ledger.length)
     expect(filters.chips).toEqual([])
+  })
+
+  it('offers each category name once', () => {
+    const filters = useTransactionFiltersStore()
+    const names = filters.categoryOptions.map((option) => option.value)
+
+    // Income and expense both have an "Investment".
+    expect(names.filter((name) => name === 'Investment')).toHaveLength(1)
+    expect(names).toHaveLength(CATEGORIES.length - 1)
+
+    filters.apply({ ...noFilters(), categories: names })
+    expect(filters.chips).toEqual([])
+  })
+
+  it('keeps a filter in sight when the list no longer has its category', () => {
+    const filters = useTransactionFiltersStore()
+    // As after the server renamed or removed a category that is filtered on.
+    filters.apply({ ...noFilters(), categories: ['Groceries'] })
+
+    expect(filters.categoryOptions.map((option) => option.value)).toContain('Groceries')
+    expect(filters.chips.map((chip) => chip.label)).toEqual(['Groceries'])
+    expect(matching()).toEqual([])
+  })
+
+  it('keeps filtering when every option is selected and one has left the list', async () => {
+    setActivePinia(createPinia())
+    getCategories.mockResolvedValueOnce([category('expense', 'Food')])
+    await useCategoriesStore().load()
+    const filters = useTransactionFiltersStore()
+
+    // As many names as there are options: the listed one, and one the list no longer has.
+    filters.apply({ ...noFilters(), categories: ['Food', 'Groceries'] })
+
+    expect(filters.chips.map((chip) => chip.label)).toEqual(['Food, Groceries'])
+    expect(matching()).toEqual(['t1', 't4'])
+
+    // Everything listed, and nothing else, is no restriction.
+    filters.apply({ ...noFilters(), categories: ['Food'] })
+    expect(filters.chips).toEqual([])
+  })
+
+  it('describes only the selected options that are offered', () => {
+    const options = [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ]
+
+    expect(describeSelection(['x', 'y'], options)).toBe('')
+    expect(describeSelection(['a', 'x'], options)).toBe('A')
   })
 
   it('drops one group at a time and searches the text', () => {

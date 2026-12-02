@@ -2,7 +2,7 @@
  * Prototype data for the wallet screens, taken from the design. There is no API yet: replace this
  * module with real requests once it exists.
  */
-import type { Category, Wallet } from '@/core/model'
+import type { CategoryKey, Wallet } from '@/core/model'
 
 export interface WalletAccount extends Wallet {
   id: string
@@ -54,7 +54,7 @@ export interface WalletMember {
 }
 
 export interface WalletTransaction {
-  category: Category
+  category: CategoryKey
   categoryName: string
   notes: string
   amount: number

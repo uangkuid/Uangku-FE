@@ -3,10 +3,10 @@
  * module with real requests once it exists.
  */
 
-import type { Category, Transaction, Wallet } from '@/core/model'
+import type { CategoryKey, Transaction, Wallet } from '@/core/model'
 
 export interface SpendingCategory {
-  category: Category
+  category: CategoryKey
   name: string
   amount: number
   /** Share of this month's spending, 0–100. */

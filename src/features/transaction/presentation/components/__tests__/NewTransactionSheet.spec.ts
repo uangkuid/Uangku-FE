@@ -1,17 +1,41 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 
-import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import type { Category, SubCategory } from '@/core/model'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
+const useCases = vi.hoisted(() => ({
+  getCategories: vi.fn<() => Promise<Category[]>>(),
+  getSubCategories: vi.fn<(categoryId: string) => Promise<SubCategory[]>>(),
+}))
+vi.mock('@/features/category/di', () => ({ categoryUseCases: useCases }))
+
 // The form listens on `window`, so each test has to leave nothing behind.
 enableAutoUnmount(afterEach)
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  useCases.getCategories.mockResolvedValue(CATEGORIES)
+  useCases.getSubCategories.mockImplementation(async (id) =>
+    id === 'expense-bills' ? [subCategory(id, 'Water')] : [],
+  )
+})
+afterEach(() => {
+  vi.resetAllMocks()
+})
 
-function mountForm() {
-  return mount(NewTransactionSheet, { attachTo: document.body })
+/** The form once its categories have arrived. */
+async function mountForm() {
+  const wrapper = mount(NewTransactionSheet, { attachTo: document.body })
+  await flushPromises()
+  return wrapper
 }
+
+const shortcuts = (wrapper: VueWrapper) =>
+  wrapper.findAll('[role="radiogroup"][aria-labelledby] [role="radio"]').map((item) => item.text())
 
 function button(wrapper: VueWrapper, text: string) {
   const found = wrapper.findAll('button').find((candidate) => candidate.text() === text)
@@ -30,7 +54,7 @@ async function pressEscape() {
 
 describe('NewTransactionSheet', () => {
   it('formats the amount as Rupiah digits and adds quick amounts', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
     await amount(wrapper).setValue('00a25000')
     expect(amount(wrapper).element.value).toBe('25.000')
@@ -40,8 +64,8 @@ describe('NewTransactionSheet', () => {
   })
 
   it('rolls the digits that a quick amount changes, then shows the field again', async () => {
+    const wrapper = await mountForm()
     vi.useFakeTimers()
-    const wrapper = mountForm()
     await amount(wrapper).setValue('680000')
 
     await button(wrapper, '+50rb').trigger('click')
@@ -65,7 +89,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('stops the roll as soon as the amount is typed', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await button(wrapper, '+50rb').trigger('click')
     expect(wrapper.find('[data-testid="reel"]').exists()).toBe(true)
 
@@ -75,9 +99,9 @@ describe('NewTransactionSheet', () => {
     expect(amount(wrapper).classes()).not.toContain('text-transparent')
   })
 
-  it('leaves out sleeping wallets and picks another default', () => {
+  it('leaves out sleeping wallets and picks another default', async () => {
     useWalletsStore().setSleeping('cash', true)
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
     const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())
     expect(offered).not.toContain('Cash')
@@ -85,7 +109,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('asks for an amount and a category before saving', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     expect(alerts(wrapper)).toEqual([])
 
     await button(wrapper, 'Save').trigger('click')
@@ -95,7 +119,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('confirms a complete expense until it is undone or changed', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await amount(wrapper).setValue('50000')
     await button(wrapper, 'Food').trigger('click')
 
@@ -111,7 +135,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('offers other save options in a menu', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await wrapper.get('[aria-label="More save options"]').trigger('click')
     expect(wrapper.findAll('[role="menuitem"]').map((item) => item.text())).toEqual([
       'Save & add another',
@@ -124,7 +148,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('needs two different wallets for a transfer, and no category', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await button(wrapper, '⇄ Transfer').trigger('click')
     await amount(wrapper).setValue('1000')
     expect(wrapper.find('[role="radiogroup"][aria-labelledby]').exists()).toBe(false)
@@ -141,7 +165,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('warns that a family wallet is shared', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     expect(wrapper.text()).not.toContain('members will see this transaction')
 
     await button(wrapper, 'Bank BCA').trigger('click')
@@ -150,11 +174,12 @@ describe('NewTransactionSheet', () => {
   })
 
   it('picks a category from the full list, including a subcategory', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await button(wrapper, 'More').trigger('click')
     expect(button(wrapper, 'More').attributes('aria-expanded')).toBe('true')
 
     await wrapper.get('[aria-label="Expand Bills"]').trigger('click')
+    await flushPromises()
     await button(wrapper, 'Water').trigger('click')
 
     expect(button(wrapper, 'More').attributes('aria-expanded')).toBe('false')
@@ -163,8 +188,98 @@ describe('NewTransactionSheet', () => {
     expect(checked.text()).toBe('Water')
   })
 
+  it('offers the first categories of each type as shortcuts', async () => {
+    const wrapper = await mountForm()
+    expect(shortcuts(wrapper)).toEqual([
+      'Food',
+      'Transportation',
+      'Shopping',
+      'Bills',
+      'Entertainment',
+      'Health',
+      'Education',
+      'Others',
+    ])
+
+    await button(wrapper, '+ Income').trigger('click')
+
+    expect(shortcuts(wrapper)).toEqual(['Salary', 'Investment', 'Bonus', 'Other Income'])
+  })
+
+  it('waits for the categories, and offers to try again when they fail', async () => {
+    useCases.getCategories.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(NewTransactionSheet, { attachTo: document.body })
+    expect(wrapper.find('[aria-label="Loading categories"]').exists()).toBe(true)
+    expect(button(wrapper, 'More').attributes('disabled')).toBeDefined()
+
+    await flushPromises()
+    expect(alerts(wrapper)).toEqual(["Couldn't load categories"])
+
+    await button(wrapper, 'Retry').trigger('click')
+    await flushPromises()
+    expect(alerts(wrapper)).toEqual([])
+    expect(shortcuts(wrapper)).toHaveLength(8)
+    expect(button(wrapper, 'More').attributes('disabled')).toBeUndefined()
+  })
+
+  it('reads subcategories only for the categories that are opened', async () => {
+    let answer: (items: SubCategory[]) => void = () => {}
+    useCases.getSubCategories.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    )
+    const wrapper = await mountForm()
+    await button(wrapper, 'More').trigger('click')
+    expect(useCases.getSubCategories).not.toHaveBeenCalled()
+
+    const food = wrapper.get('[aria-label="Expand Food"]')
+    await food.trigger('click')
+    expect(wrapper.find('[aria-label="Loading subcategories"]').exists()).toBe(true)
+    answer([])
+    await flushPromises()
+    expect(wrapper.text()).toContain('No subcategories')
+
+    await wrapper.get('[aria-label="Collapse Food"]').trigger('click')
+    expect(wrapper.text()).not.toContain('No subcategories')
+    await wrapper.get('[aria-label="Expand Food"]').trigger('click')
+    expect(useCases.getSubCategories.mock.calls).toEqual([['expense-food']])
+  })
+
+  it('offers to read subcategories again when they fail', async () => {
+    useCases.getSubCategories.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountForm()
+    await button(wrapper, 'More').trigger('click')
+    await wrapper.get('[aria-label="Expand Bills"]').trigger('click')
+    await flushPromises()
+    expect(alerts(wrapper)).toEqual(["Couldn't load subcategories"])
+
+    await wrapper.get('[aria-label="Retry Bills subcategories"]').trigger('click')
+    await flushPromises()
+
+    expect(alerts(wrapper)).toEqual([])
+    expect(button(wrapper, 'Water').exists()).toBe(true)
+  })
+
+  it("forgets a user's pick and subcategories when the session ends", async () => {
+    const session = useSessionStore()
+    session.unlock(user('orata'))
+    const wrapper = await mountForm()
+    await button(wrapper, 'More').trigger('click')
+    await wrapper.get('[aria-label="Expand Bills"]').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Water').trigger('click')
+    expect(shortcuts(wrapper)).toContain('Water')
+
+    session.clear()
+    await flushPromises()
+
+    expect(shortcuts(wrapper)).not.toContain('Water')
+    const grid = wrapper.get('[role="radiogroup"][aria-labelledby]')
+    expect(grid.find('[aria-checked="true"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Collapse Bills"]').exists()).toBe(false)
+  })
+
   it('selects a date only once it is confirmed', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await button(wrapper, 'Pick date…').trigger('click')
     await wrapper.get('[aria-label^="3 Jan 2025"]').trigger('click')
     expect(wrapper.text()).toContain('Fri, 3 Jan 2025 · has income & expense')
@@ -177,7 +292,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('walks the calendar with the arrow keys', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await button(wrapper, 'Pick date…').trigger('click')
 
     await wrapper.get('[data-date="2025-01-05"]').trigger('keydown', { key: 'ArrowUp' })
@@ -187,7 +302,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('asks to be closed by the Close and Cancel buttons', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
     await wrapper.get('[aria-label="Close"]').trigger('click')
     await button(wrapper, 'Cancel').trigger('click')
@@ -196,7 +311,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('dismisses the top sheet on a tap outside it', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     const scrim = wrapper.get('[data-testid="scrim"]')
     await button(wrapper, 'More').trigger('click')
 
@@ -211,7 +326,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('only closes an open menu on the first tap outside', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     const scrim = wrapper.get('[data-testid="scrim"]')
     await button(wrapper, 'Pick date…').trigger('click')
 
@@ -227,7 +342,7 @@ describe('NewTransactionSheet', () => {
   })
 
   it('backs out one layer at a time with Escape', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     await button(wrapper, 'Pick date…').trigger('click')
     await button(wrapper, 'More').trigger('click')
 

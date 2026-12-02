@@ -100,7 +100,7 @@ Endpoint list yang di-paginate menambah `meta`, dan `data` berisi **array biasa*
 
 - Ukuran halaman **tetap 10**. Hanya `GET /transaction` yang menerima `per_page`.
 - Halaman berikutnya: query `?page=2` (paginator standar Laravel).
-- `GET /wallet` mengisi `meta.total_page` dengan salah (berisi `total_data`). Lihat §7.
+- `GET /wallet` dan `GET /categories` mengisi `meta.total_page` dengan salah. Lihat §7.
 
 ### 1.4 Menentukan sukses atau gagal
 
@@ -384,15 +384,24 @@ Tidak di-paginate.
             { "id": "…", "name": "Spending", "created_at": "…", "updated_at": "…" } ] }
 ```
 
-#### `GET /categories?filter=<transaction_type_id>&page=N`
-Publik, di-paginate. `filter` opsional (ID transaction type).
+#### `GET /categories?filter=<nama transaction type>&page=N`
+Publik, di-paginate. `filter` opsional dan mencocokkan **nama** transaction type (`Income` atau
+`Spending`; di MySQL tidak membedakan huruf besar), bukan ID: kalau diisi ID, hasilnya kosong
+(diverifikasi dari kode BE dan server lokal, 1 Des 2026; versi awal dokumen ini salah menyebut ID).
+Web client tidak memakai `filter` dan mengambil semua halaman.
+
+⚠️ `meta.total_page` berisi nomor halaman saat ini (§7). Urutan hasil tidak dijamin (query tanpa
+`ORDER BY`).
 ```json
 { "data": [ { "id": "…", "name": "Salary", "icon": "",
               "transaction_types": { "id": "…", "name": "Income" },
               "created_at": "2026-11-29T23:30:35+07:00", "updated_at": "…" } ],
   "meta": { "current_page": 1, "total_data": 2, "total_page": 1 } }
 ```
-`icon`: URL gambar ikon, atau string kosong kalau tidak ada.
+`icon`: URL sementara (presigned MinIO/S3) ke gambar ikon (PNG 112px dengan latarnya sendiri),
+`null` kalau kategori tidak punya ikon, atau string kosong kalau file-nya tidak ada. URL berlaku 24
+jam, dan BE meng-cache URL-nya selama 24 jam juga, jadi URL yang diterima bisa hampir kedaluwarsa.
+Nama kategori tidak unik antar tipe (`Investment` ada di `Income` dan `Spending`).
 
 ### 4.2 Registrasi
 
@@ -581,6 +590,19 @@ Field `avatar`: jpeg/png/jpg/gif/svg, maks 2 MB → `200 { "data": { "avatar": "
 | `POST /categories/{categoryId}` | `{ name, family_id? }` | `{ id, name, categories, users, created_at, updated_at }` (HTTP 200) |
 | `PUT /categories/{categoryId}/{id}` | `{ name }` | `{ id, name, categories, users, families, created_at, updated_at }` |
 | `DELETE /categories/{categoryId}/{id}` | — | `null` |
+
+Diverifikasi dari kode BE, 1 Des 2026:
+
+- `name` **plaintext**.
+- List hanya berisi sub-category **buatan user ini** (personal, dan family yang ia buat). Sub-category
+  family buatan anggota lain tidak muncul. 10 per halaman, `meta.total_page` benar. Tidak ada
+  endpoint untuk mengambil sub-category semua kategori sekaligus.
+- Di list, `families` berisi ID family atau `null`, dan `created_at`/`updated_at` berformat UTC.
+- Nama yang sama (user, kategori, dan family yang sama) ditolak saat membuat:
+  `400 "Sub category <nama> already exists"`. Saat mengubah nama tidak dicek.
+- Ubah dan hapus: pemilik (personal) atau anggota family (family). `categoryId` di path diabaikan.
+- Hapus sub-category yang dipakai transaksi (termasuk yang sudah dihapus) melanggar foreign key:
+  `QueryException`, jadi HTTP 200 dengan `body.status: 500` (§1.4).
 
 ### 4.10 Wallet
 
@@ -828,28 +850,40 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 9. **Test vector BE belum di-commit** (`docs/test-vectors/kdf-vectors.json`). Karena web dan mobile
    memakai library yang sama, keduanya konsisten satu sama lain, tapi kecocokan dengan implementasi
    referensi PHP di BE belum dibuktikan dengan vector bersama.
+10. **Tidak ada endpoint semua sub-category.** Untuk tahu kategori mana yang punya sub-category, FE
+    harus bertanya per kategori. Web client memuatnya saat kategori di-expand, sehingga tombol expand
+    tampil di semua kategori.
+11. **Sub-category family hanya terlihat oleh pembuatnya** (§4.9).
+12. **Nama sub-category tidak terenkripsi.** `docs/encryption.md` BE §10 menyebut sub-category
+    memakai kunci sistem, tapi kodenya menyimpan dan mengirim plaintext.
 
 ### B. Cukup ditangani di FE
 
-10. `body.status` ≠ HTTP status pada `POST /family` dan `/otp/send/*`; `QueryException` dibalas HTTP
+13. `body.status` ≠ HTTP status pada `POST /family` dan `/otp/send/*`; `QueryException` dibalas HTTP
     200 dengan `body.status: 500`. Pakai aturan di §1.4.
-11. `GET /wallet` → `meta.total_page` salah (berisi `total_data`). Hitung sendiri dengan
+14. `GET /wallet` → `meta.total_page` salah (berisi `total_data`). Hitung sendiri dengan
     `ceil(total_data / 10)`.
-12. `GET /wallet?family_id=` tidak memfilter berdasarkan family. Nilai apa pun berarti "semua wallet".
+15. `GET /wallet?family_id=` tidak memfilter berdasarkan family. Nilai apa pun berarti "semua wallet".
     Filter sendiri dengan `type`. Karena user hanya bisa ikut satu family, wallet `family` pasti milik
     family user itu.
-13. Hampir semua list di-paginate 10/halaman dan tidak bisa diubah (kecuali transaksi). Untuk daftar
+16. Hampir semua list di-paginate 10/halaman dan tidak bisa diubah (kecuali transaksi). Untuk daftar
     kecil seperti wallet, kategori, dan member, ambil semua halaman.
-14. Login gagal dibalas `400`, bukan `401`.
-15. Error OTP saat register `409`, sedangkan di reset/ganti password `400`.
-16. Dua format timestamp (§1.6), `is_pin_enabled` berupa `0`/`1`, `expired_at_datetime` undangan dalam
+17. Login gagal dibalas `400`, bukan `401`.
+18. Error OTP saat register `409`, sedangkan di reset/ganti password `400`.
+19. Dua format timestamp (§1.6), `is_pin_enabled` berupa `0`/`1`, `expired_at_datetime` undangan dalam
     UTC tanpa zona waktu.
-17. `POST /transaction` mengembalikan `categories`/`transaction_type` berupa ID, sedangkan list
+20. `POST /transaction` mengembalikan `categories`/`transaction_type` berupa ID, sedangkan list
     mengembalikan objek. Setelah create, sebaiknya refetch list atau gabungkan sendiri.
-18. Snapshot terakhir ditentukan dari `created_at` dengan presisi detik. Dua transaksi dalam detik yang
+21. Snapshot terakhir ditentukan dari `created_at` dengan presisi detik. Dua transaksi dalam detik yang
     sama di wallet yang sama bisa memicu bentrok `snapshot_id`. Cukup ulangi sesuai §5.5.
-19. `GET /wallet/{id}/transaction` selalu `404`.
-20. `429` tidak memakai amplop.
+22. `GET /wallet/{id}/transaction` selalu `404`.
+23. `429` tidak memakai amplop.
+24. `GET /categories` → `meta.total_page` berisi nomor halaman saat ini. Hitung sendiri dengan
+    `ceil(total_data / 10)`.
+25. `GET /categories?filter=` mencocokkan nama transaction type, bukan ID (§4.1).
+26. Urutan `GET /categories` tidak dijamin, jadi satu item bisa muncul di dua halaman dan item lain
+    tidak muncul sama sekali. Web client menolak hasil yang item uniknya lebih sedikit dari
+    `total_data` (user melihat tombol Retry). BE sebaiknya menambah `ORDER BY` pada kolom unik.
 
 ---
 

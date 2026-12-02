@@ -10,6 +10,9 @@ import { sendRequest, type Envelope, type RequestOptions } from './http'
  *
  * `/auth/*` endpoints are never refreshed: login answers 400, and refresh and logout handle their
  * own 401 (`docs/api-contract.md` §2.3).
+ *
+ * A request belongs to the user who made it. Once the session has another user, or none, its 401 is
+ * the answer: it neither refreshes that session nor repeats the request under it.
  */
 export async function apiRequest<T>(
   path: string,
@@ -17,6 +20,8 @@ export async function apiRequest<T>(
 ): Promise<Envelope<T>> {
   const session = useSessionStore()
   const usedToken = session.accessToken
+  const userId = session.user?.id
+  const userChanged = () => session.user?.id !== userId
 
   try {
     return await sendRequest<T>(path, withBearer(options, usedToken))
@@ -24,9 +29,11 @@ export async function apiRequest<T>(
     if (!(error instanceof ApiError) || error.status !== 401 || path.startsWith('/auth/')) {
       throw error
     }
+    if (userChanged()) throw error
     // Another request may have refreshed the token while this one was in flight.
     if (!session.accessToken || session.accessToken === usedToken) {
       if ((await refreshAccessToken()) === 'signedOut') throw error
+      if (userChanged()) throw error
     }
     return sendRequest<T>(path, withBearer(options, session.accessToken))
   }
