@@ -17,7 +17,10 @@ export class WalletRepositoryImpl implements WalletRepository {
     const session = keyring.session
     if (!session || !keyring.isUnlocked) throw new Error('The keys are locked')
 
+    // A sign-out or another account changes the keys: what is left of this read is not theirs.
+    const ownerChanged = () => keyring.session !== session || !keyring.isUnlocked
     const dtos = await fetchAllPages(walletApi.list)
+    if (ownerChanged()) throw new Error('The keys changed')
     return Promise.all(
       dtos.map(async (dto) => {
         const snapshot = (await walletApi.snapshot(dto.id)).data

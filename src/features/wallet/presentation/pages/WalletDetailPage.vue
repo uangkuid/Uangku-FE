@@ -18,6 +18,7 @@ import WalletRecentTransactions from '@/features/wallet/presentation/components/
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
@@ -60,12 +61,15 @@ const notice = ref('')
 
 watch(
   () => props.id,
-  async () => {
+  async (id, _previous, onCleanup) => {
     tab.value = props.initialTab === 'member' ? 'member' : 'summary'
     notice.value = ''
+    // Another wallet, or leaving the page, makes this lookup stale: it must not redirect then.
+    let stale = false
+    onCleanup(() => (stale = true))
     // Opened from its address, before the list was read.
     if (!wallet.value) await wallets.load()
-    if (!wallet.value) router.replace({ name: 'wallets' })
+    if (!stale && !wallets.find(id)) router.replace({ name: 'wallets' })
   },
   { immediate: true },
 )
@@ -200,7 +204,7 @@ function invite(emails: string[]) {
           <div class="flex min-w-0 flex-col gap-4">
             <WalletBalanceCard
               v-model:hidden="hidden"
-              :balance="wallet.balance"
+              :balance="wallet.unreadable ? null : wallet.balance"
               :income="activity.income"
               :spending="activity.spending"
             />
@@ -256,6 +260,10 @@ function invite(emails: string[]) {
       >
         {{ notice }}
       </OraSnackbar>
+    </main>
+    <!-- Opened from its address: the wallets are still on their way. -->
+    <main v-else class="flex min-w-0 flex-1 items-center justify-center p-10">
+      <OraLoadingIndicator label="Loading wallet" />
     </main>
   </OraPageShell>
 

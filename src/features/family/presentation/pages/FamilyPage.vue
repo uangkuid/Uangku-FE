@@ -198,6 +198,7 @@ function showWallet(id: string) {
             <AddWalletTile
               label="Add family wallet"
               class="max-sm:min-h-0"
+              :disabled="wallets.status !== 'ready'"
               @click="create.open()"
             />
           </li>

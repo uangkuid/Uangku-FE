@@ -30,7 +30,12 @@ beforeEach(() => {
 
 describe('wallets store', () => {
   it('reads the wallets once and draws them', async () => {
-    getWallets.mockResolvedValue([wallet('w1', 'Bank Jago', 500_000), wallet('w2', null, 0)])
+    // Half a wallet shows as locked: neither the balance that opened nor the name that did.
+    getWallets.mockResolvedValue([
+      wallet('w1', 'Bank Jago', 500_000),
+      wallet('w2', null, 750_000),
+      wallet('w3', 'Dana', null),
+    ])
     const store = useWalletsStore()
 
     await Promise.all([store.load(), store.load()])
@@ -50,6 +55,16 @@ describe('wallets store', () => {
       },
       {
         id: 'w2',
+        name: 'Locked wallet',
+        glyph: '··',
+        kind: 'Wallet',
+        balance: 0,
+        family: false,
+        sleeping: false,
+        unreadable: true,
+      },
+      {
+        id: 'w3',
         name: 'Locked wallet',
         glyph: '··',
         kind: 'Wallet',

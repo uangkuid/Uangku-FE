@@ -4,12 +4,12 @@ import { envelope, stubFetch } from '@/core/network/__tests__/fakeFetch'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { WalletRepositoryImpl } from '../WalletRepositoryImpl'
 
-const keys = vi.hoisted(() => ({ unlocked: true }))
+const keys = vi.hoisted(() => ({ unlocked: true, session: { isDestroyed: false } }))
 
 vi.mock('@/core/crypto/keyring', () => ({
   keyring: {
     get session() {
-      return keys.unlocked ? { isDestroyed: false } : null
+      return keys.unlocked ? keys.session : null
     },
     get isUnlocked() {
       return keys.unlocked
@@ -136,6 +136,16 @@ describe('WalletRepositoryImpl', () => {
     )
 
     await expect(new WalletRepositoryImpl().getWallets()).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('asks for no snapshot once the keys have changed', async () => {
+    const fetchMock = stubFetch(() => {
+      keys.unlocked = false // signed out while the list was on its way
+      return list([dto('w1', 'sealed:Cash', 'sealed:0')])
+    })
+
+    await expect(new WalletRepositoryImpl().getWallets()).rejects.toThrow('The keys changed')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/wallet?page=1'])
   })
 
   it('asks nothing while the keys are locked', async () => {

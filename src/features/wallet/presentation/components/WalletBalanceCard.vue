@@ -6,7 +6,8 @@ import OraMaskedAmount from '@/core/designsystem/masked-amount/OraMaskedAmount.v
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
 defineProps<{
-  balance: number
+  /** Null when the wallet does not open on this device. */
+  balance: number | null
   income: number
   spending: number
 }>()
@@ -23,7 +24,8 @@ const hidden = defineModel<boolean>('hidden', { required: true })
     <ShapeBurst class="absolute -top-22.5 -right-15 size-65 text-inverse-primary opacity-45" />
     <div class="relative flex flex-[1_1_280px] flex-col gap-1">
       <span class="text-title-small font-semibold">Balance</span>
-      <div class="flex flex-wrap items-center gap-3">
+      <span v-if="balance === null" class="text-body-large">Can't be opened on this device</span>
+      <div v-else class="flex flex-wrap items-center gap-3">
         <OraMaskedAmount
           class="font-display text-headline-large font-bold tracking-[-0.5px] tabular-nums sm:text-display-medium sm:font-bold"
           :value="formatRupiah(balance)"

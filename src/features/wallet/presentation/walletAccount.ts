@@ -37,15 +37,18 @@ export function walletGlyph(name: string) {
   return glyph.toUpperCase()
 }
 
+/**
+ * A wallet that does not fully open shows neither its name nor its balance, even the one that did
+ * open: half a wallet would be read as all of it, and its balance would count towards totals.
+ */
 export function toWalletAccount(wallet: UserWallet): WalletAccount {
   const unreadable = wallet.name === null || wallet.balance === null
-  const name = wallet.name ?? UNREADABLE_WALLET_NAME
   return {
     id: wallet.id,
-    name,
-    glyph: wallet.name === null ? '··' : walletGlyph(name),
+    name: unreadable ? UNREADABLE_WALLET_NAME : wallet.name!,
+    glyph: unreadable ? '··' : walletGlyph(wallet.name!),
     kind: 'Wallet',
-    balance: wallet.balance ?? 0,
+    balance: unreadable ? 0 : wallet.balance!,
     family: wallet.family,
     sleeping: wallet.sleeping,
     ...(unreadable && { unreadable }),
