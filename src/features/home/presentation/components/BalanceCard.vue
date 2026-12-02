@@ -11,15 +11,16 @@ import OraTag from '@/core/designsystem/tag/OraTag.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import type { Wallet } from '@/core/model'
-import { walletId } from '@/features/wallet/data/prototype/wallets'
 import { formatRupiah } from '@/core/common/rupiah'
 
 defineProps<{
-  total: number
+  /** Null while the wallets are not read yet, or could not be. */
+  total: number | null
   monthlyChange: number
   /** The wallets previewed on the card. */
-  wallets: Wallet[]
-  walletCount: number
+  wallets: (Wallet & { id: string })[]
+  /** Null while the wallets are not read yet, or could not be. */
+  walletCount: number | null
 }>()
 
 const isPhone = useIsPhone()
@@ -63,7 +64,7 @@ const hidden = ref(false)
         <OraMaskedAmount
           class="font-display font-bold tracking-[-1px] whitespace-nowrap tabular-nums max-sm:col-start-1 max-sm:row-start-2 max-sm:text-[clamp(22px,7.2vw,28px)] max-sm:leading-10 sm:text-[48px] sm:leading-14"
           data-testid="total-balance"
-          :value="formatRupiah(total)"
+          :value="total === null ? 'Rp –' : formatRupiah(total)"
           mask="Rp ••••••••"
           :masked="hidden"
         />
@@ -98,8 +99,8 @@ const hidden = ref(false)
       >
         <RouterLink
           v-for="wallet in wallets"
-          :key="wallet.name"
-          :to="{ name: 'wallet', params: { id: walletId(wallet.name) } }"
+          :key="wallet.id"
+          :to="{ name: 'wallet', params: { id: wallet.id } }"
           class="state-layer focus-ring transition-morph flex min-h-30 min-w-0 flex-col justify-between gap-5 rounded-corner-xl bg-primary-container p-4 text-on-primary-container active:rounded-corner-lg max-sm:min-w-48 max-sm:flex-none sm:p-5"
         >
           <span class="flex min-w-0 items-center gap-2">
@@ -119,7 +120,7 @@ const hidden = ref(false)
         :to="{ name: 'wallets' }"
         class="col-span-full mt-1 justify-self-start bg-on-primary-container! text-on-primary!"
       >
-        All {{ walletCount }} wallets
+        {{ walletCount === null ? 'All wallets' : `All ${walletCount} wallets` }}
         <IconChevronRight />
       </OraButton>
     </div>

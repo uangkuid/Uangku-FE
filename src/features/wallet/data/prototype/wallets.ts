@@ -1,47 +1,8 @@
 /**
- * Prototype data for the wallet screens, taken from the design. There is no API yet: replace this
- * module with real requests once it exists.
+ * Prototype data for a wallet's page, taken from the design: its activity and members, and who can
+ * still be added. The wallets themselves come from the backend (`wallets` store).
  */
-import type { CategoryKey, Wallet } from '@/core/model'
-
-export interface WalletAccount extends Wallet {
-  id: string
-  /** Two letters that stand in for a logo. */
-  glyph: string
-  /** Where the money is held, e.g. "Bank account". */
-  kind: string
-  family: boolean
-  sleeping: boolean
-}
-
-export function walletId(name: string) {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-}
-
-function account(
-  name: string,
-  glyph: string,
-  kind: string,
-  balance: number,
-  flags: { family?: boolean; sleeping?: boolean } = {},
-): WalletAccount {
-  const { family = false, sleeping = false } = flags
-  return { id: walletId(name), name, glyph, kind, balance, family, sleeping }
-}
-
-export const walletAccounts: WalletAccount[] = [
-  account('Cash', 'CA', 'Cash', 1_250_000),
-  account('Orata Family Cash', 'OF', 'Cash', 2_000_000, { family: true }),
-  account('Bank Permata', 'BP', 'Bank account', 4_500_000),
-  account('Bank BCA', 'BC', 'Bank account', 1_000_000, { family: true }),
-  account('Bank Jago', 'BJ', 'Bank account', 500_000),
-  account('Dana', 'DA', 'E-wallet', 500_000),
-  account('Gopay', 'GP', 'E-wallet', 250_000, { sleeping: true }),
-]
+import type { CategoryKey } from '@/core/model'
 
 export type MemberKey = 'O' | 'A' | 'R'
 

@@ -884,6 +884,11 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 26. Urutan `GET /categories` tidak dijamin, jadi satu item bisa muncul di dua halaman dan item lain
     tidak muncul sama sekali. Web client menolak hasil yang item uniknya lebih sedikit dari
     `total_data` (user melihat tombol Retry). BE sebaiknya menambah `ORDER BY` pada kolom unik.
+27. `GET /wallet` juga tanpa `ORDER BY` (`WalletAccessRepositoryImplement::getWalletPaging`),
+    dengan risiko yang sama seperti nomor 26. Web client mengurutkan sendiri menurut `created_at`.
+28. Item `GET /wallet` tidak membawa saldo terkini, jadi list wallet butuh 1 request ditambah 1
+    `GET /wallet/{id}/snapshot` per wallet (diverifikasi dari kode BE, 2 Des 2026). BE sebaiknya
+    menyertakan `balance` snapshot terakhir (dan role user) di item list.
 
 ---
 

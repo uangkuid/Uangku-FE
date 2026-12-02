@@ -33,23 +33,24 @@ import { useSessionStore } from '@/core/session/sessionStore'
 
 type DateChoice = 'yesterday' | 'today' | 'pick'
 
-const { today, wallets: listed, defaultWallet, defaultTransfer, quickAmounts } = newTransactionData
+const { today, quickAmounts } = newTransactionData
 
 const categoryStore = useCategoriesStore()
 void categoryStore.load()
 
 const walletStore = useWalletsStore()
-/** The wallets that are awake: the form's own order first, then new or renamed ones. */
-const wallets = computed(() => {
-  const awake = walletStore.list.filter((item) => !item.sleeping)
-  const known = listed.filter((item) => awake.some((other) => other.name === item.name))
-  const added = awake.filter((item) => !listed.some((other) => other.name === item.name))
-  return [...known, ...added.map(({ name, family }) => ({ name, family }))]
-})
+void walletStore.load()
+/** The wallets that can take a transaction: awake, and open on this device. */
+const wallets = computed(() =>
+  walletStore.list
+    .filter((item) => !item.sleeping && !item.unreadable)
+    .map(({ name, family }) => ({ name, family })),
+)
 
-/** `name` if that wallet can be used, or else the first one that can. */
-function usable(name: string) {
-  return wallets.value.some((item) => item.name === name) ? name : (wallets.value[0]?.name ?? '')
+/** `name` if that wallet can be used, or else the one at `fallback` (the first if there is none). */
+function usable(name: string, fallback = 0) {
+  if (wallets.value.some((item) => item.name === name)) return name
+  return (wallets.value[fallback] ?? wallets.value[0])?.name ?? ''
 }
 
 const types: { value: TransactionType; label: string; glyph: string }[] = [
@@ -78,9 +79,20 @@ watch(
   () => session.user?.id,
   () => (category.value = undefined),
 )
-const wallet = ref(usable(defaultWallet))
-const from = ref(usable(defaultTransfer.from))
-const to = ref(usable(defaultTransfer.to))
+// The oldest wallet (the "Cash" of sign-up) by default, and from it to the next one for a transfer.
+// The wallets may still be on their way, or one may be put to sleep: the picks follow the list.
+const wallet = ref('')
+const from = ref('')
+const to = ref('')
+watch(
+  wallets,
+  () => {
+    wallet.value = usable(wallet.value)
+    from.value = usable(from.value)
+    to.value = usable(to.value, 1)
+  },
+  { immediate: true },
+)
 const notes = ref('')
 
 const dateChoice = ref<DateChoice>('today')
@@ -169,7 +181,10 @@ function pickCategory(choice: CategoryChoice) {
 /** Nothing is stored yet: a valid form only shows the confirmation. */
 function save() {
   tried.value = true
-  const complete = type.value === 'transfer' ? !sameWallet.value : !!category.value
+  const complete =
+    type.value === 'transfer'
+      ? !!from.value && !sameWallet.value
+      : !!category.value && !!wallet.value
   savedMessage.value =
     amount.value && complete
       ? `${typeName.value} ${formatRupiah(amount.value)} saved · encrypted on this device`
@@ -270,8 +285,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         />
 
         <div v-if="type === 'transfer'" class="flex flex-col gap-4">
-          <WalletPicker v-model="from" label="From wallet" :wallets="wallets" />
-          <WalletPicker v-model="to" label="To wallet" :wallets="wallets" />
+          <WalletPicker
+            v-model="from"
+            label="From wallet"
+            :wallets="wallets"
+            :status="walletStore.status"
+            @retry="walletStore.load()"
+          />
+          <WalletPicker
+            v-model="to"
+            label="To wallet"
+            :wallets="wallets"
+            :status="walletStore.status"
+            @retry="walletStore.load()"
+          />
           <span
             v-if="sameWallet"
             role="alert"
@@ -296,6 +323,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             label="Wallet"
             :wallets="wallets"
             :family-name="homeData.familyName"
+            :status="walletStore.status"
+            @retry="walletStore.load()"
           />
         </template>
 

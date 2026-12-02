@@ -46,7 +46,7 @@ test('deletes a transaction from its detail sheet', async ({ page }) => {
 test('closes the dialog, then the sheet, then leaves the page on Back', async ({ page }) => {
   // Opening the wallet from the list leaves a page of the app to go back to.
   await signIn(page, '/wallets')
-  await page.getByRole('link', { name: /Bank BCA/ }).click()
+  await page.getByRole('link', { name: /Bank Jago/ }).click()
   const opener = page.getByRole('button', { name: 'Edit wallet' })
   // Opened from the keyboard: Safari on macOS doesn't focus a button that is clicked, so there
   // would be no focus to return to.
@@ -63,14 +63,14 @@ test('closes the dialog, then the sheet, then leaves the page on Back', async ({
   await page.goBack()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(opener).toBeFocused()
-  await expect(page).toHaveURL((url) => url.pathname === '/wallets/bank-bca')
+  await expect(page).toHaveURL((url) => url.pathname === '/wallets/wallet-jago')
 
   await page.goBack()
   await expect(page).toHaveURL((url) => url.pathname === '/wallets')
 })
 
 test('puts a wallet to sleep and undoes it', async ({ page }) => {
-  await signIn(page, '/wallets/bank-bca')
+  await signIn(page, '/wallets/wallet-jago')
   await page.getByRole('button', { name: 'Edit wallet' }).click()
   const sheet = page.getByRole('dialog', { name: 'Edit Wallet' })
 

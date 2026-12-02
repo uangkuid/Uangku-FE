@@ -1,12 +1,18 @@
 import { describe, it, expect, vi } from 'vitest'
 
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import HomePage from '../HomePage.vue'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { WALLETS } from '@/features/wallet/__tests__/fixtures'
+import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
+
+const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
+vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
 
 function mountHome() {
+  getWallets.mockResolvedValue(WALLETS)
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().unlock({
@@ -21,18 +27,26 @@ function mountHome() {
 }
 
 describe('HomePage', () => {
-  it('shows the greeting, balance and recent transactions', () => {
+  it('shows the greeting, balance and recent transactions', async () => {
     const wrapper = mountHome()
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp –')
+    await flushPromises()
 
     expect(wrapper.get('h1').text()).toBe('Good evening, Orata')
-    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 10.000.000')
+    // Every wallet counts towards the total, a sleeping one too.
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 8.000.000')
+    expect(wrapper.text()).toContain('All 4 wallets')
+    // The card previews the wallets that are awake.
+    expect(wrapper.text()).toContain('Family Cash')
+    expect(wrapper.text()).not.toContain('Gopay')
     expect(wrapper.text()).toContain('−Rp 460.000')
     expect(wrapper.text()).toContain('+Rp 2.500.000')
   })
 
   it('hides and shows the balances', async () => {
-    vi.useFakeTimers()
     const wrapper = mountHome()
+    await flushPromises()
+    vi.useFakeTimers()
 
     await wrapper.get('[aria-label="Hide balance"]').trigger('click')
     // The reels turn to the mask first.

@@ -11,11 +11,13 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { familyData } from '@/features/family/data/prototype/family'
-import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 
 const props = defineProps<{
   /** Starts as a family wallet. */
   initialFamily?: boolean
+  /** The list the new wallet joins: the backend's or the prototype's. */
+  wallets: WalletEditor
 }>()
 
 const emit = defineEmits<{
@@ -24,7 +26,6 @@ const emit = defineEmits<{
   show: [walletId: string]
 }>()
 
-const wallets = useWalletsStore()
 const formId = useId()
 const familyLabelId = useId()
 const familyHintId = useId()
@@ -35,7 +36,7 @@ const tried = ref(false)
 /** The wallet this sheet created, while its confirmation is up. */
 const created = ref<{ id: string; message: string }>()
 
-const error = computed(() => (tried.value ? wallets.nameError(name.value) : ''))
+const error = computed(() => (tried.value ? props.wallets.nameError(name.value) : ''))
 
 // A further change starts another wallet.
 watch([name, family], () => {
@@ -48,8 +49,8 @@ function save() {
   // The name of the wallet just created is taken by now: saving again does nothing.
   if (created.value) return
   tried.value = true
-  if (wallets.nameError(name.value)) return
-  const wallet = wallets.create(name.value, family.value)
+  if (props.wallets.nameError(name.value)) return
+  const wallet = props.wallets.create(name.value, family.value)
   // The name is the user's own again, not a duplicate of what was saved.
   tried.value = false
   const kind = family.value ? 'Family wallet' : 'Wallet'

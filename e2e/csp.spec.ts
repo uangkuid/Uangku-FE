@@ -9,8 +9,8 @@ test.skip(!process.env.CI, 'Run with CI=1, against the preview server.')
 const SIGNED_IN_SCREENS = [
   '/transactions',
   '/wallets',
-  '/wallets/bank-bca',
-  '/wallets/bank-bca?tab=member',
+  '/wallets/wallet-cash',
+  '/wallets/wallet-cash?tab=member',
   '/report',
   '/family',
   '/family/start',

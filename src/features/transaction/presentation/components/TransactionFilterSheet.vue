@@ -17,6 +17,7 @@ import {
   useTransactionFiltersStore,
   type TransactionFilters,
 } from '@/features/transaction/presentation/stores/transactionFilters'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
 const emit = defineEmits<{
   close: []
@@ -26,6 +27,8 @@ const emit = defineEmits<{
 const store = useTransactionFiltersStore()
 const categoryStore = useCategoriesStore()
 void categoryStore.load()
+const walletStore = useWalletsStore()
+void walletStore.load()
 
 /** Edited here and applied only by "Search". */
 const draft = reactive<TransactionFilters>({
@@ -101,7 +104,21 @@ function reset() {
         :summary="summaries.wallets"
         placeholder="All wallets"
       >
-        <FilterChecklist v-model="draft.wallets" label="Wallet" :options="store.walletOptions" />
+        <FilterChecklist
+          v-if="walletStore.status === 'ready'"
+          v-model="draft.wallets"
+          label="Wallet"
+          :options="store.walletOptions"
+        />
+        <div v-else class="flex min-h-24 flex-col items-center justify-center gap-2 p-4">
+          <template v-if="walletStore.status === 'error'">
+            <span role="alert" class="text-body-medium text-on-surface-variant">
+              Couldn't load wallets
+            </span>
+            <OraButton variant="tonal" @click="walletStore.load()">Retry</OraButton>
+          </template>
+          <OraLoadingIndicator v-else label="Loading wallets" />
+        </div>
       </FilterSection>
       <FilterSection
         v-model:open="open.categories"

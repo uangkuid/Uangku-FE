@@ -30,6 +30,7 @@ import { formatRupiah } from '@/core/common/rupiah'
 
 const router = useRouter()
 const wallets = useWalletsStore()
+void wallets.load()
 const invite = useOverlay()
 const create = useOverlay()
 
@@ -268,6 +269,7 @@ function showWallet(id: string) {
     <WalletCreateSheet
       v-if="create.isOpen"
       initial-family
+      :wallets="wallets"
       @close="create.close()"
       @show="showWallet"
     />

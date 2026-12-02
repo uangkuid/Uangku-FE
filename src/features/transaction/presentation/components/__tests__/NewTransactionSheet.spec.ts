@@ -5,6 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { Category, SubCategory } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
+import { WALLETS } from '@/features/wallet/__tests__/fixtures'
+import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
@@ -13,12 +15,15 @@ const useCases = vi.hoisted(() => ({
   getSubCategories: vi.fn<(categoryId: string) => Promise<SubCategory[]>>(),
 }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: useCases }))
+const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
+vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
 
 // The form listens on `window`, so each test has to leave nothing behind.
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   setActivePinia(createPinia())
   useCases.getCategories.mockResolvedValue(CATEGORIES)
+  getWallets.mockResolvedValue(WALLETS)
   useCases.getSubCategories.mockImplementation(async (id) =>
     id === 'expense-bills' ? [subCategory(id, 'Water')] : [],
   )
@@ -99,13 +104,36 @@ describe('NewTransactionSheet', () => {
     expect(amount(wrapper).classes()).not.toContain('text-transparent')
   })
 
-  it('leaves out sleeping wallets and picks another default', async () => {
-    useWalletsStore().setSleeping('cash', true)
+  it("offers the user's wallets that are awake, the oldest first", async () => {
     const wrapper = await mountForm()
+
+    const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())
+    expect(offered).toEqual(expect.arrayContaining(['Cash', 'Bank Permata', 'Family Cash']))
+    expect(offered).not.toContain('Gopay')
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('picks another wallet when the one picked is put to sleep', async () => {
+    const wrapper = await mountForm()
+
+    useWalletsStore().setSleeping('w-cash', true)
+    await flushPromises()
 
     const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())
     expect(offered).not.toContain('Cash')
     expect(button(wrapper, 'Bank Permata').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('offers to read the wallets again when they could not be read', async () => {
+    getWallets.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountForm()
+    expect(alerts(wrapper)).toEqual(["Couldn't load wallets"])
+
+    await button(wrapper, 'Retry').trigger('click')
+    await flushPromises()
+
+    expect(alerts(wrapper)).toEqual([])
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
   })
 
   it('asks for an amount and a category before saving', async () => {
@@ -153,13 +181,14 @@ describe('NewTransactionSheet', () => {
     await amount(wrapper).setValue('1000')
     expect(wrapper.find('[role="radiogroup"][aria-labelledby]').exists()).toBe(false)
 
+    // From the oldest wallet to the next one by default.
     const [from] = wrapper.findAll('[role="group"][aria-labelledby]')
-    await from!.findAll('button')[0]!.trigger('click') // Cash, the same as "To wallet"
+    await from!.findAll('button')[1]!.trigger('click') // Bank Permata, the same as "To wallet"
     expect(alerts(wrapper)).toEqual(['Pick two different wallets'])
     await button(wrapper, 'Save').trigger('click')
     expect(status(wrapper).exists()).toBe(false)
 
-    await from!.findAll('button')[1]!.trigger('click')
+    await from!.findAll('button')[0]!.trigger('click')
     await button(wrapper, 'Save').trigger('click')
     expect(status(wrapper).text()).toContain('Transfer Rp 1.000 saved')
   })
@@ -168,7 +197,7 @@ describe('NewTransactionSheet', () => {
     const wrapper = await mountForm()
     expect(wrapper.text()).not.toContain('members will see this transaction')
 
-    await button(wrapper, 'Bank BCA').trigger('click')
+    await button(wrapper, 'Family Cash').trigger('click')
 
     expect(wrapper.text()).toContain('Orata Family members will see this transaction')
   })

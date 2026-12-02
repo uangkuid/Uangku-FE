@@ -2,7 +2,7 @@
 import { useId } from 'vue'
 import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
-import { WALLET_NAME_LIMIT } from '@/features/wallet/presentation/stores/wallets'
+import { WALLET_NAME_LIMIT } from '@/features/wallet/presentation/walletAccount'
 
 defineProps<{ error?: string }>()
 

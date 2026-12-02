@@ -60,9 +60,11 @@ const notice = ref('')
 
 watch(
   () => props.id,
-  () => {
+  async () => {
     tab.value = props.initialTab === 'member' ? 'member' : 'summary'
     notice.value = ''
+    // Opened from its address, before the list was read.
+    if (!wallet.value) await wallets.load()
     if (!wallet.value) router.replace({ name: 'wallets' })
   },
   { immediate: true },
@@ -258,7 +260,12 @@ function invite(emails: string[]) {
   </OraPageShell>
 
   <OraOverlay>
-    <WalletEditSheet v-if="editing.isOpen && wallet" :wallet="wallet" @close="editing.close()" />
+    <WalletEditSheet
+      v-if="editing.isOpen && wallet"
+      :wallet="wallet"
+      :wallets="wallets"
+      @close="editing.close()"
+    />
   </OraOverlay>
   <OraOverlay>
     <AddMemberSheet

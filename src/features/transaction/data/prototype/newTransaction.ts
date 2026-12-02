@@ -1,8 +1,7 @@
 /**
  * Prototype data for the new transaction form, taken from the design. There is no API yet: replace
- * this module with real requests once it exists.
+ * this module with real requests once it exists. The wallets come from the backend (`wallets` store).
  */
-import type { Wallet } from '@/core/model'
 import type { IsoDate } from '@/core/common/date'
 
 export type TransactionType = 'expense' | 'income' | 'transfer'
@@ -54,14 +53,4 @@ export const newTransactionData = {
     { label: '+100rb', value: 100_000 },
     { label: '+500rb', value: 500_000 },
   ],
-  wallets: [
-    { name: 'Cash' },
-    { name: 'Bank Permata' },
-    { name: 'Orata Family Cash', family: true },
-    { name: 'Bank BCA', family: true },
-    { name: 'Bank Jago' },
-    { name: 'Dana' },
-  ] satisfies Pick<Wallet, 'name' | 'family'>[],
-  defaultWallet: 'Cash',
-  defaultTransfer: { from: 'Bank Permata', to: 'Cash' },
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import BalanceCard from '@/features/home/presentation/components/BalanceCard.vue'
 import MonthSummaryCard from '@/features/home/presentation/components/MonthSummaryCard.vue'
 import RecentTransactions from '@/features/home/presentation/components/RecentTransactions.vue'
@@ -8,10 +9,23 @@ import OraPageShell from '@/core/layout/OraPageShell.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { homeData } from '@/features/home/data/prototype/home'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
 const { today, greeting, month } = homeData
 const session = useSessionStore()
 const isPhone = useIsPhone()
+
+const wallets = useWalletsStore()
+void wallets.load()
+
+const ready = computed(() => wallets.status === 'ready')
+const total = computed(() =>
+  ready.value ? wallets.list.reduce((sum, wallet) => sum + wallet.balance, 0) : null,
+)
+/** The card previews the first wallets that are awake and open on this device. */
+const previewed = computed(() =>
+  wallets.list.filter((wallet) => !wallet.sleeping && !wallet.unreadable).slice(0, 3),
+)
 </script>
 
 <template>
@@ -35,10 +49,10 @@ const isPhone = useIsPhone()
         <div class="flex flex-wrap items-stretch gap-6">
           <BalanceCard
             class="flex-[2_1_600px]"
-            :total="homeData.totalBalance"
+            :total="total"
             :monthly-change="homeData.monthlyChange"
-            :wallets="homeData.wallets"
-            :wallet-count="homeData.walletCount"
+            :wallets="previewed"
+            :wallet-count="ready ? wallets.list.length : null"
           >
             <template v-if="isPhone" #actions>
               <OraHeaderActions compact />

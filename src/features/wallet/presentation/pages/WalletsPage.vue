@@ -14,7 +14,7 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
-import { familyData } from '@/features/family/data/prototype/family'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
 type Filter = 'all' | 'personal' | 'family' | 'sleeping'
@@ -31,11 +31,18 @@ const wallets = useWalletsStore()
 const create = useOverlay()
 const isPhone = useIsPhone()
 
+wallets.load()
+
 const filter = ref<Filter>('all')
 const search = ref('')
 
 const total = computed(() => wallets.list.reduce((sum, wallet) => sum + wallet.balance, 0))
 const familyCount = computed(() => wallets.list.filter((wallet) => wallet.family).length)
+const overline = computed(() => {
+  if (wallets.status !== 'ready') return 'Wallets'
+  const count = `${wallets.list.length} ${wallets.list.length === 1 ? 'wallet' : 'wallets'}`
+  return familyCount.value ? `${count} · ${familyCount.value} shared with family` : count
+})
 
 const shown = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -46,7 +53,7 @@ const shown = computed(() => {
       share: total.value ? (wallet.balance / total.value) * 100 : 0,
     }))
     .filter(({ wallet }) => {
-      if (query && !wallet.name.toLowerCase().includes(query)) return false
+      if (query && (wallet.unreadable || !wallet.name.toLowerCase().includes(query))) return false
       if (filter.value === 'personal') return !wallet.family
       if (filter.value === 'family') return wallet.family
       return filter.value !== 'sleeping' || wallet.sleeping
@@ -63,60 +70,82 @@ function showWallet(id: string) {
   <OraPageShell>
     <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
       <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-4">
-        <OraPageHeader
-          :overline="`${wallets.list.length} wallets · ${familyCount} shared with ${familyData.name}`"
-          title="Wallet"
-        >
-          <OraButton size="m" aria-haspopup="dialog" @click="create.open()">
+        <OraPageHeader :overline="overline" title="Wallet">
+          <OraButton
+            size="m"
+            aria-haspopup="dialog"
+            :disabled="wallets.status !== 'ready'"
+            @click="create.open()"
+          >
             <IconPlus class="size-5!" stroke-width="2.4" />
             New wallet
           </OraButton>
         </OraPageHeader>
 
-        <WalletTotalCard :wallets="wallets.list" />
-
-        <div class="flex flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
-          <OraSearchField
-            v-model="search"
-            variant="filled"
-            class="sm:flex-[1_1_320px]"
-            label="Search wallets"
-            placeholder="Search wallet"
-          />
-          <OraButtonGroup
-            label="Filter wallets"
-            size="m"
-            :fill="isPhone"
-            :options="filterOptions"
-            :selected="filter"
-            @select="filter = $event"
-          />
+        <div
+          v-if="wallets.status !== 'ready'"
+          class="flex min-h-60 flex-col items-center justify-center gap-3 rounded-corner-xl bg-surface-container-low p-6 text-center"
+        >
+          <template v-if="wallets.status === 'error'">
+            <p role="alert" class="text-body-large text-on-surface-variant">
+              Couldn't load your wallets
+            </p>
+            <OraButton variant="tonal" @click="wallets.load()">Retry</OraButton>
+          </template>
+          <OraLoadingIndicator v-else label="Loading wallets" />
         </div>
 
-        <ul
-          class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5 max-sm:gap-3"
-        >
-          <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
-          <li class="flex">
-            <AddWalletTile
-              label="Add a wallet"
-              class="max-sm:min-h-20 max-sm:flex-row max-sm:justify-start max-sm:gap-3.5 max-sm:p-3.5"
-              @click="create.open()"
-            />
-          </li>
-        </ul>
+        <template v-else>
+          <WalletTotalCard :wallets="wallets.list" />
 
-        <p
-          v-if="!shown.length"
-          class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
-        >
-          No wallets match this filter.
-        </p>
+          <div class="flex flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
+            <OraSearchField
+              v-model="search"
+              variant="filled"
+              class="sm:flex-[1_1_320px]"
+              label="Search wallets"
+              placeholder="Search wallet"
+            />
+            <OraButtonGroup
+              label="Filter wallets"
+              size="m"
+              :fill="isPhone"
+              :options="filterOptions"
+              :selected="filter"
+              @select="filter = $event"
+            />
+          </div>
+
+          <ul
+            class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5 max-sm:gap-3"
+          >
+            <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
+            <li class="flex">
+              <AddWalletTile
+                label="Add a wallet"
+                class="max-sm:min-h-20 max-sm:flex-row max-sm:justify-start max-sm:gap-3.5 max-sm:p-3.5"
+                @click="create.open()"
+              />
+            </li>
+          </ul>
+
+          <p
+            v-if="!shown.length"
+            class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
+          >
+            No wallets match this filter.
+          </p>
+        </template>
       </div>
     </main>
   </OraPageShell>
 
   <OraOverlay>
-    <WalletCreateSheet v-if="create.isOpen" @close="create.close()" @show="showWallet" />
+    <WalletCreateSheet
+      v-if="create.isOpen"
+      :wallets="wallets"
+      @close="create.close()"
+      @show="showWallet"
+    />
   </OraOverlay>
 </template>
