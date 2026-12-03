@@ -32,4 +32,14 @@ describe('WalletCreateSheet', () => {
 
     expect(create).toHaveBeenCalledWith('Savings', false)
   })
+
+  it('saves a personal wallet once the family goes out of reach while it is open', async () => {
+    const { create, wrapper } = mountSheet({ initialFamily: true })
+
+    await wrapper.setProps({ personalOnly: true })
+    await wrapper.get('input').setValue('Savings')
+    await wrapper.get('form').trigger('submit')
+
+    expect(create).toHaveBeenCalledWith('Savings', false)
+  })
 })

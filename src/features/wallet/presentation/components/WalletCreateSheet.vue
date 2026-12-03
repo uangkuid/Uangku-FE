@@ -34,6 +34,13 @@ const familyHintId = useId()
 
 const name = ref('')
 const family = ref(!!props.initialFamily && !props.personalOnly)
+// The family can go out of reach while the sheet is open: what it saves is then personal.
+watch(
+  () => props.personalOnly,
+  (personalOnly) => {
+    if (personalOnly) family.value = false
+  },
+)
 const tried = ref(false)
 /** The wallet this sheet created, while its confirmation is up. */
 const created = ref<{ id: string; message: string }>()
