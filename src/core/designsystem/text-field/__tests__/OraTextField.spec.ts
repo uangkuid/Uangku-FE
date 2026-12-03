@@ -11,8 +11,81 @@ describe('OraTextField', () => {
     expect(field.get('input').attributes('aria-describedby')).toBe('email-supporting')
 
     await field.setProps({ error: 'Email is required' })
+    expect(field.get('input').attributes('aria-describedby')).toBe('email-error email-supporting')
+    expect(field.get('[role="alert"]').text()).toBe('Email is required')
+    expect(field.text()).toContain('Hint')
+  })
+
+  it('swaps the hint for the error on a floating field', async () => {
+    const field = mount(OraTextField, {
+      props: {
+        id: 'email',
+        label: 'Email',
+        modelValue: '',
+        variant: 'filled',
+        supportingText: 'Hint',
+        error: 'Email is required',
+      },
+    })
     expect(field.get('input').attributes('aria-describedby')).toBe('email-error')
     expect(field.text()).not.toContain('Hint')
+  })
+})
+
+describe('OraTextField, stacked', () => {
+  it('sizes the field and shows the information, hint and counter lines', () => {
+    const field = mount(OraTextField, {
+      props: {
+        id: 'name',
+        label: 'Name',
+        modelValue: 'Ayu',
+        size: 'small',
+        information: 'Visible to family',
+        supportingText: 'Hint',
+        success: true,
+      },
+      attrs: { maxlength: 20 },
+    })
+    expect(field.get('div.relative').classes()).toContain('h-10')
+    expect(field.text()).toContain('Visible to family')
+    expect(field.text()).toContain('3/20')
+    expect(field.get('input').attributes('aria-describedby')).toBe(
+      'name-information name-supporting',
+    )
+  })
+
+  it('clears the value with the clear button', async () => {
+    const field = mount(OraTextField, {
+      props: {
+        id: 'name',
+        label: 'Name',
+        modelValue: 'Ayu',
+        clearable: true,
+        'onUpdate:modelValue': (value: string | undefined) => field.setProps({ modelValue: value }),
+      },
+    })
+    await field.get('button[aria-label="Clear"]').trigger('click')
+    expect(field.get('input').element.value).toBe('')
+    expect(field.find('button[aria-label="Clear"]').exists()).toBe(false)
+  })
+
+  it('shows prefix and suffix text', () => {
+    const field = mount(OraTextField, {
+      props: { id: 'amount', label: 'Amount', modelValue: '', prefixText: 'Rp', suffixText: 'IDR' },
+    })
+    expect(field.text()).toContain('Rp')
+    expect(field.text()).toContain('IDR')
+  })
+
+  it('locks the input until the user unlocks it', async () => {
+    const field = mount(OraTextField, {
+      props: { id: 'key', label: 'Key', modelValue: 'abc', locked: true, clearable: true },
+    })
+    expect(field.get('input').attributes('readonly')).toBeDefined()
+    expect(field.find('button[aria-label="Clear"]').exists()).toBe(false)
+
+    await field.get('button').trigger('click')
+    expect(field.emitted('unlock')).toHaveLength(1)
   })
 })
 

@@ -124,6 +124,23 @@ describe('NewTransactionSheet', () => {
     expect(button(wrapper, 'Bank Permata').attributes('aria-pressed')).toBe('true')
   })
 
+  it('says so, and never confirms a save, when every wallet is asleep', async () => {
+    getWallets.mockResolvedValue(WALLETS.map((item) => ({ ...item, sleeping: true })))
+    const wrapper = await mountForm()
+
+    expect(wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())).not.toContain('Cash')
+    expect(wrapper.text()).toContain('All your wallets are asleep')
+    expect(wrapper.text()).toContain('Wake one up to record a transaction.')
+
+    await amount(wrapper).setValue('50000')
+    await button(wrapper, 'Food').trigger('click')
+    await button(wrapper, 'Save').trigger('click')
+    expect(status(wrapper).exists()).toBe(false)
+
+    await button(wrapper, '⇄ Transfer').trigger('click')
+    expect(wrapper.text().match(/All your wallets are asleep/g)).toHaveLength(2)
+  })
+
   it('offers to read the wallets again when they could not be read', async () => {
     getWallets.mockRejectedValueOnce(new Error('offline'))
     const wrapper = await mountForm()

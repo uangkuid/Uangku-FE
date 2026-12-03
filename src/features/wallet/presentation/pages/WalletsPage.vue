@@ -19,13 +19,6 @@ import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
 type Filter = 'all' | 'personal' | 'family' | 'sleeping'
 
-const filterOptions: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'personal', label: 'Personal' },
-  { value: 'family', label: 'Family' },
-  { value: 'sleeping', label: 'Sleeping' },
-]
-
 const router = useRouter()
 const wallets = useWalletsStore()
 const create = useOverlay()
@@ -38,6 +31,16 @@ const search = ref('')
 
 const total = computed(() => wallets.list.reduce((sum, wallet) => sum + wallet.balance, 0))
 const familyCount = computed(() => wallets.list.filter((wallet) => wallet.family).length)
+// A single wallet has nothing to filter, and the Personal and Family groups only exist once the
+// account has joined a family.
+const filterOptions = computed(() => {
+  const options: { value: Filter; label: string }[] = [{ value: 'all', label: 'All' }]
+  if (familyCount.value) {
+    options.push({ value: 'personal', label: 'Personal' }, { value: 'family', label: 'Family' })
+  }
+  options.push({ value: 'sleeping', label: 'Sleeping' })
+  return options
+})
 const overline = computed(() => {
   if (wallets.status !== 'ready') return 'Wallets'
   const count = `${wallets.list.length} ${wallets.list.length === 1 ? 'wallet' : 'wallets'}`
@@ -107,6 +110,7 @@ function showWallet(id: string) {
               placeholder="Search wallet"
             />
             <OraButtonGroup
+              v-if="wallets.list.length > 1"
               label="Filter wallets"
               size="m"
               :fill="isPhone"

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, useAttrs, useSlots } from 'vue'
 
+import IconCheckCircleFilled from '../icons/IconCheckCircleFilled.vue'
+import IconCloseCircle from '../icons/IconCloseCircle.vue'
+import IconInfoFilled from '../icons/IconInfoFilled.vue'
+import IconWarningFilled from '../icons/IconWarningFilled.vue'
+
 // Attributes such as `type`, `placeholder` and `autocomplete` belong on the <input>.
 defineOptions({ inheritAttrs: false })
 
@@ -20,18 +25,77 @@ const props = withDefaults(
     required?: boolean
     readonly?: boolean
     disabled?: boolean
+    /** Stacked field height: large 56px, medium 48px, small 40px. */
+    size?: 'large' | 'medium' | 'small'
+    /** Stacked field: line with an icon above the hint. An error message takes its place. */
+    information?: string
+    /** Stacked field: the value was accepted (green outline and information line). */
+    success?: boolean
+    /** Stacked field: the value cannot be edited until the user unlocks it. */
+    locked?: boolean
+    unlockLabel?: string
+    /** Stacked field: a clear button while there is a value. */
+    clearable?: boolean
+    clearLabel?: string
+    /** Stacked field: text inside the field before the input, and after it. */
+    prefixText?: string
+    suffixText?: string
   }>(),
-  { variant: 'stacked', supportingText: undefined, error: undefined },
+  {
+    variant: 'stacked',
+    supportingText: undefined,
+    error: undefined,
+    size: 'large',
+    information: undefined,
+    unlockLabel: 'Unlock',
+    clearLabel: 'Clear',
+    prefixText: undefined,
+    suffixText: undefined,
+  },
 )
+
+const emit = defineEmits<{ unlock: [] }>()
 
 const model = defineModel<string>({ required: true })
 const attrs = useAttrs()
 const slots = useSlots()
 const errorId = computed(() => `${props.id}-error`)
+const informationId = computed(() => `${props.id}-information`)
 const supportingId = computed(() => `${props.id}-supporting`)
+// The stacked field keeps its hint beside an error; the floating fields swap one for the other.
+const stacked = computed(() => props.variant === 'stacked')
+const informationText = computed(() => props.error || (stacked.value ? props.information : ''))
+const showHint = computed(() =>
+  stacked.value ? Boolean(props.supportingText) : !props.error && Boolean(props.supportingText),
+)
 const describedBy = computed(() => {
-  if (props.error) return errorId.value
-  return props.supportingText ? supportingId.value : undefined
+  const ids = []
+  if (props.error) ids.push(errorId.value)
+  else if (informationText.value) ids.push(informationId.value)
+  if (showHint.value) ids.push(supportingId.value)
+  return ids.length ? ids.join(' ') : undefined
+})
+const maxLength = computed(() => {
+  const value = Number(attrs.maxlength)
+  return stacked.value && value > 0 ? value : 0
+})
+const showClear = computed(
+  () =>
+    stacked.value &&
+    props.clearable &&
+    model.value !== '' &&
+    !props.disabled &&
+    !props.readonly &&
+    !props.locked,
+)
+const inactive = computed(() => props.readonly || props.locked)
+const heightClass = computed(() =>
+  props.size === 'small' ? 'h-10' : props.size === 'medium' ? 'h-12' : 'h-14',
+)
+const informationColor = computed(() => {
+  if (props.disabled) return 'text-on-surface/38'
+  if (props.error) return 'text-error'
+  return props.success ? 'text-success' : 'text-on-surface-variant'
 })
 
 const focused = ref(false)
@@ -47,8 +111,12 @@ const stateClasses = computed(() => {
   if (props.error) {
     return 'border-error not-has-[input:focus]:hover:border-on-error-container has-[input:focus]:inset-ring-2 has-[input:focus]:inset-ring-error'
   }
+  if (props.success) {
+    return 'border-success not-has-[input:focus]:hover:border-on-success-container has-[input:focus]:inset-ring-2 has-[input:focus]:inset-ring-success'
+  }
   const focus =
     'has-[input:focus]:border-primary has-[input:focus]:inset-ring-2 has-[input:focus]:inset-ring-primary'
+  if (props.locked) return 'border-outline-variant bg-surface-container-highest'
   return props.readonly
     ? `border-outline-variant bg-surface-container-highest ${focus}`
     : `border-outline not-has-[input:focus]:hover:border-on-surface ${focus}`
@@ -109,8 +177,9 @@ const labelClasses = computed(() => {
       >
     </label>
     <div
-      class="relative flex h-14 items-center gap-3 text-on-surface"
+      class="relative flex items-center gap-3 text-on-surface"
       :class="[
+        variant === 'stacked' ? heightClass : 'h-14',
         $slots.trailing ? 'pr-2' : 'pr-4',
         variant === 'stacked'
           ? [
@@ -142,6 +211,17 @@ const labelClasses = computed(() => {
         </legend>
       </fieldset>
       <span
+        v-if="stacked && prefixText"
+        class="flex flex-none items-center gap-3 text-on-surface-variant"
+        :class="[
+          size === 'small' ? 'text-body-medium' : 'text-body-large',
+          disabled && 'opacity-38',
+        ]"
+      >
+        {{ prefixText }}
+        <span aria-hidden="true" class="h-5 w-px bg-outline-variant"></span>
+      </span>
+      <span
         v-if="variant === 'stacked' || $slots.icon"
         class="flex flex-none [&>svg]:size-6"
         :class="error ? 'text-error' : !disabled && 'text-on-surface-variant'"
@@ -152,15 +232,16 @@ const labelClasses = computed(() => {
         v-bind="attrs"
         :id="id"
         v-model="model"
-        class="w-full min-w-0 flex-1 bg-transparent px-0.5 py-px text-body-large caret-primary outline-none disabled:placeholder:text-on-surface/38"
+        class="w-full min-w-0 flex-1 bg-transparent px-0.5 py-px caret-primary outline-none disabled:placeholder:text-on-surface/38"
         :class="[
+          stacked && size === 'small' ? 'text-body-medium' : 'text-body-large',
           variant === 'filled' && 'self-end pb-2',
           variant !== 'stacked' && !floated
             ? 'placeholder:text-transparent'
             : 'placeholder:text-on-surface-variant',
         ]"
         :required="required"
-        :readonly="readonly"
+        :readonly="inactive"
         :disabled="disabled"
         :aria-invalid="error ? true : undefined"
         :aria-describedby="describedBy"
@@ -176,24 +257,57 @@ const labelClasses = computed(() => {
       >
         {{ label }}<span v-if="required" aria-hidden="true"> *</span>
       </label>
+      <button
+        v-if="showClear"
+        type="button"
+        :aria-label="clearLabel"
+        class="touch-target flex flex-none rounded-full text-on-surface-variant focus-ring [&>svg]:size-5"
+        @click="model = ''"
+      >
+        <IconCloseCircle />
+      </button>
+      <span
+        v-if="stacked && suffixText"
+        class="flex flex-none items-center gap-3 text-on-surface-variant"
+        :class="[
+          size === 'small' ? 'text-body-medium' : 'text-body-large',
+          disabled && 'opacity-38',
+        ]"
+      >
+        <span aria-hidden="true" class="h-5 w-px bg-outline-variant"></span>
+        {{ suffixText }}
+      </span>
+      <button
+        v-if="stacked && locked"
+        type="button"
+        class="flex-none rounded-full px-2 text-label-large text-primary focus-ring"
+        @click="emit('unlock')"
+      >
+        {{ unlockLabel }}
+      </button>
       <slot name="trailing" />
     </div>
     <span
-      v-if="error"
-      :id="errorId"
-      role="alert"
-      class="text-body-small font-medium text-error"
-      :class="variant !== 'stacked' && 'px-4'"
+      v-if="informationText"
+      :id="error ? errorId : informationId"
+      :role="error ? 'alert' : undefined"
+      class="flex items-center gap-1 text-body-small"
+      :class="[informationColor, error && 'font-medium', !stacked && 'px-4']"
     >
-      {{ error }}
+      <template v-if="stacked">
+        <IconWarningFilled v-if="error" class="size-4 flex-none" />
+        <IconCheckCircleFilled v-else-if="success" class="size-4 flex-none" />
+        <IconInfoFilled v-else class="size-4 flex-none" />
+      </template>
+      {{ informationText }}
     </span>
-    <span
-      v-else-if="supportingText"
-      :id="supportingId"
-      class="text-body-small text-on-surface-variant"
-      :class="variant !== 'stacked' && 'px-4'"
+    <div
+      v-if="showHint || maxLength"
+      class="flex justify-between gap-3 text-body-small text-on-surface-variant"
+      :class="!stacked && 'px-4'"
     >
-      {{ supportingText }}
-    </span>
+      <span v-if="showHint" :id="supportingId">{{ supportingText }}</span>
+      <span v-if="maxLength" class="ml-auto tabular-nums">{{ model.length }}/{{ maxLength }}</span>
+    </div>
   </div>
 </template>
