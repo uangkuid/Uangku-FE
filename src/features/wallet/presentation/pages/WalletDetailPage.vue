@@ -130,7 +130,7 @@ function invite(emails: string[]) {
       v-if="wallet && look"
       class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 pb-14 max-sm:gap-4 max-sm:pt-3 max-sm:pb-24 sm:px-10"
     >
-      <!-- On a phone: the way back, the name and the app's actions, then the wallet's own line. -->
+      <!-- On a phone: the way back, the name and the pencil that edits the wallet, then its tags. -->
       <header class="flex flex-wrap items-center gap-4 max-sm:gap-x-2 max-sm:gap-y-2">
         <OraIconButton
           :as="RouterLink"
@@ -142,7 +142,7 @@ function invite(emails: string[]) {
         </OraIconButton>
         <span
           aria-hidden="true"
-          class="flex size-14 items-center justify-center text-title-medium font-semibold max-sm:order-5"
+          class="flex size-14 items-center justify-center text-title-medium font-semibold max-sm:hidden"
           :class="[look.glyph, wallet.family ? 'rounded-[50%_50%_50%_18px]' : 'rounded-full']"
         >
           {{ wallet.glyph }}
@@ -167,20 +167,19 @@ function invite(emails: string[]) {
         <OraSleepingIcon v-if="wallet.sleeping" class="max-sm:order-7" />
         <span aria-hidden="true" class="order-4 basis-full sm:hidden"></span>
         <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
-          <div class="flex flex-wrap gap-2 max-sm:order-8 max-sm:flex-1">
+          <!-- A phone edits with the pencil in the app bar and adds transactions with the FAB. -->
+          <div v-if="!isPhone" class="flex flex-wrap gap-2">
             <OraButton
               variant="outlined"
-              :size="isPhone ? 'm' : 's'"
-              class="text-on-surface! max-sm:flex-1!"
+              size="s"
+              class="text-on-surface!"
               aria-haspopup="dialog"
               @click="editing.open()"
             >
               <IconPencil />
               Edit wallet
             </OraButton>
-            <!-- A phone adds transactions with the FAB. -->
             <OraButton
-              v-if="!isPhone"
               aria-haspopup="dialog"
               :disabled="wallet.sleeping"
               :title="wallet.sleeping ? 'Wake the wallet up to add a transaction' : undefined"
@@ -190,7 +189,16 @@ function invite(emails: string[]) {
               Add transaction
             </OraButton>
           </div>
-          <OraHeaderActions class="max-sm:order-3" />
+          <OraHeaderActions v-if="!isPhone" />
+          <OraIconButton
+            v-else
+            label="Edit wallet"
+            aria-haspopup="dialog"
+            class="order-3 text-on-surface-variant!"
+            @click="editing.open()"
+          >
+            <IconPencil />
+          </OraIconButton>
         </div>
       </header>
 

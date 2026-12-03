@@ -300,6 +300,37 @@ const dialog = useOverlay()
         <OraTextField id="ds-error" v-model="text" label="Error" error="Email is required" />
         <OraTextField id="ds-readonly" model-value="Read only" label="Read only" readonly />
         <OraTextField id="ds-disabled" model-value="Disabled" label="Disabled" disabled />
+        <OraTextField
+          id="ds-success"
+          model-value="ayu@email.com"
+          label="Success"
+          success
+          information="Looks good"
+          supporting-text="Hint text"
+          clearable
+        >
+          <template #icon><IconMail /></template>
+        </OraTextField>
+        <OraTextField
+          id="ds-locked"
+          model-value="Orata Family"
+          label="Locked"
+          locked
+          size="medium"
+          suffix-text="IDR"
+        />
+        <OraTextField
+          id="ds-affixes"
+          v-model="text"
+          label="Small, with affixes"
+          size="small"
+          prefix-text="Rp"
+          suffix-text="IDR"
+          information="Information"
+          supporting-text="Hint text"
+          clearable
+          maxlength="30"
+        />
       </div>
       <OraTextArea id="ds-notes" v-model="notes" label="Notes" placeholder="Multi-line text" />
       <h3 class="text-title-medium">Floating label</h3>
