@@ -33,4 +33,25 @@ describe('FamilyKeySheet', () => {
     expect(access.locked).toBe(false)
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
+
+  it('hands focus to returnFocus when the control that opened it is gone', () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const opener = document.body.appendChild(document.createElement('button'))
+    const heading = document.body.appendChild(document.createElement('h1'))
+    heading.tabIndex = -1
+    opener.focus()
+
+    const wrapper = mount(FamilyKeySheet, {
+      props: { returnFocus: heading },
+      global: { plugins: [pinia] },
+      attachTo: document.body,
+    })
+    // Entering the key removes the button that opened the sheet, along with the lock.
+    opener.remove()
+    wrapper.unmount()
+
+    expect(document.activeElement).toBe(heading)
+    heading.remove()
+  })
 })

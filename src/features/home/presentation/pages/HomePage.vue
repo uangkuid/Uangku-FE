@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, useTemplateRef, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BalanceCard from '@/features/home/presentation/components/BalanceCard.vue'
 import FamilyKeyBanner from '@/features/home/presentation/components/FamilyKeyBanner.vue'
@@ -37,6 +37,8 @@ watchEffect(() => {
 const familyKey = useOverlay()
 const create = useOverlay()
 const bannerDismissed = ref(false)
+/** Takes focus after a key is entered, when the banner's button that opened the sheet is gone. */
+const heading = useTemplateRef('heading')
 
 const isNewAccount = computed(() => scenario.value === 'new-account')
 /** Without the family's data: no family, or its key not entered yet. */
@@ -81,13 +83,19 @@ const previewed = computed(() =>
     <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
       <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-5">
         <!-- A phone leads with the balance instead, so the greeting is only read out there. -->
-        <h1 v-if="isPhone" class="sr-only">{{ greeting }}, {{ session.user?.name }}</h1>
+        <h1 v-if="isPhone" ref="heading" tabindex="-1" class="sr-only">
+          {{ greeting }}, {{ session.user?.name }}
+        </h1>
         <header v-else class="flex items-center justify-between gap-4">
           <div class="flex min-w-0 flex-col gap-0.5">
             <span class="text-[14px] leading-5 font-medium text-on-surface-variant">
               {{ today }}
             </span>
-            <h1 class="font-display text-display-small font-bold tracking-[-0.5px]">
+            <h1
+              ref="heading"
+              tabindex="-1"
+              class="font-display text-display-small font-bold tracking-[-0.5px] outline-none"
+            >
               {{ greeting }}, {{ session.user?.name }}
             </h1>
           </div>
@@ -158,7 +166,7 @@ const previewed = computed(() =>
   </OraPageShell>
 
   <OraOverlay>
-    <FamilyKeySheet v-if="familyKey.isOpen" @close="familyKey.close()" />
+    <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
   </OraOverlay>
   <OraOverlay>
     <WalletCreateSheet

@@ -12,6 +12,8 @@ const props = defineProps<{
   closeLabel?: string
   /** A dialog is on top: the sheet dims and stops reacting. */
   covered?: boolean
+  /** Takes focus on close when the control that opened the sheet is gone, e.g. the page heading. */
+  returnFocus?: HTMLElement | null
 }>()
 
 /** The sheet asks to be closed. */
@@ -38,10 +40,12 @@ onMounted(() => {
   ;(first ?? panel())?.focus({ preventScroll: true })
 })
 
-// Back to what opened the sheet. The page is no longer inert by the time this has left.
+// Back to what opened the sheet, or to `returnFocus` once that is gone. The page is no longer
+// inert by the time this has left.
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
-  if (opener?.isConnected) opener.focus({ preventScroll: true })
+  const target = opener?.isConnected ? opener : props.returnFocus
+  if (target?.isConnected) target.focus({ preventScroll: true })
 })
 
 // Once a dialog on top is gone, focus returns to the control that opened it, if it is still there.

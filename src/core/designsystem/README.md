@@ -39,7 +39,7 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraCard`                    | Cards                               | `variant`                                                                         |
 | `OraList`, `OraListItem`     | Lists (expressive, segmented)       | `as`; slots `leading`, `headline`, `supporting`, `trailing`                       |
 | `OraSheet`                   | Side sheets; bottom sheet on phones | `title`, `overline`, `titleId`, `covered`; emits `dismiss`                        |
-| `OraModalSheet`              | Side sheet with scrim and close     | `title`, `overline`, `closeLabel`, `covered`                                      |
+| `OraModalSheet`              | Side sheet with scrim and close     | `title`, `overline`, `closeLabel`, `covered`, `returnFocus`                       |
 | `OraDialog`                  | Basic dialog                        | `title`; slots `hero`, `actions`                                                  |
 | `OraOverlay`                 | — (Uangku)                          | holds one `v-if` sheet or dialog                                                  |
 | `OraSnackbar`                | Snackbar                            | `action`; slot `icon`                                                             |

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
@@ -39,9 +39,22 @@ const invite = useOverlay()
 const create = useOverlay()
 const familyKey = useOverlay()
 
-/* Prototype: `?scenario=family-key` opens the screen locked, as on Home (see `scenario.ts`). */
+/*
+ * Prototype: `?scenario=family-key` opens the screen locked, as on Home (see `scenario.ts`). It
+ * follows the query, since the page stays mounted when only that changes; it never watches the
+ * lock itself, so an entered key keeps the family open.
+ */
+const route = useRoute()
 const access = useFamilyAccessStore()
-if (homeScenario(useRoute().query.scenario) === 'family-key') access.lock()
+watch(
+  () => homeScenario(route.query.scenario),
+  (scenario) => {
+    if (scenario === 'family-key') access.lock()
+  },
+  { immediate: true },
+)
+/** Takes focus after a key is entered, when the panel's button that opened the sheet is gone. */
+const heading = useTemplateRef('heading')
 
 /** Hides the amounts from onlookers. */
 const hidden = ref(false)
@@ -84,7 +97,9 @@ function showWallet(id: string) {
             Family · {{ members.length }} members
           </span>
           <h1
-            class="font-display text-display-small font-bold max-sm:text-title-large max-sm:font-bold"
+            ref="heading"
+            tabindex="-1"
+            class="font-display text-display-small font-bold outline-none max-sm:text-title-large max-sm:font-bold"
           >
             {{ access.locked ? 'Family' : familyData.name }}
           </h1>
@@ -290,7 +305,7 @@ function showWallet(id: string) {
   </OraPageShell>
 
   <OraOverlay>
-    <FamilyKeySheet v-if="familyKey.isOpen" @close="familyKey.close()" />
+    <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
   </OraOverlay>
   <OraOverlay>
     <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />

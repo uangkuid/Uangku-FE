@@ -68,7 +68,16 @@ const hidden = ref(false)
         Total balance
       </h2>
       <div class="flex flex-wrap items-center gap-2.5 max-sm:contents">
+        <!-- A failed read is not drawn as the loading placeholder: there is no amount to hide. -->
+        <span
+          v-if="failed"
+          class="font-display text-headline-small font-bold max-sm:col-start-1 max-sm:row-start-2 max-sm:leading-10 sm:leading-14"
+          data-testid="total-balance"
+        >
+          Unavailable
+        </span>
         <OraMaskedAmount
+          v-else
           class="font-display font-bold tracking-[-1px] whitespace-nowrap tabular-nums max-sm:col-start-1 max-sm:row-start-2 max-sm:text-[clamp(22px,7.2vw,28px)] max-sm:leading-10 sm:text-[48px] sm:leading-14"
           data-testid="total-balance"
           :value="total === null ? 'Rp –' : formatRupiah(total)"
@@ -76,6 +85,7 @@ const hidden = ref(false)
           :masked="hidden"
         />
         <OraIconButton
+          v-if="!failed"
           :label="hidden ? 'Show balance' : 'Hide balance'"
           :selected="hidden"
           :size="isPhone ? 'xs' : 's'"

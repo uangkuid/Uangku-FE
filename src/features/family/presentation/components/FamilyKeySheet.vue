@@ -6,6 +6,11 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
 import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
 
+defineProps<{
+  /** Takes focus once a key is entered, since the control that opened the sheet goes with the lock. */
+  returnFocus?: HTMLElement | null
+}>()
+
 const emit = defineEmits<{ close: [] }>()
 
 const access = useFamilyAccessStore()
@@ -27,7 +32,12 @@ function save() {
   `Bottom Sheet/Family Key`). Prototype: any key opens it; see `familyAccess`.
 -->
 <template>
-  <OraModalSheet title="Family Key" overline="Family" @close="emit('close')">
+  <OraModalSheet
+    title="Family Key"
+    overline="Family"
+    :return-focus="returnFocus"
+    @close="emit('close')"
+  >
     <form
       id="family-key-form"
       novalidate

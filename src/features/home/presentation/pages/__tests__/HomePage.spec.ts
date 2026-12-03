@@ -95,7 +95,9 @@ describe('HomePage', () => {
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toBe("Couldn't load your wallets")
-    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp –')
+    // Not the loading placeholder, and nothing to hide.
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Unavailable')
+    expect(wrapper.find('[aria-label="Hide balance"]').exists()).toBe(false)
 
     await wrapper
       .findAll('button')
