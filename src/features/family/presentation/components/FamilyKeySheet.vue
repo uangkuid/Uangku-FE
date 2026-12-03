@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
+import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
@@ -49,6 +50,11 @@ function save() {
         wallets. Without it, this information cannot be displayed. Please enter your Family Key to
         unlock this feature.
       </p>
+      <!-- Until there are family keys, nothing checks the key: no one should type a real one. -->
+      <OraBanner tone="warning" data-testid="prototype-notice">
+        Prototype: the key isn't checked or saved yet, and any text opens the family. Don't enter
+        your real Family Secret Key.
+      </OraBanner>
       <OraTextField
         :id="fieldId"
         v-model="key"

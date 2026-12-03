@@ -14,6 +14,14 @@ function mountSheet() {
 }
 
 describe('FamilyKeySheet', () => {
+  it('warns that the key is not checked yet', () => {
+    const { wrapper } = mountSheet()
+
+    expect(wrapper.get('[data-testid="prototype-notice"]').text()).toContain(
+      "Don't enter your real Family Secret Key.",
+    )
+  })
+
   it('asks for the key and stays locked while the field is empty', async () => {
     const { access, wrapper } = mountSheet()
 
