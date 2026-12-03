@@ -11,8 +11,10 @@ import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
 
-function mountHome() {
-  getWallets.mockResolvedValue(WALLETS)
+/** `firstRead` answers the read made on mount; every later read finds the wallets. */
+function mountHome(firstRead?: () => Promise<UserWallet[]>) {
+  getWallets.mockReset().mockResolvedValue(WALLETS)
+  if (firstRead) getWallets.mockImplementationOnce(firstRead)
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().unlock({
@@ -41,6 +43,23 @@ describe('HomePage', () => {
     expect(wrapper.text()).not.toContain('Gopay')
     expect(wrapper.text()).toContain('−Rp 460.000')
     expect(wrapper.text()).toContain('+Rp 2.500.000')
+  })
+
+  it('offers a Retry when the wallets cannot be read', async () => {
+    const wrapper = mountHome(() => Promise.reject(new Error('offline')))
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe("Couldn't load your wallets")
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp –')
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Retry')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 8.000.000')
   })
 
   it('hides and shows the balances', async () => {

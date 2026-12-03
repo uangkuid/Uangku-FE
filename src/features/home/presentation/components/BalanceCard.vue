@@ -21,7 +21,11 @@ defineProps<{
   wallets: (Wallet & { id: string })[]
   /** Null while the wallets are not read yet, or could not be. */
   walletCount: number | null
+  /** The wallets could not be read: the card offers a Retry in place of the tiles. */
+  failed?: boolean
 }>()
+
+defineEmits<{ retry: [] }>()
 
 const isPhone = useIsPhone()
 
@@ -95,6 +99,14 @@ const hidden = ref(false)
     >
       <!-- The tiles join the grid, or on a phone form a row that is swiped sideways. -->
       <div
+        v-if="failed"
+        class="col-span-full flex flex-wrap items-center gap-3 rounded-corner-xl bg-primary-container p-4 text-on-primary-container max-sm:self-stretch"
+      >
+        <p role="alert" class="flex-1 text-body-large">Couldn't load your wallets</p>
+        <OraButton variant="tonal" size="s" @click="$emit('retry')">Retry</OraButton>
+      </div>
+      <div
+        v-else
         class="contents max-sm:-mx-4 max-sm:flex max-sm:gap-2 max-sm:self-stretch max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]"
       >
         <RouterLink
