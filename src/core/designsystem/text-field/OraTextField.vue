@@ -98,6 +98,13 @@ const informationColor = computed(() => {
   return props.success ? 'text-success' : 'text-on-surface-variant'
 })
 
+const input = ref<HTMLInputElement | null>(null)
+// The clear button disappears with the value; keep focus in the field so typing continues.
+function clear() {
+  model.value = ''
+  input.value?.focus()
+}
+
 const focused = ref(false)
 // These inputs always show their format, which a resting label would cover.
 const formatted = ['date', 'time', 'datetime-local', 'month', 'week']
@@ -231,6 +238,7 @@ const labelClasses = computed(() => {
       <input
         v-bind="attrs"
         :id="id"
+        ref="input"
         v-model="model"
         class="w-full min-w-0 flex-1 bg-transparent px-0.5 py-px caret-primary outline-none disabled:placeholder:text-on-surface/38"
         :class="[
@@ -262,7 +270,7 @@ const labelClasses = computed(() => {
         type="button"
         :aria-label="clearLabel"
         class="touch-target flex flex-none rounded-full text-on-surface-variant focus-ring [&>svg]:size-5"
-        @click="model = ''"
+        @click="clear"
       >
         <IconCloseCircle />
       </button>
@@ -280,7 +288,8 @@ const labelClasses = computed(() => {
       <button
         v-if="stacked && locked"
         type="button"
-        class="flex-none rounded-full px-2 text-label-large text-primary focus-ring"
+        :disabled="disabled"
+        class="flex-none rounded-full px-2 text-label-large text-primary focus-ring disabled:text-on-surface/38"
         @click="emit('unlock')"
       >
         {{ unlockLabel }}

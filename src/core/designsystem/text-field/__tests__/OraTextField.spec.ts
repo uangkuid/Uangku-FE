@@ -87,6 +87,23 @@ describe('OraTextField, stacked', () => {
     await field.get('button').trigger('click')
     expect(field.emitted('unlock')).toHaveLength(1)
   })
+
+  it('cannot be unlocked while disabled', () => {
+    const field = mount(OraTextField, {
+      props: { id: 'key', label: 'Key', modelValue: 'abc', locked: true, disabled: true },
+    })
+    expect(field.get('button').attributes('disabled')).toBeDefined()
+  })
+
+  it('moves focus back to the input after clearing', async () => {
+    const field = mount(OraTextField, {
+      attachTo: document.body,
+      props: { id: 'name', label: 'Name', modelValue: 'Ayu', clearable: true },
+    })
+    await field.get('button[aria-label="Clear"]').trigger('click')
+    expect(document.activeElement).toBe(field.get('input').element)
+    field.unmount()
+  })
 })
 
 describe('OraTextField with a floating label', () => {
