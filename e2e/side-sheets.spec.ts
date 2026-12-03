@@ -32,10 +32,13 @@ test('goes to login when the session ends while a sheet is open', async ({ page 
   await page.getByRole('button', { name: 'Enter Family Key' }).click()
   await expect(page.getByRole('dialog', { name: 'Family Key' })).toBeVisible()
 
-  // Another tab signs out. The page's own channel hears this one, as it would another tab's.
-  await page.evaluate(() => new BroadcastChannel('uangku-auth').postMessage({ type: 'logout' }))
+  // Another tab of the app says it signed out.
+  const other = await page.context().newPage()
+  await other.goto('/login')
+  await other.evaluate(() => new BroadcastChannel('uangku-auth').postMessage({ type: 'logout' }))
 
   await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(page.getByRole('heading', { name: 'Welcome Back to Uangku' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 

@@ -44,7 +44,8 @@ const LOCKED = [
         Your family is locked
       </h2>
       <p class="max-w-[52ch] text-body-large text-on-surface-variant">
-        Signing in doesn't unlock your family. Enter your Family Secret Key to see what you share.
+        Signing in doesn't unlock your family. For now, enter any placeholder text as the key to see
+        what you share.
       </p>
       <OraButton class="max-sm:w-full" @click="$emit('enter')">
         <IconKey />
