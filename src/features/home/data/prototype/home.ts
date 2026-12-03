@@ -27,6 +27,11 @@ export const homeData = {
     /** As drawn in the design; it does not equal spending / income. */
     spentPercent: 12.5,
   },
+  /** What the month looks like without the family's data (`Home — Family key required`). */
+  personal: {
+    monthlyChange: 500_000,
+    month: { income: 1_000_000, spending: 500_000, spentPercent: 50 },
+  },
   transactions: [
     {
       category: 'investment',

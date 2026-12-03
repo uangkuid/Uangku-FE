@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
+import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
@@ -16,12 +17,16 @@ import { formatRupiah } from '@/core/common/rupiah'
 defineProps<{
   /** Null while the wallets are not read yet, or could not be. */
   total: number | null
-  monthlyChange: number
+  /** Null for a new account, which has nothing to compare yet: the tag is left out. */
+  monthlyChange: number | null
   /** The wallets previewed on the card. */
   wallets: (Wallet & { id: string })[]
   /** Null while the wallets are not read yet, or could not be. */
   walletCount: number | null
 }>()
+
+/** A tile at the end of the previewed wallets, for an account that has only its first one. */
+defineEmits<{ addWallet: [] }>()
 
 const isPhone = useIsPhone()
 
@@ -82,6 +87,7 @@ const hidden = ref(false)
         <slot name="actions" />
       </div>
       <OraTag
+        v-if="monthlyChange !== null"
         color="primary"
         size="m"
         class="self-start max-sm:col-span-full max-sm:row-start-3 max-sm:mt-3 max-sm:justify-self-start"
@@ -89,6 +95,9 @@ const hidden = ref(false)
         +{{ formatRupiah(monthlyChange) }} this month
       </OraTag>
     </div>
+
+    <!-- On a phone a notice sits between the total and the wallets, as in the design. -->
+    <slot name="banner" />
 
     <div
       class="relative mt-auto grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-2 max-sm:flex max-sm:flex-col max-sm:items-start max-sm:gap-3"
@@ -114,13 +123,33 @@ const hidden = ref(false)
             :masked="hidden"
           />
         </RouterLink>
+        <button
+          v-if="walletCount === 1"
+          type="button"
+          aria-haspopup="dialog"
+          class="state-layer focus-ring transition-morph flex min-h-30 min-w-0 cursor-pointer flex-col items-center justify-center gap-2 rounded-corner-xl border-2 border-dashed border-on-primary/70 p-4 text-on-primary active:rounded-corner-lg max-sm:min-w-48 max-sm:flex-none"
+          @click="$emit('addWallet')"
+        >
+          <span
+            class="flex size-10 items-center justify-center rounded-corner-md bg-primary-container text-on-primary-container"
+          >
+            <IconPlus class="size-5" />
+          </span>
+          <span class="text-label-large font-semibold">Add a wallet</span>
+        </button>
       </div>
       <OraButton
         :as="RouterLink"
         :to="{ name: 'wallets' }"
         class="col-span-full mt-1 justify-self-start bg-on-primary-container! text-on-primary!"
       >
-        {{ walletCount === null ? 'All wallets' : `All ${walletCount} wallets` }}
+        {{
+          walletCount === null
+            ? 'All wallets'
+            : walletCount === 1
+              ? 'Manage wallets'
+              : `All ${walletCount} wallets`
+        }}
         <IconChevronRight />
       </OraButton>
     </div>

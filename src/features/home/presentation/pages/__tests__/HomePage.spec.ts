@@ -11,7 +11,16 @@ import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
 
-function mountHome() {
+/** The query of the page, which picks the prototype's account state. */
+const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRoute: () => ({ query: route.query }),
+  useRouter: () => ({ push: vi.fn<() => void>() }),
+}))
+
+function mountHome(query: Record<string, string> = {}) {
+  route.query = query
   getWallets.mockResolvedValue(WALLETS)
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -43,14 +52,48 @@ describe('HomePage', () => {
     expect(wrapper.text()).toContain('+Rp 2.500.000')
   })
 
+  it('draws a new account with empty states and no comparison', async () => {
+    const wrapper = mountHome({ scenario: 'new-account' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('No transactions yet')
+    expect(wrapper.text()).toContain('No spending yet')
+    expect(wrapper.text()).toContain('Nothing recorded this month yet.')
+    // There is nothing to compare with yet, so the monthly change tag is left out.
+    expect(wrapper.text()).not.toMatch(/\+Rp [\d.]+ this month/)
+  })
+
+  it('keeps the family out until its key is entered', async () => {
+    const wrapper = mountHome({ scenario: 'family-key' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Family data unavailable')
+    expect(wrapper.text()).toContain('Enter Family Key')
+    // Personal data only: the family salary and the recalculated month.
+    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
+    expect(wrapper.text()).toContain('50%')
+
+    await wrapper.get('[aria-label="Dismiss"]').trigger('click')
+    expect(wrapper.text()).not.toContain('Family data unavailable')
+  })
+
+  it('shows personal data only for an account without a family', async () => {
+    const wrapper = mountHome({ scenario: 'no-family' })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Family data unavailable')
+    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
+  })
+
   it('hides and shows the balances', async () => {
     const wrapper = mountHome()
     await flushPromises()
     vi.useFakeTimers()
 
     await wrapper.get('[aria-label="Hide balance"]').trigger('click')
-    // The reels turn to the mask first.
-    await vi.runAllTimersAsync()
+    // The reels turn to the mask first. The wavy month ring never stops moving, so the timers
+    // are advanced by a span instead of being run dry.
+    await vi.advanceTimersByTimeAsync(2000)
     expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp ••••••••')
     expect(wrapper.text()).not.toContain('Rp 1.250.000')
 
