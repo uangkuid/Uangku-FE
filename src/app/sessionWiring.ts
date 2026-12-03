@@ -1,5 +1,6 @@
 import { watch } from 'vue'
 import type { Router } from 'vue-router'
+import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { onAuthMessage } from '@/core/platform/authChannel'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/guards/authGuard'
@@ -30,6 +31,8 @@ export function wireSession(router: Router): () => void {
       const route = router.currentRoute.value
       if (status === 'unlocked' || status === 'unknown' || route.meta.public) return
       if (!route.matched.length) return
+      // An open sheet would hold the navigation back (Back closes it instead), so it goes first.
+      useOverlayStore().closeAll()
       void router.replace(loginRoute(route.fullPath))
     },
   )
