@@ -85,6 +85,9 @@ describe('HomePage', () => {
 
     expect(wrapper.text()).not.toContain('Family data unavailable')
     expect(wrapper.text()).not.toContain('+Rp 2.500.000')
+    // The family's wallet is out of the total and the preview.
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 6.000.000')
+    expect(wrapper.text()).not.toContain('Family Cash')
   })
 
   it('offers a Retry when the wallets cannot be read', async () => {

@@ -63,12 +63,16 @@ function showWallet(id: string) {
 }
 
 const ready = computed(() => wallets.status === 'ready')
+/** The wallets the card counts: without the family's, while its data is out of reach. */
+const shown = computed(() =>
+  personalOnly.value ? wallets.list.filter((wallet) => !wallet.family) : wallets.list,
+)
 const total = computed(() =>
-  ready.value ? wallets.list.reduce((sum, wallet) => sum + wallet.balance, 0) : null,
+  ready.value ? shown.value.reduce((sum, wallet) => sum + wallet.balance, 0) : null,
 )
 /** The card previews the first wallets that are awake and open on this device. */
 const previewed = computed(() =>
-  wallets.list.filter((wallet) => !wallet.sleeping && !wallet.unreadable).slice(0, 3),
+  shown.value.filter((wallet) => !wallet.sleeping && !wallet.unreadable).slice(0, 3),
 )
 </script>
 
@@ -102,7 +106,7 @@ const previewed = computed(() =>
             :total="total"
             :monthly-change="monthlyChange"
             :wallets="previewed"
-            :wallet-count="ready ? wallets.list.length : null"
+            :wallet-count="ready ? shown.length : null"
             :failed="wallets.status === 'error'"
             @add-wallet="create.open()"
             @retry="wallets.load()"
