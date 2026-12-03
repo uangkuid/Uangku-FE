@@ -8,6 +8,7 @@ import TransactionFilterSheet from '../TransactionFilterSheet.vue'
 
 const getCategories = vi.hoisted(() => vi.fn<() => Promise<Category[]>>())
 vi.mock('@/features/category/di', () => ({ categoryUseCases: { getCategories } }))
+vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets: async () => [] } }))
 
 enableAutoUnmount(afterEach)
 beforeEach(() => setActivePinia(createPinia()))

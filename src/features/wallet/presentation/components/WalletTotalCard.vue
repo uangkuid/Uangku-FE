@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
-import type { WalletAccount } from '@/features/wallet/data/prototype/wallets'
+import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import { formatRupiah } from '@/core/common/rupiah'
 
 const props = defineProps<{ wallets: WalletAccount[] }>()

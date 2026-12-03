@@ -30,6 +30,7 @@ import { formatRupiah } from '@/core/common/rupiah'
 
 const router = useRouter()
 const wallets = useWalletsStore()
+void wallets.load()
 const invite = useOverlay()
 const create = useOverlay()
 
@@ -197,10 +198,20 @@ function showWallet(id: string) {
             <AddWalletTile
               label="Add family wallet"
               class="max-sm:min-h-0"
+              :disabled="wallets.status !== 'ready'"
               @click="create.open()"
             />
           </li>
         </ul>
+        <div
+          v-if="wallets.status === 'error'"
+          class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
+        >
+          <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
+            Couldn't load your wallets
+          </span>
+          <OraButton variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
+        </div>
       </section>
 
       <div
@@ -268,6 +279,7 @@ function showWallet(id: string) {
     <WalletCreateSheet
       v-if="create.isOpen"
       initial-family
+      :wallets="wallets"
       @close="create.close()"
       @show="showWallet"
     />

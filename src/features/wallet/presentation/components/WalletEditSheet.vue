@@ -14,21 +14,26 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { familyData } from '@/features/family/data/prototype/family'
-import type { WalletAccount } from '@/features/wallet/data/prototype/wallets'
-import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
+import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 
-const props = defineProps<{ wallet: WalletAccount }>()
+const props = defineProps<{
+  wallet: WalletAccount
+  /** The list the wallet belongs to: the backend's or the prototype's. */
+  wallets: WalletEditor
+}>()
 
 const emit = defineEmits<{ close: [] }>()
 
-const wallets = useWalletsStore()
 const formId = useId()
 const familyLabelId = useId()
 const familyHintId = useId()
 
 const name = ref(props.wallet.name)
 const tried = ref(false)
-const error = computed(() => (tried.value ? wallets.nameError(name.value, props.wallet.id) : ''))
+const error = computed(() =>
+  tried.value ? props.wallets.nameError(name.value, props.wallet.id) : '',
+)
 
 /** The confirmation on screen; `undo` puts the wallet back as it was. */
 const notice = ref<{ message: string; undo?: () => void }>()
@@ -39,11 +44,11 @@ const dialog = useOverlay<'sleep' | 'wake'>()
 function confirm() {
   const sleeping = dialog.payload === 'sleep'
   const { id } = props.wallet
-  wallets.setSleeping(id, sleeping)
+  props.wallets.setSleeping(id, sleeping)
   dialog.close()
   notice.value = {
     message: sleeping ? 'Wallet put to sleep.' : 'Wallet is awake and ready to use.',
-    undo: () => wallets.setSleeping(id, !sleeping),
+    undo: () => props.wallets.setSleeping(id, !sleeping),
   }
 }
 
@@ -54,11 +59,11 @@ function undo() {
 
 function save() {
   tried.value = true
-  if (wallets.nameError(name.value, props.wallet.id)) {
+  if (props.wallets.nameError(name.value, props.wallet.id)) {
     notice.value = undefined
     return
   }
-  wallets.rename(props.wallet.id, name.value)
+  props.wallets.rename(props.wallet.id, name.value)
   notice.value = { message: 'Changes saved.' }
 }
 </script>

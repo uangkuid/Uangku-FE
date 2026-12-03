@@ -3,7 +3,7 @@
  * module with real requests once it exists.
  */
 
-import type { CategoryKey, Transaction, Wallet } from '@/core/model'
+import type { CategoryKey, Transaction } from '@/core/model'
 
 export interface SpendingCategory {
   category: CategoryKey
@@ -18,14 +18,8 @@ export const homeData = {
   familyName: 'Orata Family',
   today: 'Sunday, 5 January 2025',
   greeting: 'Good evening',
-  totalBalance: 10_000_000,
+  /** The total balance and the wallets come from the backend (`wallets` store). */
   monthlyChange: 3_000_000,
-  walletCount: 7,
-  wallets: [
-    { name: 'Cash', balance: 1_250_000 },
-    { name: 'Orata Family Cash', balance: 2_000_000, family: true },
-    { name: 'Bank Permata', balance: 4_500_000 },
-  ] satisfies Wallet[],
   month: {
     name: 'January',
     income: 3_500_000,

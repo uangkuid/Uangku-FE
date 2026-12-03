@@ -1,4 +1,4 @@
-import type { WalletAccount } from '@/features/wallet/data/prototype/wallets'
+import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 
 /* [glyph background and text, share bar] */
 const tones = [
@@ -20,11 +20,12 @@ const shapes = [
 
 /**
  * The colors and shape of a wallet's glyph, which its place in the list decides. Family wallets are
- * always tertiary, and sleeping ones neutral.
+ * always tertiary, and sleeping ones and those that don't open neutral.
  */
 export function walletLook(wallet: WalletAccount, index: number) {
-  const [glyph, bar] = wallet.sleeping
-    ? ['bg-surface-container-highest text-on-surface-variant', 'bg-outline']
-    : tones[wallet.family ? 1 : index % tones.length]!
+  const [glyph, bar] =
+    wallet.sleeping || wallet.unreadable
+      ? ['bg-surface-container-highest text-on-surface-variant', 'bg-outline']
+      : tones[wallet.family ? 1 : index % tones.length]!
   return { glyph, bar, shape: shapes[index % shapes.length]! }
 }

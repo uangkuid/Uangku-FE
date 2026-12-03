@@ -1,69 +1,69 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { useSessionStore } from '@/core/session/sessionStore'
 import {
-  walletAccounts,
-  walletId,
+  localWallets,
+  toWalletAccount,
   type WalletAccount,
-} from '@/features/wallet/data/prototype/wallets'
+} from '@/features/wallet/presentation/walletAccount'
+import { walletUseCases } from '../../di'
 
-export const WALLET_NAME_LIMIT = 24
+export { WALLET_NAME_LIMIT } from '@/features/wallet/presentation/walletAccount'
 
-/** The prototype's wallets, kept in memory so that changes show on every screen. */
+export type WalletsStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+/**
+ * The user's wallets from the backend, opened on this device, for every screen that shows wallets
+ * (each calls `load`). They are read once per page load: new wallets, names and sleep stay in memory
+ * (they don't reach the backend yet), and reading the list again would drop them.
+ */
 export const useWalletsStore = defineStore('wallets', () => {
-  const list = ref(walletAccounts.map((wallet) => ({ ...wallet })))
-  /** Members invited to a wallet in this session, by wallet id. */
-  const invites = ref<Record<string, string[]>>({})
+  const session = useSessionStore()
 
-  function find(id: string) {
-    return list.value.find((wallet) => wallet.id === id)
+  const list = ref<WalletAccount[]>([])
+  const status = ref<WalletsStatus>('idle')
+  const local = localWallets(list)
+  let pending: Promise<void> | null = null
+  /** Counts the accounts seen, so that an answer for the previous one is dropped. */
+  let generation = 0
+
+  // The wallets were opened with one user's keys: another account, or none, starts empty.
+  watch(
+    () => session.user?.id,
+    () => {
+      generation++
+      pending = null
+      list.value = []
+      local.invites.value = {}
+      status.value = 'idle'
+    },
+    { flush: 'sync' },
+  )
+
+  /** Reads the wallets unless they are here or on their way. After an error it tries again. */
+  function load(): Promise<void> {
+    if (pending) return pending
+    if (status.value === 'ready') return Promise.resolve()
+    status.value = 'loading'
+    const asked = generation
+    const request: Promise<void> = walletUseCases
+      .getWallets()
+      .then(
+        (wallets) => {
+          if (asked !== generation) return
+          list.value = wallets.map(toWalletAccount)
+          status.value = 'ready'
+        },
+        () => {
+          if (asked === generation) status.value = 'error'
+        },
+      )
+      .finally(() => {
+        if (pending === request) pending = null
+      })
+    pending = request
+    return request
   }
 
-  /** Why a name can't be used; empty when it can. `ownId` is the wallet being renamed. */
-  function nameError(name: string, ownId?: string) {
-    const clean = name.trim()
-    if (!clean) return 'Enter a wallet name.'
-    if (clean.length < 2) return 'Use at least 2 characters.'
-    const lower = clean.toLowerCase()
-    const taken = list.value.some(
-      (wallet) => wallet.id !== ownId && wallet.name.toLowerCase() === lower,
-    )
-    return taken ? 'You already have a wallet with this name.' : ''
-  }
-
-  function create(name: string, family: boolean): WalletAccount {
-    const clean = name.trim()
-    const words = clean.split(/\s+/)
-    const glyph = words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : clean.slice(0, 2)
-    const base = walletId(clean) || 'wallet'
-    let id = base
-    for (let next = 2; find(id); next++) id = `${base}-${next}`
-    const wallet = {
-      id,
-      name: clean,
-      glyph: glyph.toUpperCase(),
-      kind: 'Wallet',
-      balance: 0,
-      family,
-      sleeping: false,
-    }
-    list.value.push(wallet)
-    return wallet
-  }
-
-  /** The id stays, so that a renamed wallet keeps its address. */
-  function rename(id: string, name: string) {
-    const wallet = find(id)
-    if (wallet) wallet.name = name.trim()
-  }
-
-  function setSleeping(id: string, sleeping: boolean) {
-    const wallet = find(id)
-    if (wallet) wallet.sleeping = sleeping
-  }
-
-  function invite(id: string, emails: string[]) {
-    invites.value[id] = [...(invites.value[id] ?? []), ...emails]
-  }
-
-  return { list, invites, find, nameError, create, rename, setSleeping, invite }
+  return { list, status, load, ...local }
 })

@@ -72,6 +72,57 @@ const CATEGORIES = [
 /** The account's subcategories, by the name of their category. */
 const SUB_CATEGORIES: Record<string, string[]> = { Food: ['Coffee', 'Groceries'] }
 
+/** The account's personal wallets, in plaintext. `balance` null: no transaction yet. */
+export const WALLETS = [
+  {
+    id: 'wallet-jago',
+    name: 'Bank Jago',
+    amount: '500000',
+    balance: null,
+    created_at: '2026-11-02T09:00:00+07:00',
+  },
+  {
+    id: 'wallet-cash',
+    name: 'Cash',
+    amount: '0',
+    balance: '1250000',
+    created_at: '2026-11-01T09:00:00+07:00',
+  },
+]
+
+let sealedWallets: Promise<{ list: object[]; snapshots: Record<string, object | null> }> | null =
+  null
+
+/** The wallets as the backend keeps them: sealed to the account's public key. */
+function walletRecords() {
+  sealedWallets ??= (async () => {
+    const { publicKey } = await accountKeys()
+    const crypto = new UangkuCrypto()
+    const seal = (plaintext: string) => crypto.sealEnvelope(publicKey, plaintext)
+    const list = []
+    const snapshots: Record<string, object | null> = {}
+    for (const wallet of WALLETS) {
+      list.push({
+        id: wallet.id,
+        name: await seal(wallet.name),
+        amount: await seal(wallet.amount),
+        type: 'personal',
+        status: 'active',
+        created_at: wallet.created_at,
+        updated_at: wallet.created_at,
+      })
+      snapshots[wallet.id] = wallet.balance && {
+        id: `snapshot-${wallet.id}`,
+        wallet: wallet.id,
+        wallet_transaction: `transaction-${wallet.id}`,
+        balance: await seal(wallet.balance),
+      }
+    }
+    return { list, snapshots }
+  })()
+  return sealedWallets
+}
+
 /** The code the fake backend "emails" during sign-up. */
 export const SIGN_UP_CODE = '123456'
 
@@ -86,6 +137,7 @@ export interface FakeBackend {
 /** Routes `/api/**` of this page to the fake backend. */
 export async function mockBackend(page: Page): Promise<FakeBackend> {
   const { authKey, salt, publicKey, wrappedPrivateKey } = await accountKeys()
+  const wallets = await walletRecords()
   const backend: FakeBackend = { hasSession: false, logins: 0, registrations: [] }
 
   await page.route('**/api/**', async (route) => {
@@ -113,12 +165,20 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     if (request.method() === 'GET' && subCategoriesOf) {
       const parent = CATEGORIES.find((category) => category.id === subCategoriesOf[1])
       const names = SUB_CATEGORIES[parent?.name ?? ''] ?? []
-      return replyPage(
-        names.map((name) => ({ id: `${parent!.id}-${name}`, name, families: null })),
-      )
+      return replyPage(names.map((name) => ({ id: `${parent!.id}-${name}`, name, families: null })))
+    }
+
+    const snapshotOf = /^\/wallet\/([^/]+)\/snapshot$/.exec(path)
+    if (request.method() === 'GET' && snapshotOf) {
+      const snapshot = wallets.snapshots[snapshotOf[1]!]
+      return snapshot === undefined
+        ? reply(403, null, 'You not authorized to do this action!')
+        : reply(200, snapshot, 'Wallet snapshot data')
     }
 
     switch (`${request.method()} ${path}`) {
+      case 'GET /wallet':
+        return replyPage(wallets.list)
       case 'GET /categories':
         return replyPage(CATEGORIES)
       case 'POST /auth/pre-register':

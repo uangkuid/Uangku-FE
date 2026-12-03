@@ -61,13 +61,19 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   const applied = ref(noFilters())
   const search = ref('')
 
+  /**
+   * The user's wallets from the backend. The prototype's transactions name their wallet, so a wallet
+   * matches by name; one that does not open has no name to match.
+   */
   const walletOptions = computed(() =>
-    wallets.list.map((wallet) => ({
-      value: wallet.name,
-      label: wallet.name,
-      family: wallet.family,
-      sleeping: wallet.sleeping,
-    })),
+    wallets.list
+      .filter((wallet) => !wallet.unreadable)
+      .map((wallet) => ({
+        value: wallet.name,
+        label: wallet.name,
+        family: wallet.family,
+        sleeping: wallet.sleeping,
+      })),
   )
 
   const categories = useCategoriesStore()

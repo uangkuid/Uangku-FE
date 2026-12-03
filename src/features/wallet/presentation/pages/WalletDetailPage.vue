@@ -18,6 +18,7 @@ import WalletRecentTransactions from '@/features/wallet/presentation/components/
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
@@ -63,7 +64,19 @@ watch(
   () => {
     tab.value = props.initialTab === 'member' ? 'member' : 'summary'
     notice.value = ''
-    if (!wallet.value) router.replace({ name: 'wallets' })
+    // Opened from its address, before the list was read.
+    if (!wallet.value) void wallets.load()
+  },
+  { immediate: true },
+)
+
+// Only a wallet that is not in the list read sends the user back to it; while the list is on its
+// way, or after it failed (the page offers a Retry), the page stays. The check follows the current
+// id, and stops with the page, so a lookup for a wallet left behind never redirects.
+watch(
+  () => wallets.status === 'ready' && !wallet.value,
+  (missing) => {
+    if (missing) router.replace({ name: 'wallets' })
   },
   { immediate: true },
 )
@@ -198,7 +211,7 @@ function invite(emails: string[]) {
           <div class="flex min-w-0 flex-col gap-4">
             <WalletBalanceCard
               v-model:hidden="hidden"
-              :balance="wallet.balance"
+              :balance="wallet.unreadable ? null : wallet.balance"
               :income="activity.income"
               :spending="activity.spending"
             />
@@ -255,10 +268,25 @@ function invite(emails: string[]) {
         {{ notice }}
       </OraSnackbar>
     </main>
+    <!-- Opened from its address: the wallets are still on their way, or could not be read. -->
+    <main v-else class="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-10">
+      <template v-if="wallets.status === 'error'">
+        <p role="alert" class="text-body-large text-on-surface-variant">
+          Couldn't load this wallet
+        </p>
+        <OraButton variant="tonal" @click="wallets.load()">Retry</OraButton>
+      </template>
+      <OraLoadingIndicator v-else label="Loading wallet" />
+    </main>
   </OraPageShell>
 
   <OraOverlay>
-    <WalletEditSheet v-if="editing.isOpen && wallet" :wallet="wallet" @close="editing.close()" />
+    <WalletEditSheet
+      v-if="editing.isOpen && wallet"
+      :wallet="wallet"
+      :wallets="wallets"
+      @close="editing.close()"
+    />
   </OraOverlay>
   <OraOverlay>
     <AddMemberSheet
