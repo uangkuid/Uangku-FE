@@ -103,7 +103,9 @@ const previewed = computed(() =>
             :monthly-change="monthlyChange"
             :wallets="previewed"
             :wallet-count="ready ? wallets.list.length : null"
+            :failed="wallets.status === 'error'"
             @add-wallet="create.open()"
+            @retry="wallets.load()"
           >
             <template v-if="isPhone" #actions>
               <OraHeaderActions compact />
