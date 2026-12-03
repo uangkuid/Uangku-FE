@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
+import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
+import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
+import { homeScenario } from '@/features/home/data/prototype/scenario'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import InviteMemberSheet from '@/features/family/presentation/components/InviteMemberSheet.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
@@ -33,6 +37,24 @@ const wallets = useWalletsStore()
 void wallets.load()
 const invite = useOverlay()
 const create = useOverlay()
+const familyKey = useOverlay()
+
+/*
+ * Prototype: `?scenario=family-key` opens the screen locked, as on Home (see `scenario.ts`). It
+ * follows the query, since the page stays mounted when only that changes; it never watches the
+ * lock itself, so an entered key keeps the family open.
+ */
+const route = useRoute()
+const access = useFamilyAccessStore()
+watch(
+  () => homeScenario(route.query.scenario),
+  (scenario) => {
+    if (scenario === 'family-key') access.lock()
+  },
+  { immediate: true },
+)
+/** Takes focus after a key is entered, when the panel's button that opened the sheet is gone. */
+const heading = useTemplateRef('heading')
 
 /** Hides the amounts from onlookers. */
 const hidden = ref(false)
@@ -75,13 +97,15 @@ function showWallet(id: string) {
             Family · {{ members.length }} members
           </span>
           <h1
-            class="font-display text-display-small font-bold max-sm:text-title-large max-sm:font-bold"
+            ref="heading"
+            tabindex="-1"
+            class="font-display text-display-small font-bold outline-none max-sm:text-title-large max-sm:font-bold"
           >
-            {{ familyData.name }}
+            {{ access.locked ? 'Family' : familyData.name }}
           </h1>
         </div>
         <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
-          <div class="flex gap-2 max-sm:order-last max-sm:basis-full">
+          <div v-if="!access.locked" class="flex gap-2 max-sm:order-last max-sm:basis-full">
             <OraButton
               variant="tonal"
               class="max-sm:flex-1!"
@@ -104,174 +128,185 @@ function showWallet(id: string) {
         </div>
       </header>
 
-      <section
-        aria-label="Family balance"
-        class="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container px-9 py-8 text-on-primary-container max-sm:flex-col max-sm:items-stretch max-sm:gap-4 max-sm:rounded-card max-sm:p-5"
-      >
-        <ShapeBlob class="absolute -top-30 -right-15 size-80 text-tertiary-container opacity-45" />
-        <div class="relative flex flex-col gap-2">
-          <span class="text-title-medium opacity-85">Total balance</span>
-          <div class="flex items-center gap-2">
-            <OraMaskedAmount
-              class="font-display text-headline-large font-bold tabular-nums sm:text-display-medium sm:font-bold"
-              :value="formatRupiah(total)"
-              :mask="MASK"
-              :masked="hidden"
-            />
-            <OraIconButton
-              :label="hidden ? 'Show balance' : 'Hide balance'"
-              :selected="hidden"
-              class="text-on-primary-container!"
-              @click="hidden = !hidden"
-            >
-              <IconEye :off="hidden" />
-            </OraIconButton>
+      <FamilyLockedPanel v-if="access.locked" @enter="familyKey.open()" />
+
+      <template v-else>
+        <section
+          aria-label="Family balance"
+          class="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container px-9 py-8 text-on-primary-container max-sm:flex-col max-sm:items-stretch max-sm:gap-4 max-sm:rounded-card max-sm:p-5"
+        >
+          <ShapeBlob
+            class="absolute -top-30 -right-15 size-80 text-tertiary-container opacity-45"
+          />
+          <div class="relative flex flex-col gap-2">
+            <span class="text-title-medium opacity-85">Total balance</span>
+            <div class="flex items-center gap-2">
+              <OraMaskedAmount
+                class="font-display text-headline-large font-bold tabular-nums sm:text-display-medium sm:font-bold"
+                :value="formatRupiah(total)"
+                :mask="MASK"
+                :masked="hidden"
+              />
+              <OraIconButton
+                :label="hidden ? 'Show balance' : 'Hide balance'"
+                :selected="hidden"
+                class="text-on-primary-container!"
+                @click="hidden = !hidden"
+              >
+                <IconEye :off="hidden" />
+              </OraIconButton>
+            </div>
+            <span class="flex flex-wrap items-center gap-3 text-body-medium opacity-90">
+              <span><span aria-hidden="true">↑</span> In {{ amount(weekIncome) }}</span>
+              <span><span aria-hidden="true">↓</span> Out {{ amount(weekSpending) }}</span>
+              <span>this week</span>
+            </span>
           </div>
-          <span class="flex flex-wrap items-center gap-3 text-body-medium opacity-90">
-            <span><span aria-hidden="true">↑</span> In {{ amount(weekIncome) }}</span>
-            <span><span aria-hidden="true">↓</span> Out {{ amount(weekSpending) }}</span>
-            <span>this week</span>
-          </span>
-        </div>
-        <div class="relative flex flex-col items-end gap-3 max-sm:items-stretch">
-          <ul aria-label="Members" class="flex -space-x-3 max-sm:self-start">
-            <li v-for="(member, index) in members" :key="member" :title="member">
-              <span class="sr-only">{{ member }}</span>
-              <OraAvatar
-                size="md"
-                :initials="member.charAt(0)"
-                class="ring-3 ring-primary-container"
-                :class="avatarColors[index % avatarColors.length]"
+          <div class="relative flex flex-col items-end gap-3 max-sm:items-stretch">
+            <ul aria-label="Members" class="flex -space-x-3 max-sm:self-start">
+              <li v-for="(member, index) in members" :key="member" :title="member">
+                <span class="sr-only">{{ member }}</span>
+                <OraAvatar
+                  size="md"
+                  :initials="member.charAt(0)"
+                  class="ring-3 ring-primary-container"
+                  :class="avatarColors[index % avatarColors.length]"
+                />
+              </li>
+            </ul>
+            <OraButton
+              v-if="shared[0]"
+              :as="RouterLink"
+              :to="{ name: 'wallet', params: { id: shared[0].id }, query: { tab: 'member' } }"
+              class="bg-surface! text-primary!"
+            >
+              Manage members
+              <IconChevronRight />
+            </OraButton>
+          </div>
+        </section>
+
+        <section aria-labelledby="wallets-title" class="flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex flex-col gap-0.5">
+              <h2 id="wallets-title" class="text-title-large font-semibold">Wallets</h2>
+              <span class="text-body-medium text-on-surface-variant">
+                Shared wallets everyone in the family can add to.
+              </span>
+            </div>
+            <OraButton :as="RouterLink" :to="{ name: 'wallets' }" variant="text">See all</OraButton>
+          </div>
+          <!-- On a phone the wallets form a row that is swiped sideways. -->
+          <ul
+            class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3 max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]"
+          >
+            <li v-for="wallet in shared" :key="wallet.id" class="flex max-sm:w-52 max-sm:flex-none">
+              <RouterLink
+                :to="{ name: 'wallet', params: { id: wallet.id } }"
+                class="state-layer focus-ring transition-morph flex w-full flex-col justify-between gap-4 rounded-corner-xl bg-surface-container-low px-5 pt-5 pb-4.5 inset-ring inset-ring-outline-variant active:rounded-corner-lg"
+              >
+                <span class="flex items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate text-title-medium font-semibold">
+                    {{ wallet.name }}
+                  </span>
+                  <FamilyIcon />
+                  <OraSleepingIcon v-if="wallet.sleeping" />
+                </span>
+                <span class="flex flex-col gap-0.5">
+                  <span class="text-label-medium text-on-surface-variant">{{ wallet.kind }}</span>
+                  <OraMaskedAmount
+                    class="font-display text-headline-small font-bold whitespace-nowrap tabular-nums max-sm:text-title-large max-sm:font-bold"
+                    :value="formatRupiah(wallet.balance)"
+                    :mask="MASK"
+                    :masked="hidden"
+                  />
+                </span>
+              </RouterLink>
+            </li>
+            <li class="flex max-sm:w-52 max-sm:flex-none">
+              <AddWalletTile
+                label="Add family wallet"
+                class="max-sm:min-h-0"
+                :disabled="wallets.status !== 'ready'"
+                @click="create.open()"
               />
             </li>
           </ul>
-          <OraButton
-            v-if="shared[0]"
-            :as="RouterLink"
-            :to="{ name: 'wallet', params: { id: shared[0].id }, query: { tab: 'member' } }"
-            class="bg-surface! text-primary!"
+          <div
+            v-if="wallets.status === 'error'"
+            class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
           >
-            Manage members
-            <IconChevronRight />
-          </OraButton>
-        </div>
-      </section>
-
-      <section aria-labelledby="wallets-title" class="flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex flex-col gap-0.5">
-            <h2 id="wallets-title" class="text-title-large font-semibold">Wallets</h2>
-            <span class="text-body-medium text-on-surface-variant">
-              Shared wallets everyone in the family can add to.
+            <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
+              Couldn't load your wallets
             </span>
+            <OraButton variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
           </div>
-          <OraButton :as="RouterLink" :to="{ name: 'wallets' }" variant="text">See all</OraButton>
-        </div>
-        <!-- On a phone the wallets form a row that is swiped sideways. -->
-        <ul
-          class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3 max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]"
-        >
-          <li v-for="wallet in shared" :key="wallet.id" class="flex max-sm:w-52 max-sm:flex-none">
-            <RouterLink
-              :to="{ name: 'wallet', params: { id: wallet.id } }"
-              class="state-layer focus-ring transition-morph flex w-full flex-col justify-between gap-4 rounded-corner-xl bg-surface-container-low px-5 pt-5 pb-4.5 inset-ring inset-ring-outline-variant active:rounded-corner-lg"
-            >
-              <span class="flex items-center gap-2">
-                <span class="min-w-0 flex-1 truncate text-title-medium font-semibold">
-                  {{ wallet.name }}
-                </span>
-                <FamilyIcon />
-                <OraSleepingIcon v-if="wallet.sleeping" />
-              </span>
-              <span class="flex flex-col gap-0.5">
-                <span class="text-label-medium text-on-surface-variant">{{ wallet.kind }}</span>
-                <OraMaskedAmount
-                  class="font-display text-headline-small font-bold whitespace-nowrap tabular-nums max-sm:text-title-large max-sm:font-bold"
-                  :value="formatRupiah(wallet.balance)"
-                  :mask="MASK"
-                  :masked="hidden"
-                />
-              </span>
-            </RouterLink>
-          </li>
-          <li class="flex max-sm:w-52 max-sm:flex-none">
-            <AddWalletTile
-              label="Add family wallet"
-              class="max-sm:min-h-0"
-              :disabled="wallets.status !== 'ready'"
-              @click="create.open()"
-            />
-          </li>
-        </ul>
+        </section>
+
         <div
-          v-if="wallets.status === 'error'"
-          class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
+          class="grid grid-cols-1 items-start gap-6 max-sm:gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
         >
-          <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
-            Couldn't load your wallets
-          </span>
-          <OraButton variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
-        </div>
-      </section>
-
-      <div
-        class="grid grid-cols-1 items-start gap-6 max-sm:gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
-      >
-        <OraCard class="gap-4 px-6 pt-6 pb-5 max-sm:px-4" aria-labelledby="chart-title">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="flex flex-col gap-0.5">
-              <h2 id="chart-title" class="text-title-large font-semibold">Family asset summary</h2>
-              <span class="text-body-medium text-on-surface-variant">
-                Income and expenses this week, added up day by day.
+          <OraCard class="gap-4 px-6 pt-6 pb-5 max-sm:px-4" aria-labelledby="chart-title">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="flex flex-col gap-0.5">
+                <h2 id="chart-title" class="text-title-large font-semibold">
+                  Family asset summary
+                </h2>
+                <span class="text-body-medium text-on-surface-variant">
+                  Income and expenses this week, added up day by day.
+                </span>
+              </div>
+              <span
+                class="inline-flex items-center gap-3.5 pt-1.5 text-label-medium text-on-surface-variant"
+              >
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-0.75 w-3.5 rounded-full bg-success"></span>Income
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-0.75 w-3.5 rounded-full bg-error"></span>Expense
+                </span>
               </span>
             </div>
-            <span
-              class="inline-flex items-center gap-3.5 pt-1.5 text-label-medium text-on-surface-variant"
-            >
-              <span class="inline-flex items-center gap-1.5">
-                <span class="h-0.75 w-3.5 rounded-full bg-success"></span>Income
-              </span>
-              <span class="inline-flex items-center gap-1.5">
-                <span class="h-0.75 w-3.5 rounded-full bg-error"></span>Expense
-              </span>
-            </span>
-          </div>
-          <CumulativeChart
-            class="mt-2"
-            v-bind="week"
-            :hidden="hidden"
-            label="Family income and expenses by day"
-          />
-        </OraCard>
-
-        <OraCard class="gap-3 px-4 pt-6 pb-4 max-sm:px-2" aria-labelledby="top-title">
-          <div class="flex items-center justify-between gap-3 px-2">
-            <div class="flex flex-col gap-0.5">
-              <h2 id="top-title" class="text-title-large font-semibold">Top transactions</h2>
-              <span class="text-body-medium text-on-surface-variant">
-                The biggest moves across family wallets.
-              </span>
-            </div>
-            <OraButton :as="RouterLink" :to="{ name: 'transactions' }" variant="text">
-              See all
-            </OraButton>
-          </div>
-          <OraList>
-            <TransactionRow
-              v-for="(item, index) in topTransactions"
-              :key="index"
-              v-bind="item"
-              family
-              :as="RouterLink"
-              :to="{ name: 'transactions' }"
-              :masked="hidden"
+            <CumulativeChart
+              class="mt-2"
+              v-bind="week"
+              :hidden="hidden"
+              label="Family income and expenses by day"
             />
-          </OraList>
-        </OraCard>
-      </div>
+          </OraCard>
+
+          <OraCard class="gap-3 px-4 pt-6 pb-4 max-sm:px-2" aria-labelledby="top-title">
+            <div class="flex items-center justify-between gap-3 px-2">
+              <div class="flex flex-col gap-0.5">
+                <h2 id="top-title" class="text-title-large font-semibold">Top transactions</h2>
+                <span class="text-body-medium text-on-surface-variant">
+                  The biggest moves across family wallets.
+                </span>
+              </div>
+              <OraButton :as="RouterLink" :to="{ name: 'transactions' }" variant="text">
+                See all
+              </OraButton>
+            </div>
+            <OraList>
+              <TransactionRow
+                v-for="(item, index) in topTransactions"
+                :key="index"
+                v-bind="item"
+                family
+                :as="RouterLink"
+                :to="{ name: 'transactions' }"
+                :masked="hidden"
+              />
+            </OraList>
+          </OraCard>
+        </div>
+      </template>
     </main>
   </OraPageShell>
 
+  <OraOverlay>
+    <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
+  </OraOverlay>
   <OraOverlay>
     <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />
   </OraOverlay>

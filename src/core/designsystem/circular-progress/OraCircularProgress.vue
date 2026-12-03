@@ -15,6 +15,10 @@ const props = withDefaults(
     gap?: number
     /** The M3 Expressive wave. */
     wavy?: boolean
+    /** Wave height in px (wavy only); a thick ring takes a taller wave than the 4px default. */
+    amplitude?: number
+    /** Wave length along the ring in px (wavy only). */
+    wavelength?: number
     indicatorClass?: string
     trackClass?: string
   }>(),
@@ -74,6 +78,8 @@ const arcs = computed(() => {
       v-if="wavy || value === undefined"
       :fraction="value === undefined ? undefined : Math.min(Math.max(value / 100, 0), 1)"
       :wavy="wavy"
+      :amplitude="amplitude"
+      :wavelength="wavelength"
       :size="diameter"
       :thickness="thickness"
       :gap="gap"

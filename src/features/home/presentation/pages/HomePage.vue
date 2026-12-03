@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useTemplateRef, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import BalanceCard from '@/features/home/presentation/components/BalanceCard.vue'
+import FamilyKeyBanner from '@/features/home/presentation/components/FamilyKeyBanner.vue'
+import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
+import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
+import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
+import { useOverlay } from '@/core/designsystem/shared/useOverlay'
+import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
+import { homeScenario } from '@/features/home/data/prototype/scenario'
 import MonthSummaryCard from '@/features/home/presentation/components/MonthSummaryCard.vue'
 import RecentTransactions from '@/features/home/presentation/components/RecentTransactions.vue'
 import TopSpending from '@/features/home/presentation/components/TopSpending.vue'
@@ -11,20 +19,62 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { homeData } from '@/features/home/data/prototype/home'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
-const { today, greeting, month } = homeData
+const { today, greeting } = homeData
 const session = useSessionStore()
 const isPhone = useIsPhone()
 
 const wallets = useWalletsStore()
 void wallets.load()
 
+/* Prototype: which account state to draw comes from `?scenario=`, see `scenario.ts`. */
+const route = useRoute()
+const scenario = computed(() => homeScenario(route.query.scenario))
+const router = useRouter()
+const access = useFamilyAccessStore()
+watchEffect(() => {
+  if (scenario.value === 'family-key') access.lock()
+})
+const familyKey = useOverlay()
+const create = useOverlay()
+const bannerDismissed = ref(false)
+/** Takes focus after a key is entered, when the banner's button that opened the sheet is gone. */
+const heading = useTemplateRef('heading')
+
+const isNewAccount = computed(() => scenario.value === 'new-account')
+/** Without the family's data: no family, or its key not entered yet. */
+const personalOnly = computed(() => scenario.value === 'no-family' || access.locked)
+const month = computed(() => {
+  if (isNewAccount.value) return { ...homeData.month, income: 0, spending: 0, spentPercent: 0 }
+  return personalOnly.value ? { ...homeData.month, ...homeData.personal.month } : homeData.month
+})
+const monthlyChange = computed(() => {
+  if (isNewAccount.value) return null
+  return personalOnly.value ? homeData.personal.monthlyChange : homeData.monthlyChange
+})
+const transactions = computed(() => {
+  if (isNewAccount.value) return []
+  return personalOnly.value
+    ? homeData.transactions.filter((transaction) => !('family' in transaction))
+    : homeData.transactions
+})
+const topSpending = computed(() => (isNewAccount.value ? [] : homeData.topSpending))
+
+function showWallet(id: string) {
+  create.close()
+  router.push({ name: 'wallet', params: { id } })
+}
+
 const ready = computed(() => wallets.status === 'ready')
+/** The wallets the card counts: without the family's, while its data is out of reach. */
+const shown = computed(() =>
+  personalOnly.value ? wallets.list.filter((wallet) => !wallet.family) : wallets.list,
+)
 const total = computed(() =>
-  ready.value ? wallets.list.reduce((sum, wallet) => sum + wallet.balance, 0) : null,
+  ready.value ? shown.value.reduce((sum, wallet) => sum + wallet.balance, 0) : null,
 )
 /** The card previews the first wallets that are awake and open on this device. */
 const previewed = computed(() =>
-  wallets.list.filter((wallet) => !wallet.sleeping && !wallet.unreadable).slice(0, 3),
+  shown.value.filter((wallet) => !wallet.sleeping && !wallet.unreadable).slice(0, 3),
 )
 </script>
 
@@ -33,31 +83,47 @@ const previewed = computed(() =>
     <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
       <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-5">
         <!-- A phone leads with the balance instead, so the greeting is only read out there. -->
-        <h1 v-if="isPhone" class="sr-only">{{ greeting }}, {{ session.user?.name }}</h1>
+        <h1 v-if="isPhone" ref="heading" tabindex="-1" class="sr-only">
+          {{ greeting }}, {{ session.user?.name }}
+        </h1>
         <header v-else class="flex items-center justify-between gap-4">
           <div class="flex min-w-0 flex-col gap-0.5">
             <span class="text-[14px] leading-5 font-medium text-on-surface-variant">
               {{ today }}
             </span>
-            <h1 class="font-display text-display-small font-bold tracking-[-0.5px]">
+            <h1
+              ref="heading"
+              tabindex="-1"
+              class="font-display text-display-small font-bold tracking-[-0.5px] outline-none"
+            >
               {{ greeting }}, {{ session.user?.name }}
             </h1>
           </div>
           <OraHeaderActions />
         </header>
 
+        <FamilyKeyBanner
+          v-if="access.locked && !bannerDismissed && !isPhone"
+          @enter="familyKey.open()"
+          @dismiss="bannerDismissed = true"
+        />
+
         <div class="flex flex-wrap items-stretch gap-6">
           <BalanceCard
             class="flex-[2_1_600px]"
             :total="total"
-            :monthly-change="homeData.monthlyChange"
+            :monthly-change="monthlyChange"
             :wallets="previewed"
-            :wallet-count="ready ? wallets.list.length : null"
+            :wallet-count="ready ? shown.length : null"
             :failed="wallets.status === 'error'"
+            @add-wallet="create.open()"
             @retry="wallets.load()"
           >
             <template v-if="isPhone" #actions>
               <OraHeaderActions compact />
+            </template>
+            <template v-if="isPhone && access.locked && !bannerDismissed" #banner>
+              <FamilyKeyBanner @enter="familyKey.open()" @dismiss="bannerDismissed = true" />
             </template>
           </BalanceCard>
           <MonthSummaryCard
@@ -87,19 +153,28 @@ const previewed = computed(() =>
           />
           <TopSpending
             class="w-[calc(100%-0.5rem)] flex-none snap-center"
-            :categories="homeData.topSpending"
+            :categories="topSpending"
           />
         </div>
 
         <div class="flex flex-wrap items-start gap-6">
-          <RecentTransactions class="flex-[2_1_600px]" :transactions="homeData.transactions" />
-          <TopSpending
-            v-if="!isPhone"
-            class="flex-[1_1_320px]"
-            :categories="homeData.topSpending"
-          />
+          <RecentTransactions class="flex-[2_1_600px]" :transactions="transactions" />
+          <TopSpending v-if="!isPhone" class="flex-[1_1_320px]" :categories="topSpending" />
         </div>
       </div>
     </main>
   </OraPageShell>
+
+  <OraOverlay>
+    <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
+  </OraOverlay>
+  <OraOverlay>
+    <WalletCreateSheet
+      v-if="create.isOpen"
+      :personal-only="personalOnly"
+      :wallets="wallets"
+      @close="create.close()"
+      @show="showWallet"
+    />
+  </OraOverlay>
 </template>

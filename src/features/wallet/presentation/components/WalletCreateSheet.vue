@@ -16,6 +16,8 @@ import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 const props = defineProps<{
   /** Starts as a family wallet. */
   initialFamily?: boolean
+  /** Personal wallets only: no family, or its key not entered yet, so a family wallet is not offered. */
+  personalOnly?: boolean
   /** The list the new wallet joins: the backend's or the prototype's. */
   wallets: WalletEditor
 }>()
@@ -31,7 +33,14 @@ const familyLabelId = useId()
 const familyHintId = useId()
 
 const name = ref('')
-const family = ref(!!props.initialFamily)
+const family = ref(!!props.initialFamily && !props.personalOnly)
+// The family can go out of reach while the sheet is open: what it saves is then personal.
+watch(
+  () => props.personalOnly,
+  (personalOnly) => {
+    if (personalOnly) family.value = false
+  },
+)
 const tried = ref(false)
 /** The wallet this sheet created, while its confirmation is up. */
 const created = ref<{ id: string; message: string }>()
@@ -62,14 +71,16 @@ function save() {
   <OraModalSheet title="New Wallet" overline="Wallet" @close="emit('close')">
     <form :id="formId" class="flex flex-col gap-6 px-7 pt-2 pb-6" novalidate @submit.prevent="save">
       <p class="text-body-large text-on-surface-variant">
-        Create a wallet to track your money. Make it a Family Wallet to share it with your family
-        members.
+        Create a wallet to track your money.
+        <template v-if="!personalOnly">
+          Make it a Family Wallet to share it with your family members.
+        </template>
       </p>
 
       <WalletPreview :name="name.trim()" :balance="0" :family="family" />
       <WalletNameField v-model="name" :error="error" />
 
-      <div class="flex flex-col gap-2.5">
+      <div v-if="!personalOnly" class="flex flex-col gap-2.5">
         <div
           class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"
         >

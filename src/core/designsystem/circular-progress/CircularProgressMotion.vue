@@ -12,10 +12,12 @@ const props = defineProps<{
   gap: number
   indicatorClass: string
   trackClass: string
+  /** Height of the wave in px; the M3 default is for a thin 4px indicator. */
+  amplitude?: number
+  /** Length of one wave along the ring in px. */
+  wavelength?: number
 }>()
 
-const AMPLITUDE = 1.6
-const WAVELENGTH = 15
 const TURN = 2 * Math.PI
 
 // A still frame with a visible arc, for reduced motion.
@@ -30,9 +32,9 @@ watch(elapsed, (now, before) => {
 
 const paths = computed(() => {
   const center = props.size / 2
-  const amplitude = props.wavy ? AMPLITUDE : 0
+  const amplitude = props.wavy ? (props.amplitude ?? 1.6) : 0
   const radius = (props.size - props.thickness) / 2 - amplitude
-  const waves = Math.max(Math.round((TURN * radius) / WAVELENGTH), 1)
+  const waves = Math.max(Math.round((TURN * radius) / (props.wavelength ?? 15)), 1)
   const phase = (elapsed.value / 1000) * TURN
 
   const determinate = props.fraction !== undefined
