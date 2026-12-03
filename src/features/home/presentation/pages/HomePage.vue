@@ -171,6 +171,7 @@ const previewed = computed(() =>
   <OraOverlay>
     <WalletCreateSheet
       v-if="create.isOpen"
+      :personal-only="personalOnly"
       :wallets="wallets"
       @close="create.close()"
       @show="showWallet"
