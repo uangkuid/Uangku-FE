@@ -73,16 +73,19 @@ const CATEGORIES = [
 const SUB_CATEGORIES: Record<string, string[]> = { Food: ['Coffee', 'Groceries'] }
 
 /** The account's personal wallets, in plaintext. `balance` null: no transaction yet. */
+export const CASH_ID = '11111111-1111-4111-8111-111111111111'
+export const JAGO_ID = '22222222-2222-4222-8222-222222222222'
+
 export const WALLETS = [
   {
-    id: 'wallet-jago',
+    id: JAGO_ID,
     name: 'Bank Jago',
     amount: '500000',
     balance: null,
     created_at: '2026-11-02T09:00:00+07:00',
   },
   {
-    id: 'wallet-cash',
+    id: CASH_ID,
     name: 'Cash',
     amount: '0',
     balance: '1250000',
@@ -137,7 +140,13 @@ export interface FakeBackend {
 /** Routes `/api/**` of this page to the fake backend. */
 export async function mockBackend(page: Page): Promise<FakeBackend> {
   const { authKey, salt, publicKey, wrappedPrivateKey } = await accountKeys()
-  const wallets = await walletRecords()
+  const sealed = await walletRecords()
+  // This page's own copy: a test that makes, renames or puts a wallet to sleep changes only this one.
+  const wallets = {
+    list: sealed.list.map((wallet) => ({ ...wallet }) as Record<string, unknown>),
+    snapshots: { ...sealed.snapshots },
+  }
+  let madeWallets = 0
   const backend: FakeBackend = { hasSession: false, logins: 0, registrations: [] }
 
   await page.route('**/api/**', async (route) => {
@@ -176,9 +185,37 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         : reply(200, snapshot, 'Wallet snapshot data')
     }
 
+    // Rename (`PUT /wallet/{id}`) and sleep (`POST /wallet/{id}/status`).
+    const walletOf = /^\/wallet\/([^/]+)(\/status)?$/.exec(path)
+    const renames = request.method() === 'PUT' && walletOf && !walletOf[2]
+    const setsStatus = request.method() === 'POST' && walletOf && walletOf[2]
+    if (renames || setsStatus) {
+      const known = wallets.list.find((wallet) => wallet.id === walletOf[1])
+      if (!known) return reply(403, null, 'You do not have admin access to this wallet!')
+      if (setsStatus) known.status = body.status
+      else known.name = body.name
+      return reply(200, null, 'Success')
+    }
+
     switch (`${request.method()} ${path}`) {
       case 'GET /wallet':
         return replyPage(wallets.list)
+      case 'POST /wallet': {
+        // The backend answers with an id of its own, a UUID; the name and amount stay sealed.
+        const id = `00000000-0000-4000-8000-${String(++madeWallets).padStart(12, '0')}`
+        const now = new Date().toISOString()
+        wallets.list.push({
+          id,
+          name: body.name,
+          amount: body.amount,
+          type: 'personal',
+          status: 'active',
+          created_at: now,
+          updated_at: now,
+        })
+        wallets.snapshots[id] = null
+        return reply(201, { id, name: body.name, amount: body.amount }, 'Success')
+      }
       case 'GET /categories':
         return replyPage(CATEGORIES)
       case 'POST /auth/pre-register':

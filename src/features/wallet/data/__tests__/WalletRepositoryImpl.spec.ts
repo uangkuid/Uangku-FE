@@ -8,6 +8,7 @@ const keys = vi.hoisted(() => ({ unlocked: true, session: { isDestroyed: false }
 
 vi.mock('@/core/crypto/keyring', () => ({
   keyring: {
+    publicKey: 'PUB',
     get session() {
       return keys.unlocked ? keys.session : null
     },
@@ -20,6 +21,8 @@ vi.mock('@/core/crypto/keyring', () => ({
 /** A fake envelope `sealed:<text>` opens to `<text>`; anything else fails to open. */
 vi.mock('@/core/crypto/uangkuCrypto', () => ({
   uangkuCrypto: () => ({
+    sealEnvelope: async (publicKey: string, plaintext: string) =>
+      `sealed:${publicKey}:${plaintext}`,
     openEnvelope: async (_session: unknown, sealed: string) => {
       if (!sealed.startsWith('sealed:')) throw new Error('DECRYPTION_FAILURE')
       return sealed.slice('sealed:'.length)
@@ -177,6 +180,52 @@ describe('WalletRepositoryImpl', () => {
 
     await expect(new WalletRepositoryImpl().getWallets()).rejects.toThrow('The keys changed')
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/wallet?page=1'])
+  })
+
+  it('seals a new wallet to the public key and keeps the id the backend gives it', async () => {
+    const fetchMock = stubFetch(() => ({
+      body: envelope({ id: 'uuid-1', name: 'x', amount: 'y' }),
+    }))
+
+    const wallet = await new WalletRepositoryImpl().createWallet('Holiday')
+
+    expect(wallet).toMatchObject({ id: 'uuid-1', name: 'Holiday', balance: 0, family: false })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/api/wallet')
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: 'sealed:PUB:Holiday',
+      amount: 'sealed:PUB:0',
+    })
+  })
+
+  it('renames with a sealed name, and sleeps by status', async () => {
+    const fetchMock = stubFetch(() => ({ body: envelope(null) }))
+    const repository = new WalletRepositoryImpl()
+
+    await repository.renameWallet('w1', 'Savings')
+    await repository.setWalletSleeping('w1', true)
+    await repository.setWalletSleeping('w1', false)
+
+    const calls = fetchMock.mock.calls.map(([url, init]) => [
+      url,
+      init?.method,
+      JSON.parse(String(init?.body)),
+    ])
+    expect(calls).toEqual([
+      ['/api/wallet/w1', 'PUT', { name: 'sealed:PUB:Savings' }],
+      ['/api/wallet/w1/status', 'POST', { status: 'inactive' }],
+      ['/api/wallet/w1/status', 'POST', { status: 'active' }],
+    ])
+  })
+
+  it('makes no request while the keys are locked', async () => {
+    keys.unlocked = false
+    const fetchMock = stubFetch(() => ({ body: envelope(null) }))
+
+    await expect(new WalletRepositoryImpl().createWallet('x')).rejects.toThrow('locked')
+    await expect(new WalletRepositoryImpl().renameWallet('w1', 'x')).rejects.toThrow('locked')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('asks nothing while the keys are locked', async () => {

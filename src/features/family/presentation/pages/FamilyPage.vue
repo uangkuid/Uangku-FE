@@ -313,7 +313,6 @@ function showWallet(id: string) {
   <OraOverlay>
     <WalletCreateSheet
       v-if="create.isOpen"
-      initial-family
       :wallets="wallets"
       @close="create.close()"
       @show="showWallet"

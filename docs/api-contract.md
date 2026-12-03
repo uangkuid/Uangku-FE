@@ -635,6 +635,12 @@ Body `{ "name": "<envelope>", "amount": "<envelope saldo awal>", "family_id": "<
 | `GET /wallet/{id}/snapshot` | wallet member | — | snapshot terakhir atau `null` |
 | `GET /wallet/{id}/transaction` | wallet member | — | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=` |
 
+Web client memakai `POST /wallet`, `PUT /wallet/{id}` dan `POST /wallet/{id}/status` hanya untuk wallet
+pribadi (nama dan saldo awal `"0"` di-seal ke public key user). `PUT` untuk wallet family butuh
+`family_id` yang tidak ada di item list, jadi belum dipakai. BE tidak punya `GET /wallet/{id}`: halaman
+detail `/wallets/:id` mencari wallet di list yang sudah dibaca (diverifikasi dari `routes/api.php`,
+3 Des 2026).
+
 `email` di daftar member adalah ciphertext milik server (AES-GCM dengan kunci sistem). Klien **tidak
 bisa** mendekripsinya, dan nama member tidak disertakan (§7).
 

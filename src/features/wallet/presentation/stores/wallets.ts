@@ -14,8 +14,9 @@ export type WalletsStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /**
  * The user's wallets from the backend, opened on this device, for every screen that shows wallets
- * (each calls `load`). They are read once per page load: new wallets, names and sleep stay in memory
- * (they don't reach the backend yet), and reading the list again would drop them.
+ * (each calls `load`). They are read once per page load; a new wallet, a rename and sleep reach the
+ * backend first and then change this list, so it stays right without a second read. Only invitations
+ * stay in memory.
  */
 export const useWalletsStore = defineStore('wallets', () => {
   const session = useSessionStore()
@@ -65,5 +66,30 @@ export const useWalletsStore = defineStore('wallets', () => {
     return request
   }
 
-  return { list, status, load, ...local }
+  /**
+   * Makes a personal wallet on the backend, then adds it to the list (a family wallet needs family
+   * keys the crypto library does not have yet). The list is left alone when the backend refuses.
+   */
+  async function create(name: string): Promise<WalletAccount> {
+    const asked = generation
+    const wallet = toWalletAccount(await walletUseCases.createWallet(name))
+    if (asked === generation) list.value.push(wallet)
+    return wallet
+  }
+
+  async function rename(id: string, name: string): Promise<void> {
+    const asked = generation
+    await walletUseCases.renameWallet(id, name)
+    const wallet = asked === generation ? local.find(id) : undefined
+    if (wallet) wallet.name = name.trim()
+  }
+
+  async function setSleeping(id: string, sleeping: boolean): Promise<void> {
+    const asked = generation
+    await walletUseCases.setWalletSleeping(id, sleeping)
+    const wallet = asked === generation ? local.find(id) : undefined
+    if (wallet) wallet.sleeping = sleeping
+  }
+
+  return { list, status, load, create, rename, setSleeping, ...local }
 })

@@ -16,6 +16,7 @@ import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { familyData } from '@/features/family/data/prototype/family'
 import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
+import { walletErrorCopy } from '@/features/wallet/presentation/walletErrorCopy'
 
 const props = defineProps<{
   wallet: WalletAccount
@@ -40,15 +41,40 @@ const notice = ref<{ message: string; undo?: () => void }>()
 watch(name, () => (notice.value = undefined))
 
 const dialog = useOverlay<'sleep' | 'wake'>()
+/** A change is on its way to the backend. */
+const saving = ref(false)
+/** Why the last change failed. */
+const failure = ref('')
+watch(name, () => (failure.value = ''))
 
-function confirm() {
+/** Runs one change; the sheet stays as it was when the backend refuses it. */
+async function change(whatFailed: string, run: () => Promise<void>): Promise<boolean> {
+  if (saving.value) return false
+  saving.value = true
+  failure.value = ''
+  try {
+    await run()
+    return true
+  } catch (cause) {
+    failure.value = walletErrorCopy(cause, whatFailed)
+    notice.value = undefined
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirm() {
   const sleeping = dialog.payload === 'sleep'
   const { id } = props.wallet
-  props.wallets.setSleeping(id, sleeping)
+  const done = await change(sleeping ? 'put the wallet to sleep' : 'wake the wallet up', () =>
+    props.wallets.setSleeping(id, sleeping),
+  )
   dialog.close()
+  if (!done) return
   notice.value = {
     message: sleeping ? 'Wallet put to sleep.' : 'Wallet is awake and ready to use.',
-    undo: () => props.wallets.setSleeping(id, !sleeping),
+    undo: () => void change('undo that', () => props.wallets.setSleeping(id, !sleeping)),
   }
 }
 
@@ -57,14 +83,16 @@ function undo() {
   notice.value = undefined
 }
 
-function save() {
+async function save() {
   tried.value = true
   if (props.wallets.nameError(name.value, props.wallet.id)) {
     notice.value = undefined
     return
   }
-  props.wallets.rename(props.wallet.id, name.value)
-  notice.value = { message: 'Changes saved.' }
+  const done = await change('save the changes', () =>
+    props.wallets.rename(props.wallet.id, name.value),
+  )
+  if (done) notice.value = { message: 'Changes saved.' }
 }
 </script>
 
@@ -123,6 +151,8 @@ function save() {
         />
       </div>
 
+      <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
+
       <p class="flex items-center gap-2 text-body-small text-on-surface-variant">
         <IconLock class="size-4 flex-none" stroke-width="2.2" />
         Encrypted on this device before it syncs.
@@ -162,7 +192,14 @@ function save() {
           <IconMoon class="size-5!" />
           Put to sleep
         </OraButton>
-        <OraButton type="submit" size="m" class="flex-1!" :form="formId">
+        <OraButton
+          type="submit"
+          size="m"
+          class="flex-1!"
+          :form="formId"
+          :disabled="saving"
+          :aria-busy="saving"
+        >
           <IconCheck />
           Save
         </OraButton>
