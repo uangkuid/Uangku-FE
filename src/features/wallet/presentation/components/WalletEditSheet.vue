@@ -127,7 +127,7 @@ async function save() {
         </span>
       </div>
 
-      <WalletNameField v-model="name" :error="error" />
+      <WalletNameField v-model="name" :error="error" :disabled="saving" />
 
       <div
         class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"

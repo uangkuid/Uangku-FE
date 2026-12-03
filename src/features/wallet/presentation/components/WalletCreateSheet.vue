@@ -73,7 +73,8 @@ async function save() {
       <p class="text-body-large text-on-surface-variant">Create a wallet to track your money.</p>
 
       <WalletPreview :name="name.trim()" :balance="0" :family="false" />
-      <WalletNameField v-model="name" :error="error" />
+      <!-- Locked while saving, so that what is created is what the field still says. -->
+      <WalletNameField v-model="name" :error="error" :disabled="saving" />
 
       <!-- Family wallets need family keys, which the crypto library does not have yet. -->
       <div

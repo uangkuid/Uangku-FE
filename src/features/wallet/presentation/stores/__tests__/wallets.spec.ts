@@ -148,7 +148,8 @@ describe('wallets store', () => {
 
     expect(uc.renameWallet).toHaveBeenCalledWith('w1', '  Savings ')
     expect(uc.setWalletSleeping).toHaveBeenCalledWith('w1', true)
-    expect(store.find('w1')).toMatchObject({ name: 'Savings', sleeping: true })
+    // The initials follow the name.
+    expect(store.find('w1')).toMatchObject({ name: 'Savings', glyph: 'SA', sleeping: true })
   })
 
   it('forgets the wallets of the previous user, and drops an answer that comes too late', async () => {

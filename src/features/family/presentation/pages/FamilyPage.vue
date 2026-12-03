@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
 import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
@@ -16,7 +16,6 @@ import OraPageShell from '@/core/layout/OraPageShell.vue'
 import ShapeBlob from '@/core/designsystem/shapes/ShapeBlob.vue'
 import TransactionRow from '@/features/transaction/presentation/components/TransactionRow.vue'
 import AddWalletTile from '@/features/wallet/presentation/components/AddWalletTile.vue'
-import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
 import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
@@ -32,11 +31,9 @@ import { familyData } from '@/features/family/data/prototype/family'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { formatRupiah } from '@/core/common/rupiah'
 
-const router = useRouter()
 const wallets = useWalletsStore()
 void wallets.load()
 const invite = useOverlay()
-const create = useOverlay()
 const familyKey = useOverlay()
 
 /*
@@ -74,11 +71,6 @@ const avatarColors = [
   'bg-primary! text-on-primary!',
   'bg-secondary! text-on-secondary!',
 ]
-
-function showWallet(id: string) {
-  create.close()
-  router.push({ name: 'wallet', params: { id } })
-}
 </script>
 
 <template>
@@ -224,12 +216,8 @@ function showWallet(id: string) {
               </RouterLink>
             </li>
             <li class="flex max-sm:w-52 max-sm:flex-none">
-              <AddWalletTile
-                label="Add family wallet"
-                class="max-sm:min-h-0"
-                :disabled="wallets.status !== 'ready'"
-                @click="create.open()"
-              />
+              <!-- Off until `@uangku/core-crypto` can make family keys: it would make a personal wallet. -->
+              <AddWalletTile label="Add family wallet" class="max-sm:min-h-0" disabled />
             </li>
           </ul>
           <div
@@ -309,13 +297,5 @@ function showWallet(id: string) {
   </OraOverlay>
   <OraOverlay>
     <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />
-  </OraOverlay>
-  <OraOverlay>
-    <WalletCreateSheet
-      v-if="create.isOpen"
-      :wallets="wallets"
-      @close="create.close()"
-      @show="showWallet"
-    />
   </OraOverlay>
 </template>

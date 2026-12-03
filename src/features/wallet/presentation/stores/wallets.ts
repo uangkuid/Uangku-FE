@@ -4,6 +4,7 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import {
   localWallets,
   toWalletAccount,
+  walletGlyph,
   type WalletAccount,
 } from '@/features/wallet/presentation/walletAccount'
 import { walletUseCases } from '../../di'
@@ -81,7 +82,11 @@ export const useWalletsStore = defineStore('wallets', () => {
     const asked = generation
     await walletUseCases.renameWallet(id, name)
     const wallet = asked === generation ? local.find(id) : undefined
-    if (wallet) wallet.name = name.trim()
+    if (wallet) {
+      wallet.name = name.trim()
+      // The initials stand in for a logo and follow the name.
+      wallet.glyph = walletGlyph(wallet.name)
+    }
   }
 
   async function setSleeping(id: string, sleeping: boolean): Promise<void> {

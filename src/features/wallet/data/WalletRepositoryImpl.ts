@@ -21,14 +21,11 @@ export class WalletRepositoryImpl implements WalletRepository {
     const session = unlockedSession()
 
     // A sign-out or another account changes the keys: no further request is made for this read.
-    const checkOwner = () => {
-      if (keyring.session !== session || !keyring.isUnlocked) throw new Error('The keys changed')
-    }
     const dtos = await fetchAllPages((page) => {
-      checkOwner()
+      checkOwner(session)
       return walletApi.list(page)
     })
-    checkOwner()
+    checkOwner(session)
     const results = await Promise.allSettled(
       dtos.map(async (dto) => {
         const snapshot = (await walletApi.snapshot(dto.id)).data
@@ -49,7 +46,7 @@ export class WalletRepositoryImpl implements WalletRepository {
    * ever holds ciphertext, and keeps the plaintext it already knows rather than reading it back.
    */
   async createWallet(name: string): Promise<UserWallet> {
-    unlockedSession()
+    const session = unlockedSession()
     const publicKey = keyring.publicKey
     if (!publicKey) throw new Error('The keys are locked')
     const crypto = uangkuCrypto()
@@ -57,6 +54,9 @@ export class WalletRepositoryImpl implements WalletRepository {
       crypto.sealEnvelope(publicKey, name),
       crypto.sealEnvelope(publicKey, STARTING_BALANCE),
     ])
+    // The request takes the access token of whoever is signed in when it goes out: never send
+    // ciphertext sealed to another account's key under this one's token.
+    checkOwner(session)
     const created = (await walletApi.create({ name: sealedName, amount: sealedAmount })).data
     return {
       id: created.id,
@@ -69,10 +69,11 @@ export class WalletRepositoryImpl implements WalletRepository {
   }
 
   async renameWallet(id: string, name: string): Promise<void> {
-    unlockedSession()
+    const session = unlockedSession()
     const publicKey = keyring.publicKey
     if (!publicKey) throw new Error('The keys are locked')
     const sealedName = await uangkuCrypto().sealEnvelope(publicKey, name)
+    checkOwner(session)
     await walletApi.rename(id, { name: sealedName })
   }
 
@@ -86,6 +87,11 @@ function unlockedSession(): UnlockedSession {
   const session = keyring.session
   if (!session || !keyring.isUnlocked) throw new Error('The keys are locked')
   return session
+}
+
+/** A sign-out or another account changes the keys: nothing more is sent for what was started. */
+function checkOwner(session: UnlockedSession) {
+  if (keyring.session !== session || !keyring.isUnlocked) throw new Error('The keys changed')
 }
 
 /** The plaintext of an envelope, or null when it does not open with these keys. */
