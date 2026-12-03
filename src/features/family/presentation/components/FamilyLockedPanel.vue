@@ -50,8 +50,10 @@ const LOCKED = [
         <IconKey />
         Enter Family Key
       </OraButton>
-      <p class="text-body-small text-on-surface-variant">
-        You'll find it in your Family Emergency Kit.
+      <!-- Until there are family keys nothing checks the key, so the panel doesn't send anyone to
+        fetch a real one. -->
+      <p class="text-body-small text-on-surface-variant" data-testid="prototype-notice">
+        Prototype: any key opens the family for now. Don't enter your real Family Secret Key.
       </p>
     </div>
 

@@ -27,6 +27,18 @@ test('filters transactions from a sheet over the list', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused()
 })
 
+test('goes to login when the session ends while a sheet is open', async ({ page }) => {
+  await signIn(page, '/family?scenario=family-key')
+  await page.getByRole('button', { name: 'Enter Family Key' }).click()
+  await expect(page.getByRole('dialog', { name: 'Family Key' })).toBeVisible()
+
+  // Another tab signs out. The page's own channel hears this one, as it would another tab's.
+  await page.evaluate(() => new BroadcastChannel('uangku-auth').postMessage({ type: 'logout' }))
+
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
 test('deletes a transaction from its detail sheet', async ({ page }) => {
   await signIn(page, '/transactions')
   await page.getByRole('button', { name: /Bitcoin.*Bank Jago/ }).click()
