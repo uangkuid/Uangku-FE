@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
-import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import WalletNameField from '@/features/wallet/presentation/components/WalletNameField.vue'
 import WalletPreview from '@/features/wallet/presentation/components/WalletPreview.vue'
-import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
+import { walletErrorCopy } from '@/features/wallet/presentation/walletErrorCopy'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
@@ -14,8 +13,6 @@ import { familyData } from '@/features/family/data/prototype/family'
 import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 
 const props = defineProps<{
-  /** Starts as a family wallet. */
-  initialFamily?: boolean
   /** Personal wallets only: no family, or its key not entered yet, so a family wallet is not offered. */
   personalOnly?: boolean
   /** The list the new wallet joins: the backend's or the prototype's. */
@@ -33,92 +30,74 @@ const familyLabelId = useId()
 const familyHintId = useId()
 
 const name = ref('')
-const family = ref(!!props.initialFamily && !props.personalOnly)
-// The family can go out of reach while the sheet is open: what it saves is then personal.
-watch(
-  () => props.personalOnly,
-  (personalOnly) => {
-    if (personalOnly) family.value = false
-  },
-)
 const tried = ref(false)
+const saving = ref(false)
+/** Why the last save failed. */
+const failure = ref('')
 /** The wallet this sheet created, while its confirmation is up. */
 const created = ref<{ id: string; message: string }>()
 
 const error = computed(() => (tried.value ? props.wallets.nameError(name.value) : ''))
 
 // A further change starts another wallet.
-watch([name, family], () => {
+watch(name, () => {
+  failure.value = ''
   if (!created.value) return
   created.value = undefined
   tried.value = false
 })
 
-function save() {
+async function save() {
   // The name of the wallet just created is taken by now: saving again does nothing.
-  if (created.value) return
+  if (created.value || saving.value) return
   tried.value = true
+  failure.value = ''
   if (props.wallets.nameError(name.value)) return
-  const wallet = props.wallets.create(name.value, family.value)
-  // The name is the user's own again, not a duplicate of what was saved.
-  tried.value = false
-  const kind = family.value ? 'Family wallet' : 'Wallet'
-  created.value = { id: wallet.id, message: `${kind} “${wallet.name}” created` }
+  saving.value = true
+  try {
+    const wallet = await props.wallets.create(name.value)
+    // The name is the user's own again, not a duplicate of what was saved.
+    tried.value = false
+    created.value = { id: wallet.id, message: `Wallet “${wallet.name}” created` }
+  } catch (cause) {
+    failure.value = walletErrorCopy(cause, 'create the wallet')
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
 <template>
   <OraModalSheet title="New Wallet" overline="Wallet" @close="emit('close')">
     <form :id="formId" class="flex flex-col gap-6 px-7 pt-2 pb-6" novalidate @submit.prevent="save">
-      <p class="text-body-large text-on-surface-variant">
-        Create a wallet to track your money.
-        <template v-if="!personalOnly">
-          Make it a Family Wallet to share it with your family members.
-        </template>
-      </p>
+      <p class="text-body-large text-on-surface-variant">Create a wallet to track your money.</p>
 
-      <WalletPreview :name="name.trim()" :balance="0" :family="family" />
-      <WalletNameField v-model="name" :error="error" />
+      <WalletPreview :name="name.trim()" :balance="0" :family="false" />
+      <!-- Locked while saving, so that what is created is what the field still says. -->
+      <WalletNameField v-model="name" :error="error" :disabled="saving" />
 
-      <div v-if="!personalOnly" class="flex flex-col gap-2.5">
-        <div
-          class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"
-        >
-          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span :id="familyLabelId" class="text-title-small font-semibold">Family Wallet</span>
-            <span :id="familyHintId" class="text-body-small text-on-surface-variant">
-              Share this wallet with {{ familyData.name }}.
-            </span>
+      <!-- Family wallets need family keys, which the crypto library does not have yet. -->
+      <div
+        v-if="!personalOnly"
+        class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"
+      >
+        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span :id="familyLabelId" class="text-title-small font-semibold text-on-surface/38">
+            Family Wallet
           </span>
-          <OraSwitch
-            v-model="family"
-            :aria-labelledby="familyLabelId"
-            :aria-describedby="familyHintId"
-          />
-        </div>
-        <div
-          v-if="family"
-          role="status"
-          class="flex flex-col gap-3 rounded-list-outer bg-tertiary-container px-4.5 py-4 text-on-tertiary-container"
-        >
-          <span class="flex items-center gap-2.5 text-body-medium font-semibold">
-            <IconFamily class="size-5" />
-            {{ familyData.members.length }} members will see this wallet
+          <span :id="familyHintId" class="text-body-small text-on-surface-variant">
+            Sharing a wallet with {{ familyData.name }} is coming soon.
           </span>
-          <span class="flex -space-x-2">
-            <OraAvatar
-              v-for="member in familyData.members"
-              :key="member"
-              :initials="member.charAt(0)"
-              class="ring-2 ring-tertiary-container"
-            />
-          </span>
-          <span class="text-body-small">
-            Its balance and every transaction in it are shared. It’s encrypted with the Family
-            Secret Key.
-          </span>
-        </div>
+        </span>
+        <OraSwitch
+          :model-value="false"
+          disabled
+          :aria-labelledby="familyLabelId"
+          :aria-describedby="familyHintId"
+        />
       </div>
+
+      <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
 
       <p class="flex items-center gap-2 text-body-small text-on-surface-variant">
         <IconLock class="size-4 flex-none" stroke-width="2.2" />
@@ -140,9 +119,16 @@ function save() {
         <OraButton variant="outlined" size="m" class="flex-1!" @click="emit('close')">
           Cancel
         </OraButton>
-        <OraButton type="submit" size="m" class="flex-[1.4]!" :form="formId">
+        <OraButton
+          type="submit"
+          size="m"
+          class="flex-[1.4]!"
+          :form="formId"
+          :disabled="saving"
+          :aria-busy="saving"
+        >
           <IconCheck />
-          {{ family ? 'Create family wallet' : 'Create wallet' }}
+          {{ saving ? 'Creating…' : 'Create wallet' }}
         </OraButton>
       </footer>
     </template>

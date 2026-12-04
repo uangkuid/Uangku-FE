@@ -16,7 +16,8 @@ const useCases = vi.hoisted(() => ({
 }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: useCases }))
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
-vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
+const setWalletSleeping = vi.hoisted(() => vi.fn<() => Promise<void>>())
+vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets, setWalletSleeping } }))
 
 // The form listens on `window`, so each test has to leave nothing behind.
 enableAutoUnmount(afterEach)
@@ -116,7 +117,8 @@ describe('NewTransactionSheet', () => {
   it('picks another wallet when the one picked is put to sleep', async () => {
     const wrapper = await mountForm()
 
-    useWalletsStore().setSleeping('w-cash', true)
+    setWalletSleeping.mockResolvedValue()
+    await useWalletsStore().setSleeping('w-cash', true)
     await flushPromises()
 
     const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())

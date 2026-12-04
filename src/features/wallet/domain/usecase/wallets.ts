@@ -15,3 +15,16 @@ export function getWalletsUseCase(repository: WalletRepository) {
     )
   }
 }
+
+export function createWalletUseCase(repository: WalletRepository) {
+  return (name: string): Promise<UserWallet> => repository.createWallet(name.trim())
+}
+
+export function renameWalletUseCase(repository: WalletRepository) {
+  return (id: string, name: string): Promise<void> => repository.renameWallet(id, name.trim())
+}
+
+export function setWalletSleepingUseCase(repository: WalletRepository) {
+  return (id: string, sleeping: boolean): Promise<void> =>
+    repository.setWalletSleeping(id, sleeping)
+}

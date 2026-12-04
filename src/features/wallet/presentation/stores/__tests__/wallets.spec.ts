@@ -4,9 +4,15 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '../wallets'
 
-const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
+const uc = vi.hoisted(() => ({
+  getWallets: vi.fn<() => Promise<UserWallet[]>>(),
+  createWallet: vi.fn<(name: string) => Promise<UserWallet>>(),
+  renameWallet: vi.fn<(id: string, name: string) => Promise<void>>(),
+  setWalletSleeping: vi.fn<(id: string, sleeping: boolean) => Promise<void>>(),
+}))
+const getWallets = uc.getWallets
 
-vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
+vi.mock('@/features/wallet/di', () => ({ walletUseCases: uc }))
 
 function wallet(id: string, name: string | null, balance: number | null): UserWallet {
   return { id, name, balance, family: false, sleeping: false, createdAt: '2026-11-29' }
@@ -25,7 +31,7 @@ function signInAs(id: string) {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  getWallets.mockReset()
+  Object.values(uc).forEach((fn) => fn.mockReset())
 })
 
 describe('wallets store', () => {
@@ -89,17 +95,61 @@ describe('wallets store', () => {
     expect(store.list.map(({ name }) => name)).toEqual(['Cash'])
   })
 
-  it('keeps a wallet made in memory, which a locked wallet does not keep from its name', async () => {
+  it('does not take a name of another wallet, but a locked wallet does not keep its name', async () => {
     getWallets.mockResolvedValue([wallet('w1', 'Cash', 0), wallet('w2', null, null)])
     const store = useWalletsStore()
     await store.load()
 
     expect(store.nameError('cash')).toBe('You already have a wallet with this name.')
     expect(store.nameError('Locked wallet')).toBe('')
-    const created = store.create('Holiday savings', false)
+  })
+
+  it('adds a new wallet under the id the backend gave it', async () => {
+    const uuid = '0b8f6b52-5d1c-4f43-a8f4-6f1d2f8f4d11'
+    getWallets.mockResolvedValue([wallet('w1', 'Cash', 0)])
+    uc.createWallet.mockResolvedValue(wallet(uuid, 'Holiday savings', 0))
+    const store = useWalletsStore()
     await store.load()
 
-    expect(store.find(created.id)?.name).toBe('Holiday savings')
+    const created = await store.create('Holiday savings')
+    await store.load()
+
+    expect(created.id).toBe(uuid)
+    expect(store.find(uuid)?.name).toBe('Holiday savings')
+    expect(getWallets).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the list alone when the backend refuses a change', async () => {
+    getWallets.mockResolvedValue([wallet('w1', 'Cash', 0)])
+    uc.createWallet.mockRejectedValue(new Error('offline'))
+    uc.renameWallet.mockRejectedValue(new Error('offline'))
+    uc.setWalletSleeping.mockRejectedValue(new Error('offline'))
+    const store = useWalletsStore()
+    await store.load()
+
+    await expect(store.create('Holiday')).rejects.toThrow('offline')
+    await expect(store.rename('w1', 'Savings')).rejects.toThrow('offline')
+    await expect(store.setSleeping('w1', true)).rejects.toThrow('offline')
+
+    expect(store.list.map(({ id, name, sleeping }) => ({ id, name, sleeping }))).toEqual([
+      { id: 'w1', name: 'Cash', sleeping: false },
+    ])
+  })
+
+  it('renames and puts a wallet to sleep once the backend accepts it', async () => {
+    getWallets.mockResolvedValue([wallet('w1', 'Cash', 0)])
+    uc.renameWallet.mockResolvedValue()
+    uc.setWalletSleeping.mockResolvedValue()
+    const store = useWalletsStore()
+    await store.load()
+
+    await store.rename('w1', '  Savings ')
+    await store.setSleeping('w1', true)
+
+    expect(uc.renameWallet).toHaveBeenCalledWith('w1', '  Savings ')
+    expect(uc.setWalletSleeping).toHaveBeenCalledWith('w1', true)
+    // The initials follow the name.
+    expect(store.find('w1')).toMatchObject({ name: 'Savings', glyph: 'SA', sleeping: true })
   })
 
   it('forgets the wallets of the previous user, and drops an answer that comes too late', async () => {

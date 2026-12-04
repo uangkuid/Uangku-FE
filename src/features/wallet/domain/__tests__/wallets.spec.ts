@@ -14,6 +14,9 @@ describe('getWalletsUseCase', () => {
         wallet('c', '2026-11-29T16:30:36.000000Z'),
         wallet('a', '2026-11-30T10:00:00+07:00'),
       ],
+      createWallet: async () => wallet('new', '2026-12-01'),
+      renameWallet: async () => {},
+      setWalletSleeping: async () => {},
     })
 
     expect((await getWallets()).map(({ id }) => id)).toEqual(['c', 'a', 'b'])

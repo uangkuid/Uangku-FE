@@ -1,5 +1,5 @@
 import { test, expect } from './support/test'
-import { signIn } from './support/mockApi'
+import { CASH_ID, JAGO_ID, signIn } from './support/mockApi'
 
 test('lists the wallets from the backend, opened on the device', async ({ page }) => {
   await signIn(page, '/wallets')
@@ -11,7 +11,7 @@ test('lists the wallets from the backend, opened on the device', async ({ page }
   await expect(page.getByRole('region', { name: 'Total balance' })).toContainText('Rp 1.750.000')
 
   await cards.filter({ hasText: 'Cash' }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/wallets/wallet-cash')
+  await expect(page).toHaveURL((url) => url.pathname === `/wallets/${CASH_ID}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cash')
 })
 
@@ -22,7 +22,7 @@ test("shows the backend's wallets on home and in the new transaction form", asyn
   await expect(page.getByRole('link', { name: 'All 2 wallets' })).toBeVisible()
   // The card's tile, not the recent transaction paid from that wallet.
   await page.getByRole('link', { name: /^Bank Jago Rp/ }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/wallets/wallet-jago')
+  await expect(page).toHaveURL((url) => url.pathname === `/wallets/${JAGO_ID}`)
 
   await page.getByRole('button', { name: 'New transaction' }).click()
   const wallet = page

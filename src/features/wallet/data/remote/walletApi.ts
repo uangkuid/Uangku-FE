@@ -1,5 +1,14 @@
 import { apiRequest } from '@/core/network/apiClient'
-import type { WalletDto, WalletSnapshotDto } from './dto'
+import type {
+  CreatedWalletDto,
+  CreateWalletRequest,
+  RenameWalletRequest,
+  WalletDto,
+  WalletSnapshotDto,
+  WalletStatusRequest,
+} from './dto'
+
+const walletPath = (walletId: string) => `/wallet/${encodeURIComponent(walletId)}`
 
 /** The wallet endpoints, like a Retrofit service interface. */
 export const walletApi = {
@@ -10,6 +19,18 @@ export const walletApi = {
 
   /** The last snapshot, or null while the wallet has no transaction. */
   snapshot(walletId: string) {
-    return apiRequest<WalletSnapshotDto | null>(`/wallet/${encodeURIComponent(walletId)}/snapshot`)
+    return apiRequest<WalletSnapshotDto | null>(`${walletPath(walletId)}/snapshot`)
+  },
+
+  create(body: CreateWalletRequest) {
+    return apiRequest<CreatedWalletDto>('/wallet', { method: 'POST', body })
+  },
+
+  rename(walletId: string, body: RenameWalletRequest) {
+    return apiRequest<null>(walletPath(walletId), { method: 'PUT', body })
+  },
+
+  setStatus(walletId: string, body: WalletStatusRequest) {
+    return apiRequest<null>(`${walletPath(walletId)}/status`, { method: 'POST', body })
   },
 }

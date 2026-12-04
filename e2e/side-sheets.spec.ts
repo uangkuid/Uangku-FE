@@ -1,4 +1,4 @@
-import { signIn } from './support/mockApi'
+import { JAGO_ID, signIn } from './support/mockApi'
 import { test, expect } from './support/test'
 
 test('filters transactions from a sheet over the list', async ({ page }) => {
@@ -78,14 +78,14 @@ test('closes the dialog, then the sheet, then leaves the page on Back', async ({
   await page.goBack()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(opener).toBeFocused()
-  await expect(page).toHaveURL((url) => url.pathname === '/wallets/wallet-jago')
+  await expect(page).toHaveURL((url) => url.pathname === `/wallets/${JAGO_ID}`)
 
   await page.goBack()
   await expect(page).toHaveURL((url) => url.pathname === '/wallets')
 })
 
 test('puts a wallet to sleep and undoes it', async ({ page }) => {
-  await signIn(page, '/wallets/wallet-jago')
+  await signIn(page, `/wallets/${JAGO_ID}`)
   await page.getByRole('button', { name: 'Edit wallet' }).click()
   const sheet = page.getByRole('dialog', { name: 'Edit Wallet' })
 
@@ -110,7 +110,8 @@ test('opens a wallet that was just created', async ({ page }) => {
   await sheet.getByRole('button', { name: 'Create wallet' }).click()
   await sheet.getByRole('button', { name: 'Open' }).click()
 
-  await expect(page).toHaveURL((url) => url.pathname === '/wallets/holiday-savings')
+  // The id is the backend's UUID, not a slug of the name.
+  await expect(page).toHaveURL((url) => /^\/wallets\/[0-9a-f-]{36}$/.test(url.pathname))
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Holiday savings')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })

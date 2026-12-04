@@ -15,15 +15,6 @@ export interface WalletAccount extends Wallet {
   unreadable?: boolean
 }
 
-/** The address of a wallet made in memory, from its name. */
-export function walletId(name: string) {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-}
-
 export const WALLET_NAME_LIMIT = 24
 
 /** What stands in for the name of a wallet that does not open. */
@@ -55,19 +46,20 @@ export function toWalletAccount(wallet: UserWallet): WalletAccount {
   }
 }
 
-/** The changes the wallet sheets make to a list of wallets. */
+/**
+ * The changes the wallet sheets make to a list of wallets. Each one reaches the backend first and
+ * fails (rejects) without touching the list when the backend does not accept it.
+ */
 export interface WalletEditor {
   /** Why a name can't be used; empty when it can. `ownId` is the wallet being renamed. */
   nameError(name: string, ownId?: string): string
-  create(name: string, family: boolean): WalletAccount
-  rename(id: string, name: string): void
-  setSleeping(id: string, sleeping: boolean): void
+  /** A personal wallet: its id is the backend's. */
+  create(name: string): Promise<WalletAccount>
+  rename(id: string, name: string): Promise<void>
+  setSleeping(id: string, sleeping: boolean): Promise<void>
 }
 
-/**
- * Looks up and changes wallets in memory only: nothing reaches the backend yet, so the changes last
- * until the page reloads.
- */
+/** Looks up wallets in a list, and keeps what only this page knows about them: the invitations. */
 export function localWallets(list: Ref<WalletAccount[]>) {
   /** Members invited to a wallet in this session, by wallet id. */
   const invites = ref<Record<string, string[]>>({})
@@ -87,38 +79,10 @@ export function localWallets(list: Ref<WalletAccount[]>) {
     return taken ? 'You already have a wallet with this name.' : ''
   }
 
-  function create(name: string, family: boolean): WalletAccount {
-    const clean = name.trim()
-    const base = walletId(clean) || 'wallet'
-    let id = base
-    for (let next = 2; find(id); next++) id = `${base}-${next}`
-    const wallet = {
-      id,
-      name: clean,
-      glyph: walletGlyph(clean),
-      kind: 'Wallet',
-      balance: 0,
-      family,
-      sleeping: false,
-    }
-    list.value.push(wallet)
-    return wallet
-  }
-
-  /** The id stays, so that a renamed wallet keeps its address. */
-  function rename(id: string, name: string) {
-    const wallet = find(id)
-    if (wallet) wallet.name = name.trim()
-  }
-
-  function setSleeping(id: string, sleeping: boolean) {
-    const wallet = find(id)
-    if (wallet) wallet.sleeping = sleeping
-  }
-
+  /** Members invited in memory only: the backend's member endpoints are not wired yet. */
   function invite(id: string, emails: string[]) {
     invites.value[id] = [...(invites.value[id] ?? []), ...emails]
   }
 
-  return { invites, find, nameError, create, rename, setSleeping, invite }
+  return { invites, find, nameError, invite }
 }

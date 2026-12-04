@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { signIn } from './support/mockApi'
+import { CASH_ID, signIn } from './support/mockApi'
 import { expect, test, type Page } from './support/test'
 
 // The policy comes with the built app only; the dev server sends none.
@@ -9,8 +9,8 @@ test.skip(!process.env.CI, 'Run with CI=1, against the preview server.')
 const SIGNED_IN_SCREENS = [
   '/transactions',
   '/wallets',
-  '/wallets/wallet-cash',
-  '/wallets/wallet-cash?tab=member',
+  `/wallets/${CASH_ID}`,
+  `/wallets/${CASH_ID}?tab=member`,
   '/report',
   '/family',
   '/family/start',
