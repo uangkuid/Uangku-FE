@@ -9,10 +9,10 @@ export const CODE_TTL_SECONDS = 5 * 60
 export const RESEND_COOLDOWN_SECONDS = 60
 
 /**
- * The wallet every new account starts with. The server only ever sees both values encrypted; the
- * balance is a whole number of rupiah as text (`docs/api-contract.md` §3.3).
+ * The wallet every new account starts with, at a balance of 0. The server only ever sees it
+ * encrypted. It is made once the account exists, because what the user seals is signed with their id.
  */
-export const FIRST_WALLET = { name: 'Cash', openingBalance: '0' } as const
+export const FIRST_WALLET = { name: 'Cash' } as const
 
 export function reserveEmailUseCase(registration: RegistrationRepository) {
   return (email: string) => registration.reserveEmail(normalizeEmail(email))
@@ -26,13 +26,28 @@ export function prepareKeysUseCase(registration: RegistrationRepository) {
   return (password: string) => registration.prepareKeys(password)
 }
 
-export function createAccountUseCase(registration: RegistrationRepository) {
-  return (account: NewAccount) =>
-    registration.createAccount({
+/**
+ * Creates the account, then its first wallet. `createWallet` comes from the wallet feature (wired in
+ * `di.ts`). The account exists once the first step succeeds, so a wallet that fails to be made does
+ * not fail the sign-up: the user can make one from the wallet list.
+ */
+export function createAccountUseCase(
+  registration: RegistrationRepository,
+  createWallet: (name: string) => Promise<unknown>,
+) {
+  return async (account: NewAccount) => {
+    const user = await registration.createAccount({
       ...account,
       name: account.name.trim(),
       email: normalizeEmail(account.email),
     })
+    try {
+      await createWallet(FIRST_WALLET.name)
+    } catch {
+      // Not fatal, see above.
+    }
+    return user
+  }
 }
 
 export function discardRegistrationUseCase(registration: RegistrationRepository) {

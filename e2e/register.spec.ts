@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { ACCOUNT, mockBackend, SIGN_UP_CODE } from './support/mockApi'
+import { ACCOUNT, mockBackend, NEW_ACCOUNT_ID, SIGN_UP_CODE } from './support/mockApi'
 import { test, expect, type Page } from './support/test'
 
 const NEW_USER = { name: 'Budi', email: 'budi@uangku.id', password: 'a-long-Password-1' }
@@ -41,9 +41,17 @@ test('creates an account, saves the Emergency Kit and opens home unlocked', asyn
   expect(secretKey).toMatch(/^UANGKU-[A-Z0-9]{6}-[A-Z0-9]{6}(-[A-Z0-9]{5}){3}$/)
   const [sent] = backend.registrations
   expect(sent).toMatchObject({ name: NEW_USER.name, email: NEW_USER.email, iterations: 600000 })
-  expect(String(sent!.wallet_name)).toContain('"ek"')
-  expect(JSON.stringify(sent)).not.toContain(NEW_USER.password)
-  expect(JSON.stringify(sent)).not.toContain(secretKey)
+  expect(sent!.sign_public_key).toEqual(expect.any(String))
+  expect(sent!.wrapped_sign_private_key).toEqual(expect.any(String))
+  // Envelope v3: the first wallet is made once the account exists, signed with its id.
+  expect(sent).not.toHaveProperty('wallet_name')
+  await expect.poll(() => backend.createdWallets.length).toBe(1)
+  const [cash] = backend.createdWallets
+  expect(JSON.parse(String(cash!.name))).toMatchObject({ v: 3, kid: NEW_ACCOUNT_ID })
+  for (const body of [sent, cash]) {
+    expect(JSON.stringify(body)).not.toContain(NEW_USER.password)
+    expect(JSON.stringify(body)).not.toContain(secretKey)
+  }
 
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save Secret Key' }).click()

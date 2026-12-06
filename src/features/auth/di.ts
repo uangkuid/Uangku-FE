@@ -1,3 +1,4 @@
+import { walletUseCases } from '@/features/wallet/di'
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
 import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
@@ -28,7 +29,9 @@ export const registrationUseCases = {
   reserveEmail: reserveEmailUseCase(registrationRepository),
   sendCode: sendCodeUseCase(registrationRepository),
   prepareKeys: prepareKeysUseCase(registrationRepository),
-  createAccount: createAccountUseCase(registrationRepository),
+  createAccount: createAccountUseCase(registrationRepository, (name) =>
+    walletUseCases.createWallet(name),
+  ),
   discard: discardRegistrationUseCase(registrationRepository),
   finish: finishRegistrationUseCase(secretKeyStorage),
 }

@@ -12,9 +12,8 @@ import type {
   NewAccount,
   RegistrationRepository,
 } from '../domain/RegistrationRepository'
-import { FIRST_WALLET } from '../domain/usecase/registration'
 import { authApi } from './remote/authApi'
-import type { RegisterDto } from './remote/dto'
+import type { RegisterDto, RegisterRequestDto } from './remote/dto'
 import { EMAIL_TAKEN, SIGN_UP_EXPIRED, toAuthError, toRegistrationError } from './remote/mappers'
 
 export class RegistrationRepositoryImpl implements RegistrationRepository {
@@ -82,27 +81,20 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       const keys = this.keys
       if (!keys) throw new AuthFailure({ kind: 'unexpected' })
 
-      let body
-      try {
-        const crypto = uangkuCrypto()
-        body = {
-          name: account.name,
-          email: account.email,
-          otp: account.code,
-          uuid: account.uuid,
-          salt: keys.saltBase64,
-          iterations: keys.iterations,
-          auth_key: keys.authKey,
-          public_key: keys.publicKeyBase64,
-          wrapped_private_key: keys.wrappedPrivateKeyBase64,
-          wallet_name: await crypto.sealEnvelope(keys.publicKeyBase64, FIRST_WALLET.name),
-          wallet_amount: await crypto.sealEnvelope(
-            keys.publicKeyBase64,
-            FIRST_WALLET.openingBalance,
-          ),
-        }
-      } catch (error) {
-        throw new AuthFailure(toAuthError(error))
+      // No first wallet here: its envelopes are signed with the user's id, which only exists once
+      // the account does. The use case makes it right after (`docs/api-contract.md` §5.1).
+      const body: RegisterRequestDto = {
+        name: account.name,
+        email: account.email,
+        otp: account.code,
+        uuid: account.uuid,
+        salt: keys.saltBase64,
+        iterations: keys.iterations,
+        auth_key: keys.authKey,
+        public_key: keys.publicKeyBase64,
+        wrapped_private_key: keys.wrappedPrivateKeyBase64,
+        sign_public_key: keys.signPublicKeyBase64,
+        wrapped_sign_private_key: keys.wrappedSignPrivateKeyBase64,
       }
 
       let created: RegisterDto
@@ -123,7 +115,7 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
         family: null,
       }
       const session = useSessionStore()
-      keyring.set(keys.session, keys.publicKeyBase64)
+      keyring.set(keys.session, user.id)
       // The keyring owns the session now.
       this.keys = null
       session.setAccessToken(created.token)

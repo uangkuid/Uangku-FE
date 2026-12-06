@@ -77,6 +77,8 @@ function fromCryptoError(code: string): AuthError {
     case 'DECRYPTION_FAILURE':
     case 'INVALID_CIPHERTEXT_FORMAT':
     case 'UNSUPPORTED_VERSION':
+    // The server answered with public keys that do not match the account's private keys.
+    case 'KEY_MISMATCH':
       return { kind: 'keysUnreadable' }
     case 'NOT_AVAILABLE':
       return { kind: 'unsupportedBrowser' }

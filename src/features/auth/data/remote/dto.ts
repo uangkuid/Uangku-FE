@@ -12,6 +12,9 @@ export interface LoginDto {
   token: string
   public_key: string
   wrapped_private_key: string
+  /** ECDSA P-256, base64 SPKI DER: verifies what this user signs (envelope v3). */
+  sign_public_key: string
+  wrapped_sign_private_key: string
 }
 
 export interface CodeDto {
@@ -30,9 +33,8 @@ export interface RegisterRequestDto {
   auth_key: string
   public_key: string
   wrapped_private_key: string
-  /** Envelopes; sending both creates the first wallet. */
-  wallet_name: string
-  wallet_amount: string
+  sign_public_key: string
+  wrapped_sign_private_key: string
 }
 
 export interface RegisterDto {

@@ -238,20 +238,27 @@ const crypto = new UangkuCrypto()
 ```
 
 Library ini menangani derivasi 2SKD (PBKDF2 + HKDF, normalisasi password NFC), keypair RSA-OAEP 4096,
-wrap private key, dan hybrid envelope. Formatnya sama dengan client mobile, jadi data yang dibuat di HP
-bisa dibuka di web, begitu juga sebaliknya. Jangan menulis ulang langkah-langkah ini dengan
-`crypto.subtle`.
+keypair tanda tangan ECDSA P-256, wrap kedua private key, dan envelope v3 (enkripsi hybrid + konteks +
+tanda tangan). Formatnya sama dengan client mobile, jadi data yang dibuat di HP bisa dibuka di web,
+begitu juga sebaliknya. Jangan menulis ulang langkah-langkah ini dengan `crypto.subtle`. Spesifikasi
+lengkapnya ada di backend, `docs/encryption.md` §4.3.
 
 | Kebutuhan API | Method library | Hasil yang dikirim ke server |
 |---|---|---|
-| Register | `generateSecretKey()` → `prepareRegistration(password, secretKey, iterations)` | `salt` = `saltBase64`, `iterations`, `auth_key` = `authKey`, `public_key` = `publicKeyBase64`, `wrapped_private_key` = `wrappedPrivateKeyBase64`. Hasilnya juga memuat `session` (sudah terbuka) |
+| Register | `generateSecretKey()` → `prepareRegistration(password, secretKey, iterations)` | `salt` = `saltBase64`, `iterations`, `auth_key` = `authKey`, `public_key` = `publicKeyBase64`, `wrapped_private_key` = `wrappedPrivateKeyBase64`, `sign_public_key` = `signPublicKeyBase64`, `wrapped_sign_private_key` = `wrappedSignPrivateKeyBase64`. Hasilnya juga memuat `session` (sudah terbuka) |
 | Login (langkah 1) | `prepareLogin(password, secretKey, salt, iterations)` (`salt`/`iterations` dari `POST /auth/salt`) | `auth_key` = `authKey`. Simpan `preparation` |
-| Login (langkah 2) | `completeLogin(preparation, wrapped_private_key)` (dari response login) | → `UnlockedSession` |
-| Ganti password / Secret Key | `changeCredentials(session, newPassword, newSecretKey, iterations)` | `new_salt`, `new_iterations`, `new_auth_key`, `new_wrapped_private_key` |
-| Lupa password | `resetCredentials(newPassword, newSecretKey, iterations)` | `new_salt`, `new_iterations`, `new_auth_key`, `new_public_key`, `new_wrapped_private_key` |
-| Enkripsi field | `sealEnvelope(publicKeyBase64, plaintext)` | string envelope JSON, dikirim apa adanya |
-| Dekripsi field | `openEnvelope(session, envelopeJson)` | plaintext |
+| Login (langkah 2) | `completeLogin(preparation, wrapped_private_key, public_key, wrapped_sign_private_key, sign_public_key)` (semuanya dari response login) | → `UnlockedSession`. Library membuktikan kedua public key cocok dengan private key-nya (`KEY_MISMATCH` kalau tidak) |
+| Ganti password / Secret Key | `changeCredentials(session, newPassword, newSecretKey, iterations)` | `new_salt`, `new_iterations`, `new_auth_key`, `new_wrapped_private_key`, `new_wrapped_sign_private_key` |
+| Lupa password | `resetCredentials(newPassword, newSecretKey, iterations)` | `new_salt`, `new_iterations`, `new_auth_key`, `new_public_key`, `new_wrapped_private_key`, `new_sign_public_key`, `new_wrapped_sign_private_key` |
+| Enkripsi field | `sealEnvelope(session, userId, recipientPublicKeyBase64, context, plaintext)` | string envelope v3 JSON, dikirim apa adanya |
+| Penanda tangan envelope | `envelopeSigner(envelopeJson)` | `kid` (user id penulis), sebelum membuka |
+| Dekripsi field | `openEnvelope(session, envelopeJson, context, signerPublicKeyBase64)` | plaintext, hanya kalau tanda tangan cocok untuk konteks itu |
+| Segel ulang (data yang ditandatangani sebelum penulisnya reset password) | `resealEnvelope(session, userId, envelopeJson, context, retainedSignerKeys, recipientPublicKeyBase64, newContext)` | envelope baru untuk revisi berikutnya |
+| Fingerprint key (verifikasi anggota family) | `keyFingerprint(publicKeyBase64, signPublicKeyBase64)` | `safetyNumber`, `qrPayload` |
 | Cache lokal terenkripsi (opsional, tidak menyentuh server) | `createCacheKey` / `openCacheKey` / `rewrapCacheKey` / `sealCacheChunk` / `openCacheChunk` | — |
+
+`context` adalah `new EnvelopeContextInput(table, recordId, field, scope, revision)` (§3.3). Pembaca
+menghitung konteksnya sendiri dari record yang ia minta, tidak pernah dari isi envelope.
 
 - `iterations`: pakai `crypto.defaultKdfIterations` untuk akun baru. Untuk login, pakai nilai dari
   `/auth/salt` (per user). Jangan di-hardcode.
@@ -260,12 +267,13 @@ bisa dibuka di web, begitu juga sebaliknya. Jangan menulis ulang langkah-langkah
 - Error dilempar sebagai `UangkuCryptoError` dengan `code`: `SESSION_DESTROYED`, `INVALID_ARGUMENT`,
   `INVALID_SECRET_KEY_FORMAT`, `INVALID_CIPHERTEXT_FORMAT`, `UNSUPPORTED_VERSION`,
   `ENCRYPTION_FAILURE`, `DECRYPTION_FAILURE`, `INTEGRITY_CHECK_FAILURE`, `KEY_GENERATION_FAILURE`,
-  `KEY_DERIVATION_FAILURE`, `NOT_AVAILABLE`, `UNKNOWN`. Petakan ke pesan UI. Contohnya
-  `completeLogin` yang gagal dengan `DECRYPTION_FAILURE` setelah login 200 berarti data kunci di
-  server rusak atau tidak kompatibel.
+  `KEY_DERIVATION_FAILURE`, `KEY_MISMATCH`, `SIGNATURE_INVALID`, `INVALID_ENVELOPE_CONTEXT`,
+  `UNTRUSTED_KEY`, `NOT_AVAILABLE`, `UNKNOWN`. Petakan ke pesan UI. Contohnya `completeLogin` yang
+  gagal dengan `DECRYPTION_FAILURE` setelah login 200 berarti data kunci di server rusak atau tidak
+  kompatibel, dan `KEY_MISMATCH` berarti server mengirim public key yang bukan milik akun ini.
 - PBKDF2 600k iterasi butuh waktu beberapa ratus milidetik sampai beberapa detik. Tampilkan indikator
   loading. Kalau UI tetap patah-patah, jalankan library di Web Worker.
-- Versi saat ini `0.0.1-snapshot.1.2` (snapshot): API-nya bisa berubah. Pin versinya dan cek changelog
+- Versi saat ini `0.0.1-snapshot.2.1` (snapshot): API-nya bisa berubah. Pin versinya dan cek changelog
   setiap upgrade.
 
 ### 3.2 Yang dikerjakan library di balik layar (untuk referensi)
@@ -279,23 +287,34 @@ authKey   = base64( HKDF-SHA256(ikm = unlockKey, info = "uangku-auth-v1", 32 byt
 ```
 
 - Keypair user: RSA-OAEP 4096 / SHA-256. Private key di-wrap AES-256-GCM dengan `unlockKey`.
-- Envelope field finansial: `{ "v": 2, "ek": base64(RSA-OAEP(dataKey)), "ct": base64(0x02 ‖ iv ‖ ct ‖ tag) }`
-  dengan `dataKey` 32 byte acak per field.
+- Keypair tanda tangan: ECDSA P-256. Private key di-wrap AES-256-GCM dengan
+  `HKDF(unlockKey, "uangku-sign-wrap-v1")`.
+- Envelope v3 field finansial: `{ "v": 3, "kid", "ek", "ct", "sig" }`. `ct` dienkripsi AES-256-GCM
+  dengan `dataKey` 32 byte acak per field dan konteks `uangku-env-v3|table|record|field|scope|revision`
+  sebagai AAD, `ek` adalah `dataKey` yang dienkripsi RSA-OAEP, dan `sig` adalah tanda tangan ECDSA
+  penulis (`kid`) atas konteks, `kid`, `ek`, dan `ct`. Envelope v2 ditolak.
 - Secret Key berformat `UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`.
 
 ### 3.3 Field yang dienkripsi
 
-| Field | Dienkripsi ke public key |
-|---|---|
-| `wallet.name`, `wallet.amount` (saldo awal) | user (wallet pribadi) atau family (wallet family) |
-| `transaction.amount`, `transaction.description` (tersimpan & dikembalikan sebagai `note`) | pemilik wallet: user atau family |
-| `snapshot.balance` (dikirim sebagai `balance`) | sama dengan wallet-nya |
-| `register.wallet_name`, `wallet_amount`, `start_date_month`; `PUT /user/date` | user |
-| `family.name` | family |
-| `family.wrapped_private_key` (per member) | public key **member** yang bersangkutan |
+| Field | Dienkripsi ke public key | Konteks `(table, record, field, scope, revision)` |
+|---|---|---|
+| `wallet.name`, `wallet.amount` (saldo awal) | user (wallet pribadi) atau family (wallet family) | `(wallets, id wallet, name\|amount, id wallet, wallet.revision)` |
+| `transaction.amount`, `transaction.description` (tersimpan & dikembalikan sebagai `note`) | pemilik wallet: user atau family | `(transactions, id transaksi, amount\|note, id wallet, transaction.revision)` |
+| `snapshot.balance` (dikirim sebagai `balance`) | sama dengan wallet-nya | `(wallet_snapshots, id wallet, balance, id wallet, snapshot.revision)` |
+| `start_date_month`; `PUT /user/date` | user | — |
+| `family.name` | family | `(families, id family, name, id family, family.revision)` |
+| `family.wrapped_private_key` (per member) | public key **member** yang bersangkutan | `(family_member_keys, user id member, wrapped_private_key, id family, key_version)` |
 
-Public key user sendiri: dari response `register`/`login` (`public_key`). Public key family: dari
-`GET /family/{id}/my-key`.
+Semua envelope ditandatangani penulisnya (`kid` = user id-nya). Id record (`wallets`, `transactions`,
+`families`) **dibuat klien** sebelum POST (UUID lowercase), karena id itu bagian dari konteks. `revision`
+dimulai dari 1 dan naik 1 setiap update; update wajib mengirim revisi tersimpan + 1 dengan envelope yang
+disegel untuk revisi itu (`409` + `data.revision` kalau ada penulis lain lebih dulu). Pembaca menolak
+revisi yang lebih rendah dari yang pernah ia lihat (anti-rollback).
+
+Public key sendiri (enkripsi dan verifikasi tanda tangan): dari `UnlockedSession`
+(`publicKeyBase64`, `signPublicKeyBase64`), yang sudah dibuktikan `completeLogin`, **bukan** dari
+response server. Public key family: dari `GET /family/{id}/my-key`.
 
 **Tidak dienkripsi oleh klien:** `user.name`, email, nama sub-category, ID, timestamp.
 
@@ -443,14 +462,16 @@ Field kunci diisi dari hasil `prepareRegistration` (§3.1).
   "auth_key": "<authKey>",
   "public_key": "<publicKeyBase64>",
   "wrapped_private_key": "<wrappedPrivateKeyBase64>",
-  "wallet_name": "<sealEnvelope(publicKeyBase64, nama), opsional>",
-  "wallet_amount": "<sealEnvelope(publicKeyBase64, saldo), opsional>",
-  "start_date_month": "<sealEnvelope(...), opsional>"
+  "sign_public_key": "<signPublicKeyBase64>",
+  "wrapped_sign_private_key": "<wrappedSignPrivateKeyBase64>",
+  "start_date_month": "<opsional>"
 }
 ```
 - `201` + `Set-Cookie` refresh token: `{ "data": { "id": "<user id>", "token": "<access token>" } }`.
-- `wallet_name` + `wallet_amount` diisi → wallet pribadi pertama langsung dibuat. Web client selalu
-  mengisinya: nama `"Cash"`, saldo `"0"` (keputusan produk, 1 Des 2026; lihat §7 A1).
+- Register **tidak lagi** membuat wallet (`wallet_name`/`wallet_amount` dihapus): envelope-nya
+  ditandatangani dengan user id, yang baru ada setelah akun dibuat. Web client langsung membuat wallet
+  pertama lewat `POST /wallet` (§4.10): nama `"Cash"`, saldo `"0"` (keputusan produk, 1 Des 2026; lihat
+  §7 A1). Gagal membuat wallet itu tidak menggagalkan sign-up; user bisa membuatnya dari daftar wallet.
 - Tampilkan Secret Key ke user **sekali** (emergency kit) dan wajibkan user menyimpannya. Server tidak
   bisa memulihkannya.
 
@@ -479,9 +500,11 @@ Body `{ "email": "…", "auth_key": "<authKey dari prepareLogin>" }`.
 ```json
 { "status": 200, "message": "Login successful",
   "data": { "id": "…", "name": "Budi", "avatar": null, "token": "<access token>",
-            "public_key": "<base64>", "wrapped_private_key": "<base64>" } }
+            "public_key": "<base64>", "wrapped_private_key": "<base64>",
+            "sign_public_key": "<base64>", "wrapped_sign_private_key": "<base64>" } }
 ```
-`200` + `Set-Cookie`. Lanjutkan dengan `completeLogin(preparation, data.wrapped_private_key)`.
+`200` + `Set-Cookie`. Lanjutkan dengan `completeLogin(preparation, data.wrapped_private_key,
+data.public_key, data.wrapped_sign_private_key, data.sign_public_key)`.
 Kredensial salah: **`400`** `"Wrong email or credentials!"` (bukan 401). Password dan Secret Key yang
 salah tidak bisa dibedakan. Akun yang diblokir juga dibalas **`400`** (bukan 403) dengan pesan
 `"Akun Anda telah dinonaktifkan. Silakan hubungi dukungan."`, dan akun tanpa data kunci `400
@@ -611,22 +634,24 @@ Diverifikasi dari kode BE, 1 Des 2026:
 - Dengan `?family_id=<apa saja>`: **semua** wallet yang bisa diakses (pribadi + family). Nilai
   `family_id` tidak dipakai untuk memfilter (§7).
 ```json
-{ "data": [ { "id": "…", "name": "<envelope>", "amount": "<envelope>", "type": "personal",
-              "status": "active", "created_at": "…", "updated_at": "…" } ],
+{ "data": [ { "id": "…", "name": "<envelope>", "amount": "<envelope>", "revision": 1,
+              "type": "personal", "status": "active", "created_at": "…", "updated_at": "…" } ],
   "meta": { "current_page": 1, "total_data": 2, "total_page": 2 } }
 ```
 `type`: `personal` | `family`. `status`: `active` | `inactive`. `amount` adalah **saldo awal**, bukan
-saldo terkini (lihat snapshot). Item **tidak** menyertakan role user, ID family, atau saldo terkini.
+saldo terkini (lihat snapshot). `name` dan `amount` disegel untuk `revision` wallet (§3.3). Item
+**tidak** menyertakan role user, ID family, atau saldo terkini.
 
 #### `POST /wallet` 🔒
-Body `{ "name": "<envelope>", "amount": "<envelope saldo awal>", "family_id": "<opsional>" }`.
-- `201 { "data": { "id": "…", "name": "…", "amount": "…" } }`.
+Body `{ "id": "<UUID buatan klien>", "name": "<envelope>", "amount": "<envelope saldo awal>",
+"family_id": "<opsional>" }`, kedua envelope untuk revisi 1.
+- `201 { "data": { "id": "…", "name": "…", "amount": "…", "revision": 1 } }`.
 - Dengan `family_id`: wallet family (enkripsi ke public key family), dan pembuatnya menjadi admin wallet.
-- `400` validasi atau error bisnis.
+- `400` validasi atau error bisnis (termasuk `id` yang sudah dipakai).
 
 | Endpoint 🔒 | Guard | Body | Response `data` |
 |---|---|---|---|
-| `PUT /wallet/{id}` | wallet admin | `{ name, family_id? }` | `null` |
+| `PUT /wallet/{id}` | wallet admin | `{ name, amount, revision, family_id? }`: `revision` = tersimpan + 1, **kedua** envelope disegel ulang untuk revisi itu | `{ id, revision }`; `409` + `data.revision` kalau ada penulis lain lebih dulu |
 | `POST /wallet/{id}/status` | wallet admin | `{ status: "active"\|"inactive" }` | `null` |
 | `GET /wallet/{id}/member` (paginated) | wallet member | — | `[{ id (user id), email (ciphertext server!), avatar, role, created_at, updated_at }]` |
 | `GET /wallet/{id}/family` (paginated) | wallet admin | — | anggota family yang belum ada di wallet, bentuk sama dengan `member` |
@@ -636,7 +661,10 @@ Body `{ "name": "<envelope>", "amount": "<envelope saldo awal>", "family_id": "<
 | `GET /wallet/{id}/transaction` | wallet member | — | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=` |
 
 Web client memakai `POST /wallet`, `PUT /wallet/{id}` dan `POST /wallet/{id}/status` hanya untuk wallet
-pribadi (nama dan saldo awal `"0"` di-seal ke public key user). `PUT` untuk wallet family butuh
+pribadi (nama dan saldo awal `"0"` di-seal ke public key user dan ditandatangani user). Rename
+menyegel ulang saldo awal yang sudah dibuka untuk revisi berikutnya; wallet yang saldo awalnya tidak
+terbuka tidak bisa di-rename. Kalau dibalas `409`, web client membaca ulang wallet itu lalu mencoba
+sekali lagi. `PUT` untuk wallet family butuh
 `family_id` yang tidak ada di item list, jadi belum dipakai. BE tidak punya `GET /wallet/{id}`: halaman
 detail `/wallets/:id` mencari wallet di list yang sudah dibaca (diverifikasi dari `routes/api.php`,
 3 Des 2026).
@@ -647,12 +675,14 @@ bisa** mendekripsinya, dan nama member tidak disertakan (§7).
 #### Snapshot (saldo berjalan)
 ```json
 { "data": { "id": "…", "wallet": "<wallet id>", "wallet_transaction": "…",
-            "balance": "<envelope>", "created_at": "…", "updated_at": "…" } }
+            "balance": "<envelope>", "revision": 3, "created_at": "…", "updated_at": "…" } }
 ```
 - `null` artinya wallet belum punya transaksi: saldo terkini = `wallet.amount`.
+- `revision` adalah nomor urut snapshot dalam wallet itu (1, 2, …). `balance` disegel untuk
+  `(wallet_snapshots, id wallet, balance, id wallet, revision)`.
 - Saldo dihitung **di klien** (server tidak bisa menjumlah ciphertext): `openEnvelope` balance
-  terakhir, tambah/kurangi transaksi, `sealEnvelope` lagi, lalu kirim sebagai `balance` bersama
-  `snapshot_id` terakhir.
+  terakhir, tambah/kurangi transaksi, `sealEnvelope` lagi untuk revisi snapshot berikutnya, lalu
+  kirim sebagai `balance` bersama `snapshot_id` terakhir.
 - `snapshot_id` berfungsi sebagai optimistic lock: kalau bukan snapshot terakhir, hasilnya
   `400 "Snapshot not found or does not match the last snapshot"`. Ambil snapshot terbaru, hitung
   ulang, lalu coba lagi.
@@ -684,12 +714,14 @@ Hanya transaksi yang **dibuat oleh user ini** (§7).
 
 #### `POST /transaction` — guard: wallet member (dari `wallet` di body)
 ```json
-{ "wallet": "<uuid>", "category": "<uuid>", "transaction_type": "<uuid>",
-  "amount": "<envelope>", "description": "<envelope, opsional>",
+{ "transaction_id": "<UUID buatan klien>",
+  "wallet": "<uuid>", "category": "<uuid>", "transaction_type": "<uuid>",
+  "amount": "<envelope, revisi 1>", "description": "<envelope revisi 1, opsional>",
   "snapshot_id": "<id snapshot terakhir; null kalau wallet belum punya snapshot>",
-  "balance": "<envelope saldo SETELAH transaksi; wajib kalau snapshot_id diisi>",
+  "balance": "<envelope saldo SETELAH transaksi, untuk revisi snapshot berikutnya; wajib>",
   "sub_category_id": "<opsional>", "family_id": "<opsional; harus family pemilik wallet>" }
 ```
+Response-nya juga memuat `revision: 1` dan `snapshot: { id, revision }` (snapshot yang baru dibuat).
 `201`. Perhatikan nama field di response berbeda dari request (`categories`, `note`, dan tidak ada
 `wallet`):
 ```json
@@ -700,8 +732,9 @@ Tanpa `wallet`: `400 "Wallet ID is required!"`. Tanpa akses: `403`. Tidak ada fi
 selalu tercatat pada waktu server saat dibuat (§7).
 
 #### `PUT /transaction/{id}` — guard: wallet member
-Body wajib `{ wallet, category, snapshot_id, amount, balance }`, opsional `description`,
-`sub_category_id`. `200` dengan transaksi terbaru `{ id, users, categories, transaction_type, amount, note, sub_categories, created_at, updated_at }`.
+Body wajib `{ wallet, category, snapshot_id, revision, amount, balance }` (`revision` = tersimpan + 1,
+`amount` dan `description` disegel untuk revisi itu, `409` + `data.revision` kalau ada penulis lain
+lebih dulu), opsional `description` (kosong atau `null` menghapus catatan) dan `sub_category_id`. `200` dengan transaksi terbaru `{ id, users, categories, transaction_type, amount, note, sub_categories, created_at, updated_at }`.
 Transaksi bukan milik `wallet` itu → `400 "Wallet transaction not found"`.
 
 #### `DELETE /transaction/{id}` — guard: wallet member
@@ -712,6 +745,12 @@ Tidak ditemukan di wallet itu → `400 "Transaction not found"`.
 
 Satu user hanya boleh menjadi anggota aktif **satu** family. Endpoint yang tidak butuh kripto (undang,
 gabung, daftar anggota, role) sudah bisa dipakai. Yang butuh kunci family menunggu library (§3.4).
+
+> **Berubah dengan envelope v3** (belum dipakai web, cek `docs/encryption.md` §9 di backend sebelum
+> implementasi): `POST /family` wajib `id` buatan klien, dan `name` serta `wrapped_private_key` berupa
+> envelope v3. `PUT /family/{id}` memakai `revision`. Wrap family key memakai `key_version` (`409` kalau
+> sudah dirotasi), dan `pending-keys` membawa `sign_public_key` anggota, yang wajib diverifikasi lewat
+> fingerprint (`keyFingerprint`) sebelum key family dibungkus untuknya. Tabel di bawah masih bentuk lama.
 
 | Endpoint | Guard | Body | Response `data` |
 |---|---|---|---|
@@ -754,9 +793,10 @@ akhir karena OTP baru diperiksa saat akun dibuat dan hanya berlaku 5 menit (§4.
    dibuat di dalamnya), lalu buang password.
 3. Masuk layar verifikasi → `POST /otp/send/register` (simpan `uuid`; kalau sesi sudah habis, ulangi
    `pre-register` dulu).
-4. Submit kode: `sealEnvelope(reg.publicKeyBase64, ...)` untuk `wallet_name` dan `wallet_amount`, lalu
-   `POST /auth/register` (web) di dalam lock `uangku-auth` → simpan access token dan `reg.session` di
-   memori. `start_date_month` tidak dikirim.
+4. Submit kode: `POST /auth/register` (web) dengan kedua keypair, di dalam lock `uangku-auth` → simpan
+   access token, `reg.session`, dan user id di memori. `start_date_month` tidak dikirim. Lalu buat
+   wallet pertama `"Cash"` saldo `"0"` lewat `POST /wallet` (§4.10), disegel dan ditandatangani dengan
+   user id yang baru didapat.
 5. Emergency Kit: tampilkan `reg.secretKey`, wajibkan user mengunduh atau mencetak PDF-nya (dibuat di
    browser, tidak diunggah), dan tawarkan "Remember Secret Key" (§3.5).
 
@@ -764,8 +804,10 @@ akhir karena OTP baru diperiksa saat akun dibuat dan hanya berlaku 5 menit (§4.
 1. `POST /auth/salt { email }` → `{ salt, iterations }`.
 2. `{ authKey, preparation } = await crypto.prepareLogin(password, secretKey, salt, iterations)`.
 3. `POST /auth/login { email, auth_key: authKey }` (web).
-4. `session = await crypto.completeLogin(preparation, data.wrapped_private_key)`, lalu
-   `preparation.destroy()`. Simpan `data.public_key` untuk `sealEnvelope`.
+4. `session = await crypto.completeLogin(preparation, data.wrapped_private_key, data.public_key,
+   data.wrapped_sign_private_key, data.sign_public_key)` (preparation ikut di-destroy). Simpan
+   `session` dan user id di memori. Public key untuk `sealEnvelope`/`openEnvelope` diambil dari
+   `session`, yang sudah terbukti cocok.
 5. `GET /user` untuk profil, status PIN, dan family.
 
 ### 5.3 Membuka data setelah reload
@@ -777,15 +819,22 @@ Lakukan di dalam lock `uangku-auth`.
 
 ### 5.4 Membaca wallet dan saldo
 1. `GET /wallet?family_id=x` → semua wallet (pribadi + family). Bedakan dengan `type`.
-2. Wallet `personal`: `openEnvelope(session, name)`. Wallet `family`: belum bisa dibuka (§3.4).
-3. Saldo terkini: `GET /wallet/{id}/snapshot` → `openEnvelope(session, balance)`, atau buka
-   `wallet.amount` kalau snapshot `null`.
+2. Wallet `personal`: pastikan `envelopeSigner(name) === userId`, lalu `openEnvelope(session, name,
+   (wallets, id, name, id, revision), session.signPublicKeyBase64)`. Wallet `family`: belum bisa dibuka
+   (§3.4).
+3. Saldo terkini: `GET /wallet/{id}/snapshot` → buka `balance` dengan konteks
+   `(wallet_snapshots, id, balance, id, snapshot.revision)`, atau buka `wallet.amount` kalau snapshot
+   `null`.
+4. Revisi wallet atau snapshot yang lebih rendah dari yang pernah dilihat di halaman ini tidak dibuka
+   (anti-rollback, hanya di memori).
 
 ### 5.5 Mencatat transaksi
 1. `GET /wallet/{id}/snapshot` → `snap` (boleh `null`).
 2. `saldoLama` = `openEnvelope(snap.balance)` atau `openEnvelope(wallet.amount)` kalau `snap` null.
 3. `saldoBaru` = `saldoLama ± nominal` (tanda sesuai transaction type).
-4. `POST /transaction` dengan `amount`, `description`, `balance = sealEnvelope(publicKey, saldoBaru)`,
+4. `POST /transaction` dengan `transaction_id` buatan klien, `amount` dan `description` untuk
+   `(transactions, transaction_id, amount|note, wallet, 1)`, `balance` untuk
+   `(wallet_snapshots, wallet, balance, wallet, (snap?.revision ?? 0) + 1)`, dan
    `snapshot_id = snap?.id ?? null`.
 5. Kalau `400 "Snapshot not found or does not match…"`: ulangi dari langkah 1.
 6. Edit dan hapus: sama, dengan `PUT`/`DELETE` dan `snapshot_id` wajib.
