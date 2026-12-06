@@ -9,10 +9,15 @@ export const CODE_TTL_SECONDS = 5 * 60
 export const RESEND_COOLDOWN_SECONDS = 60
 
 /**
- * The wallet every new account starts with. The server only ever sees both values encrypted; the
- * balance is a whole number of rupiah as text (`docs/api-contract.md` §3.3).
+ * The wallet every new account starts with, at a balance of 0. The server only ever sees it
+ * encrypted. It is made once the account exists, because what the user seals is signed with their id.
  */
-export const FIRST_WALLET = { name: 'Cash', openingBalance: '0' } as const
+export const FIRST_WALLET = { name: 'Cash' } as const
+/**
+ * How long sign-up waits for the first wallet. A request that has not settled by then may still
+ * finish in the background; the user goes on to their Emergency Kit either way.
+ */
+export const FIRST_WALLET_WAIT_MS = 10_000
 
 export function reserveEmailUseCase(registration: RegistrationRepository) {
   return (email: string) => registration.reserveEmail(normalizeEmail(email))
@@ -26,13 +31,34 @@ export function prepareKeysUseCase(registration: RegistrationRepository) {
   return (password: string) => registration.prepareKeys(password)
 }
 
-export function createAccountUseCase(registration: RegistrationRepository) {
-  return (account: NewAccount) =>
-    registration.createAccount({
+/**
+ * Creates the account, then its first wallet. `createWallet` comes from the wallet feature (wired in
+ * `di.ts`). The account exists once the first step succeeds, so a wallet that fails to be made does
+ * not fail the sign-up, and one that takes too long does not hold it up (`FIRST_WALLET_WAIT_MS`):
+ * the user can make one from the wallet list.
+ */
+export function createAccountUseCase(
+  registration: RegistrationRepository,
+  createWallet: (name: string) => Promise<unknown>,
+) {
+  return async (account: NewAccount) => {
+    const user = await registration.createAccount({
       ...account,
       name: account.name.trim(),
       email: normalizeEmail(account.email),
     })
+    // Not fatal, see above: a failure, now or after the wait, is swallowed here.
+    const made = Promise.resolve()
+      .then(() => createWallet(FIRST_WALLET.name))
+      .catch(() => undefined)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, FIRST_WALLET_WAIT_MS)
+    })
+    await Promise.race([made, waited])
+    clearTimeout(timer)
+    return user
+  }
 }
 
 export function discardRegistrationUseCase(registration: RegistrationRepository) {

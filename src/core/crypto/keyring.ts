@@ -1,27 +1,30 @@
 import type { UnlockedSession } from '@uangku/core-crypto'
 
 let session: UnlockedSession | null = null
-let publicKey: string | null = null
+let userId: string | null = null
 
 /**
  * Holds the unlocked keys of the signed-in user, in memory only, like a singleton that dies with the
  * process. It lives outside Pinia on purpose: the session object keeps the key bytes in plain
  * properties, which devtools and state serialisation would walk into.
+ *
+ * The session carries the user's own public keys (`publicKeyBase64`, `signPublicKeyBase64`), which
+ * `completeLogin` proved to match the private keys: use those, never keys from a server response.
  */
 export const keyring = {
-  /** Keeps the unlocked session and the user's public key, used to seal envelopes. */
-  set(next: UnlockedSession, nextPublicKey: string) {
+  /** Keeps the unlocked session and the id of the user it belongs to (the `kid` of what they sign). */
+  set(next: UnlockedSession, nextUserId: string) {
     if (session && session !== next) session.destroy()
     session = next
-    publicKey = nextPublicKey
+    userId = nextUserId
   },
 
   get session(): UnlockedSession | null {
     return session
   },
 
-  get publicKey(): string | null {
-    return publicKey
+  get userId(): string | null {
+    return userId
   },
 
   get isUnlocked() {
@@ -32,6 +35,6 @@ export const keyring = {
   clear() {
     session?.destroy()
     session = null
-    publicKey = null
+    userId = null
   },
 }

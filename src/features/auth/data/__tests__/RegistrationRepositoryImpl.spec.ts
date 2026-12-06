@@ -22,6 +22,8 @@ const crypto = vi.hoisted(() => {
     authKey: 'AUTH',
     publicKeyBase64: 'PUB',
     wrappedPrivateKeyBase64: 'WRAPPED',
+    signPublicKeyBase64: 'SIGN_PUB',
+    wrappedSignPrivateKeyBase64: 'SIGN_WRAPPED',
     session,
   }
   return {
@@ -29,9 +31,6 @@ const crypto = vi.hoisted(() => {
     session,
     result,
     prepareRegistration: vi.fn<(...args: unknown[]) => Promise<typeof result>>(async () => result),
-    sealEnvelope: vi.fn<(key: string, plain: string) => Promise<string>>(
-      async (key, plain) => `sealed(${key},${plain})`,
-    ),
   }
 })
 
@@ -39,7 +38,6 @@ vi.mock('@uangku/core-crypto', () => ({
   UangkuCrypto: class {
     defaultKdfIterations = 600000
     prepareRegistration = crypto.prepareRegistration
-    sealEnvelope = crypto.sealEnvelope
   },
   UangkuCryptoError: crypto.UangkuCryptoError,
 }))
@@ -148,7 +146,10 @@ describe('sendCode', () => {
 })
 
 describe('createAccount', () => {
-  it('creates the account and first wallet, and leaves the session unlocked', async () => {
+  // Contract change (envelope v3): register sends the signing keys and no longer makes the first
+  // wallet, whose envelopes are signed with the user id that only exists afterwards. The use case
+  // makes it (see registration.spec.ts).
+  it('creates the account with both key pairs, and leaves the session unlocked', async () => {
     const fetch = backend({ '/auth/register': [CREATED] })
     const repository = await prepared()
 
@@ -167,15 +168,15 @@ describe('createAccount', () => {
       auth_key: 'AUTH',
       public_key: 'PUB',
       wrapped_private_key: 'WRAPPED',
-      wallet_name: 'sealed(PUB,Cash)',
-      wallet_amount: 'sealed(PUB,0)',
+      sign_public_key: 'SIGN_PUB',
+      wrapped_sign_private_key: 'SIGN_WRAPPED',
     })
     expect(user).toMatchObject({ id: 'u1', name: 'Budi', email: 'budi@uangku.id' })
     const session = useSessionStore()
     expect(session.status).toBe('unlocked')
     expect(session.accessToken).toBe('access')
     expect(keyring.session).toBe(crypto.session)
-    expect(keyring.publicKey).toBe('PUB')
+    expect(keyring.userId).toBe('u1')
     // The keyring owns the session now.
     repository.discard()
     expect(crypto.session.destroy).not.toHaveBeenCalled()

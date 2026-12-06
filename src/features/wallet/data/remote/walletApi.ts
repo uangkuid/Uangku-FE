@@ -27,7 +27,10 @@ export const walletApi = {
   },
 
   rename(walletId: string, body: RenameWalletRequest) {
-    return apiRequest<null>(walletPath(walletId), { method: 'PUT', body })
+    return apiRequest<{ id: string; revision: number }>(walletPath(walletId), {
+      method: 'PUT',
+      body,
+    })
   },
 
   setStatus(walletId: string, body: WalletStatusRequest) {

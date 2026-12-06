@@ -4,7 +4,7 @@
     "": {
       "name": "uangku-fe",
       "dependencies": {
-        "@uangku/core-crypto": "0.0.1-snapshot.1.2",
+        "@uangku/core-crypto": "0.0.1-snapshot.2.1",
         "jspdf": "^4.2.1",
         "pinia": "^4.0.3",
         "vue": "^3.5.42",
@@ -348,7 +348,7 @@
 
     "@typescript-native-bridge/win32-x64": ["@typescript-native-bridge/win32-x64@6.0.3-bridge.19.tsgo.7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-YR29W2mxNbT0BAeiyPMvIzH3WJHtPzf54/Fr9KCllOO5dnN1g6iHf4OHSaPJRE/genhWXuYefN+S+sSSyQGA3A=="],
 
-    "@uangku/core-crypto": ["@uangku/core-crypto@0.0.1-snapshot.1.2", "", {}, "sha512-hbluQWp3orBnXdboTbqwLvQ4EKLavCwhCaWsvZYNWp/psAqbCk7GM1qnAviPSc76aCRsBSg/JpTDv3OfXXqPYQ=="],
+    "@uangku/core-crypto": ["@uangku/core-crypto@0.0.1-snapshot.2.1", "", {}, "sha512-I2ttukAsBYZmxK5SiLrNaDR3BIaUTj1OxCCf8hxHhsuL6/34Jyw3JQkLG7L04bidUSGiYlpALwJdEUZcr+t+lg=="],
 
     "@vitejs/plugin-vue": ["@vitejs/plugin-vue@6.0.11", "", { "dependencies": { "@rolldown/pluginutils": "^1.0.1" }, "peerDependencies": { "vite": "^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0", "vue": "^3.2.25 || ^3.6.0-rc.15" } }, "sha512-m48lskIUJGlB6qUiYhDMI8nd2ngeidz2U4nKTjqI13cFMu5rH8JeEILPkDtK9Fk/TjBA2pkj8AlbenqDaKu+ww=="],
 

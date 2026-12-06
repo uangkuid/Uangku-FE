@@ -49,6 +49,8 @@ const LOGIN = {
   token: 'access',
   public_key: 'PUB',
   wrapped_private_key: 'WRAPPED',
+  sign_public_key: 'SIGN_PUB',
+  wrapped_sign_private_key: 'SIGN_WRAPPED',
 }
 const CREDENTIALS = {
   email: 'budi@uangku.id',
@@ -95,7 +97,15 @@ describe('signIn', () => {
       auth_key: 'AUTH',
     })
     expect(headersOf(login[1])['X-Client-Type']).toBe('web')
-    expect(crypto.completeLogin).toHaveBeenCalledWith(crypto.preparation, 'WRAPPED')
+    // Envelope v3: the signing key is unwrapped too, and both public keys are proven against the
+    // private ones.
+    expect(crypto.completeLogin).toHaveBeenCalledWith(
+      crypto.preparation,
+      'WRAPPED',
+      'PUB',
+      'SIGN_WRAPPED',
+      'SIGN_PUB',
+    )
 
     expect(user).toEqual({
       id: 'u1',
@@ -108,8 +118,20 @@ describe('signIn', () => {
     const session = useSessionStore()
     expect(session.status).toBe('unlocked')
     expect(session.accessToken).toBe('access')
-    expect(keyring.publicKey).toBe('PUB')
+    // The keyring keeps the user id (the `kid` of what they sign), no longer a public key from the
+    // response: the session carries its own, proven ones.
+    expect(keyring.userId).toBe('u1')
     expect(keyring.session).toBe(crypto.session)
+  })
+
+  it('refuses public keys that do not match the account', async () => {
+    backend(happy)
+    crypto.completeLogin.mockRejectedValueOnce(new crypto.UangkuCryptoError('KEY_MISMATCH'))
+
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
+      new AuthFailure({ kind: 'keysUnreadable' }),
+    )
+    expect(keyring.session).toBeNull()
   })
 
   it('maps wrong credentials and destroys the preparation', async () => {
