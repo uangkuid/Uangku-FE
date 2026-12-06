@@ -4,6 +4,7 @@ import type { RegistrationRepository } from '../RegistrationRepository'
 import {
   createAccountUseCase,
   finishRegistrationUseCase,
+  FIRST_WALLET_WAIT_MS,
   reserveEmailUseCase,
   sendCodeUseCase,
 } from '../usecase/registration'
@@ -79,6 +80,32 @@ describe('registration use cases', () => {
         throw new Error('offline')
       })({ name: 'Budi', email: 'b@u.id', code: '1', uuid: 'u' }),
     ).resolves.toBe(user)
+  })
+
+  it('stops waiting for a first wallet that does not answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const registration = fakeRegistration()
+      const user = { id: 'u1' } as Awaited<ReturnType<RegistrationRepository['createAccount']>>
+      registration.createAccount.mockResolvedValue(user)
+      let fail: (error: Error) => void = () => {}
+      const pending = new Promise<unknown>((_, reject) => {
+        fail = reject
+      })
+
+      const created = createAccountUseCase(
+        registration,
+        () => pending,
+      )({ name: 'Budi', email: 'b@u.id', code: '1', uuid: 'u' })
+      await vi.advanceTimersByTimeAsync(FIRST_WALLET_WAIT_MS)
+
+      await expect(created).resolves.toBe(user)
+      // Failing later on is still not an unhandled rejection.
+      fail(new Error('timeout'))
+      await vi.runAllTimersAsync()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('makes no wallet when the account could not be created', async () => {

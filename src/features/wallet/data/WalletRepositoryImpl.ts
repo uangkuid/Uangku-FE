@@ -69,8 +69,20 @@ export class WalletRepositoryImpl implements WalletRepository {
             ? open(owner, snapshot.balance, snapshotContext(dto.id, snapshot.revision))
             : null,
         ])
-        if (fresh) this.states.set(dto.id, { revision: dto.revision, amount })
-        return toUserWallet(dto, name, snapshot ? snapshotBalance : amount)
+        // A rename or another read may have seen a newer revision while these were opening: what
+        // was opened is then out of date, and is neither kept nor shown.
+        const current = fresh && this.isCurrent(this.highestWallet, dto.id, dto.revision)
+        if (current) this.states.set(dto.id, { revision: dto.revision, amount })
+        if (snapshot) {
+          const balance = this.isCurrent(this.highestSnapshot, dto.id, snapshot.revision)
+            ? snapshotBalance
+            : null
+          return toUserWallet(dto, current ? name : null, balance)
+        }
+        // No snapshot although one was seen before: the server is holding it back, and the
+        // starting balance would show an older amount as the current one.
+        const balance = current && !this.highestSnapshot.has(dto.id) ? amount : null
+        return toUserWallet(dto, current ? name : null, balance)
       }),
     )
     const failed = results.find((result) => result.status === 'rejected')
@@ -161,6 +173,11 @@ export class WalletRepositoryImpl implements WalletRepository {
     if (revision < seen) return false
     highest.set(id, revision)
     return true
+  }
+
+  /** Whether `revision` is still the highest seen for `id`. */
+  private isCurrent(highest: Map<string, number>, id: string, revision: number): boolean {
+    return (highest.get(id) ?? 0) <= revision
   }
 
   /** The signed-in user's keys; the maps start over when the account changes. */

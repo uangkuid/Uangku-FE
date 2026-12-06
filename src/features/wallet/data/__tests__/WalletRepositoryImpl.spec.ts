@@ -12,6 +12,8 @@ const keys = vi.hoisted(() => ({
   session: { isDestroyed: false, publicKeyBase64: 'PUB', signPublicKeyBase64: 'SIGN_PUB' },
   /** Runs while a name is being sealed: the account can change in that time. */
   onSeal: undefined as (() => void) | undefined,
+  /** Awaited while an envelope is being opened: a rename can commit in that time. */
+  onOpen: undefined as (() => Promise<void>) | undefined,
 }))
 
 vi.mock('@/core/crypto/keyring', () => ({
@@ -89,6 +91,7 @@ vi.mock('@/core/crypto/uangkuCrypto', () => ({
       return parts[1]!
     },
     openEnvelope: async (_session: unknown, json: string, context: Context, signKey: string) => {
+      await keys.onOpen?.()
       const [v, , , ctx, plaintext] = json.split('~')
       if (v !== 'v3' || signKey !== 'SIGN_PUB' || ctx !== canonical(context)) {
         throw new Error('SIGNATURE_INVALID')
@@ -104,6 +107,7 @@ beforeEach(() => {
   keys.unlocked = true
   keys.userId = ME
   keys.onSeal = undefined
+  keys.onOpen = undefined
 })
 
 afterEach(() => {
@@ -254,6 +258,57 @@ describe('WalletRepositoryImpl', () => {
     revision = 1
     snapshotRevision = 4
     expect((await repository.getWallets())[0]).toMatchObject({ name: null, balance: null })
+  })
+
+  it('shows no balance when a snapshot seen before is held back', async () => {
+    let withSnapshot = true
+    stubFetch((path) =>
+      path.startsWith('/api/wallet?')
+        ? list([dto('w1', 'Cash', '0')])
+        : { body: envelope(withSnapshot ? snapshot('w1', '500', 5) : null) },
+    )
+    const repository = new WalletRepositoryImpl()
+    expect((await repository.getWallets())[0]).toMatchObject({ name: 'Cash', balance: 500 })
+
+    withSnapshot = false
+    expect((await repository.getWallets())[0]).toMatchObject({ name: 'Cash', balance: null })
+  })
+
+  it('neither keeps nor shows a read that a rename overtook while it was opening', async () => {
+    const puts: number[] = []
+    stubFetch((path, init) => {
+      if (path.startsWith('/api/wallet?')) return list([dto('w1', 'Cash', '0')])
+      if (path.endsWith('/snapshot')) return { body: envelope(null) }
+      const { revision } = JSON.parse(String(init?.body))
+      puts.push(revision)
+      return { body: envelope({ id: 'w1', revision }) }
+    })
+    const repository = new WalletRepositoryImpl()
+    await repository.getWallets()
+
+    // The next read stops while opening revision 1, and the rename commits revision 2 meanwhile.
+    let resume: () => void = () => {}
+    const paused = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    let opening: () => void = () => {}
+    const started = new Promise<void>((resolve) => {
+      opening = resolve
+    })
+    keys.onOpen = () => {
+      opening()
+      return paused
+    }
+    const read = repository.getWallets()
+    await started
+    keys.onOpen = undefined
+    await repository.renameWallet('w1', 'Renamed')
+    resume()
+
+    expect((await read)[0]).toMatchObject({ name: null, balance: null })
+    // The rename's revision is still what the next one builds on.
+    await repository.renameWallet('w1', 'Again')
+    expect(puts).toEqual([2, 3])
   })
 
   it('fails when a snapshot cannot be read', async () => {
