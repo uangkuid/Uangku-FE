@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, type Component } from 'vue'
+import { computed, useId, type Component } from 'vue'
 import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
 import IconCalendar from '@/core/designsystem/icons/IconCalendar.vue'
@@ -20,8 +20,7 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { userInitials } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
-import { logout, logoutPending } from '@/features/auth/presentation/composables/useLogout'
+import { useLogout } from '@/features/auth/presentation/composables/useLogout'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -55,18 +54,9 @@ const session = useSessionStore()
 const user = computed(() => session.user)
 const pinLabelId = useId()
 
-/** The sign-out request is on its way, even one sent from a sheet that has since been closed. */
-const busy = logoutPending
-const failure = ref('')
-
-async function onLogout() {
-  failure.value = ''
-  try {
-    await logout()
-  } catch (error) {
-    failure.value = authErrorMessage(reasonOf(error))
-  }
-}
+// Shared with every sheet that is opened, so that a sign-out started from a sheet that has since
+// been closed still shows as pending, or as failed, in the next one.
+const { logout: onLogout, pending: busy, failure } = useLogout()
 </script>
 
 <!--

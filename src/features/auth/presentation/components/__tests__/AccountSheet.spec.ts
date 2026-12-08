@@ -116,6 +116,28 @@ describe('AccountSheet', () => {
     expect(logoutButton(second).attributes('aria-busy')).toBe('false')
   })
 
+  it('tells a sheet opened again that the sign-out failed while it was closed', async () => {
+    let fail: (error: Error) => void = () => {}
+    signOut.mockReturnValue(new Promise<void>((_, reject) => (fail = reject)))
+    const first = mountSheet()
+    await logoutButton(first).trigger('click')
+    first.unmount()
+
+    fail(new AuthFailure({ kind: 'unreachable' }))
+    await flushPromises()
+
+    const second = mountSheet()
+    expect(second.get('[role="alert"]').text()).toContain("couldn't reach Uangku")
+    expect(logoutButton(second).attributes('aria-busy')).toBe('false')
+
+    // The retry is allowed, and clears the message once it starts.
+    signOut.mockResolvedValue(undefined)
+    await logoutButton(second).trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledTimes(2)
+    expect(second.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('stays open and says why when the sign-out fails, and can be tried again', async () => {
     signOut.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
     const wrapper = mountSheet()
