@@ -53,7 +53,7 @@ const { dragging, style, handlers, reset } = useDragToClose(() => {
         class="flex items-center justify-between gap-3 pt-6 pr-6 pb-3 pl-7 max-sm:gap-1 max-sm:pt-0 max-sm:pr-3 max-sm:pl-5"
       >
         <div class="flex min-w-0 flex-col gap-0.5">
-          <span class="text-[13px] leading-4.5 font-medium text-on-surface-variant">
+          <span v-if="overline" class="text-[13px] leading-4.5 font-medium text-on-surface-variant">
             {{ overline }}
           </span>
           <div class="flex flex-wrap items-center gap-x-3">
