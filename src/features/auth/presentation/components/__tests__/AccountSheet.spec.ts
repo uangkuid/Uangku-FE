@@ -99,6 +99,23 @@ describe('AccountSheet', () => {
     expect(logoutButton(wrapper).attributes('aria-busy')).toBe('false')
   })
 
+  it('does not send a second sign-out from a sheet opened again while one is pending', async () => {
+    let finish: () => void = () => {}
+    signOut.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+    const first = mountSheet()
+    await logoutButton(first).trigger('click')
+    first.unmount()
+
+    const second = mountSheet()
+    expect(logoutButton(second).attributes('aria-busy')).toBe('true')
+    await logoutButton(second).trigger('click')
+    expect(signOut).toHaveBeenCalledTimes(1)
+
+    finish()
+    await flushPromises()
+    expect(logoutButton(second).attributes('aria-busy')).toBe('false')
+  })
+
   it('stays open and says why when the sign-out fails, and can be tried again', async () => {
     signOut.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
     const wrapper = mountSheet()

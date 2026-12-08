@@ -20,8 +20,8 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { userInitials } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { authUseCases } from '@/features/auth/di'
 import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
+import { logout, logoutPending } from '@/features/auth/presentation/composables/useLogout'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -55,21 +55,16 @@ const session = useSessionStore()
 const user = computed(() => session.user)
 const pinLabelId = useId()
 
-/** The sign-out request is on its way. */
-const busy = ref(false)
+/** The sign-out request is on its way, even one sent from a sheet that has since been closed. */
+const busy = logoutPending
 const failure = ref('')
 
-async function logout() {
-  if (busy.value) return
-  busy.value = true
+async function onLogout() {
   failure.value = ''
   try {
-    // On success the session is gone: sessionWiring closes every overlay and goes to the login.
-    await authUseCases.signOut()
+    await logout()
   } catch (error) {
     failure.value = authErrorMessage(reasonOf(error))
-  } finally {
-    busy.value = false
   }
 }
 </script>
@@ -150,7 +145,7 @@ async function logout() {
           class="w-full text-error"
           :disabled="busy"
           :aria-busy="busy"
-          @click="logout"
+          @click="onLogout"
         >
           <template #leading><IconLogout class="size-6" /></template>
           <template #headline>Logout</template>
