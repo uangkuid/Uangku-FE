@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { onUnmounted } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
+import AccountSheet from '@/features/auth/presentation/components/AccountSheet.vue'
 import NewTransactionSheet from '@/features/transaction/presentation/components/NewTransactionSheet.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
+import { useAccountSheetStore } from '@/core/layout/accountSheet'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { wireSession } from './sessionWiring'
 
 const overlays = useOverlayStore()
 const transactionForm = useTransactionFormStore()
+const accountSheet = useAccountSheetStore()
 const session = useSessionStore()
 
 onUnmounted(wireSession(useRouter()))
@@ -30,5 +33,8 @@ onUnmounted(wireSession(useRouter()))
   </div>
   <OraOverlay>
     <NewTransactionSheet v-if="transactionForm.isOpen" @close="transactionForm.close()" />
+  </OraOverlay>
+  <OraOverlay>
+    <AccountSheet v-if="accountSheet.isOpen" @close="accountSheet.close()" />
   </OraOverlay>
 </template>
