@@ -22,6 +22,11 @@ export interface RotationCandidateStore {
   get(ownerId: string, familyId: string): Promise<RotationCandidate | null>
   put(ownerId: string, candidate: RotationCandidate): Promise<void>
   delete(ownerId: string, familyId: string): Promise<void>
+  /**
+   * Deletes the saved candidate only if it is for `keyVersion` or older, reading and deleting in one
+   * step, so a successor another tab saved meanwhile is kept.
+   */
+  deleteUpTo(ownerId: string, familyId: string, keyVersion: number): Promise<void>
 }
 
 const DATABASE = 'uangku-family'
@@ -56,6 +61,24 @@ export class IndexedDbRotationCandidateStore implements RotationCandidateStore {
 
   async delete(ownerId: string, familyId: string): Promise<void> {
     await this.request('readwrite', (store) => store.delete(keyOf(ownerId, familyId)))
+  }
+
+  async deleteUpTo(ownerId: string, familyId: string, keyVersion: number): Promise<void> {
+    const database = await this.open()
+    await new Promise<void>((resolve, reject) => {
+      // One readwrite transaction: IndexedDB runs no other write to this store in between.
+      const transaction = database.transaction(STORE, 'readwrite')
+      const store = transaction.objectStore(STORE)
+      const key = keyOf(ownerId, familyId)
+      const read = store.get(key)
+      read.onsuccess = () => {
+        const saved: unknown = read.result
+        if (isCandidate(saved) && saved.keyVersion <= keyVersion) store.delete(key)
+      }
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error ?? read.error)
+      transaction.onabort = () => reject(transaction.error ?? new Error('Transaction aborted'))
+    })
   }
 
   private async request<T>(

@@ -1,3 +1,4 @@
+import type { FamilyKey } from '@uangku/core-crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFakeWebLocks } from './fakeWebLocks'
 import { createPinia, setActivePinia } from 'pinia'
@@ -100,8 +101,8 @@ const signKeyOf = (userId: string) => USERS[userId]?.signPublicKey
 
 const lib = vi.hoisted(() => ({
   rotations: 0,
-  /** When set, opening a wrap of this version waits for it. */
-  hold: null as { keyVersion: number; until: Promise<void> } | null,
+  /** When set, opening a wrap of this version calls `reached`, then waits for `until`. */
+  hold: null as { keyVersion: number; reached: () => void; until: Promise<void> } | null,
 }))
 
 function fakeKey(familyId: string, keyVersion: number, publicKeyBase64: string) {
@@ -169,7 +170,10 @@ vi.mock('@/core/crypto/uangkuCrypto', async () => {
         wrap: string,
         signKeys: string[],
       ) => {
-        if (lib.hold?.keyVersion === keyVersion) await lib.hold.until
+        if (lib.hold?.keyVersion === keyVersion) {
+          lib.hold.reached()
+          await lib.hold.until
+        }
         const [, kid, recipient, ctx, plaintext] = wrap.split('~')
         if (
           recipient !== 'PUB' ||
@@ -243,6 +247,10 @@ class MemoryCandidates implements RotationCandidateStore {
   }
   async delete(ownerId: string, familyId: string) {
     this.saved.delete(`${ownerId}:${familyId}`)
+  }
+  async deleteUpTo(ownerId: string, familyId: string, keyVersion: number) {
+    const saved = this.saved.get(`${ownerId}:${familyId}`)
+    if (saved && saved.keyVersion <= keyVersion) this.saved.delete(`${ownerId}:${familyId}`)
   }
 }
 
@@ -495,10 +503,16 @@ describe('openFamilyKey', () => {
 
   it('keeps the newer key when an older open finishes after it', async () => {
     let release!: () => void
-    lib.hold = { keyVersion: 1, until: new Promise<void>((resolve) => (release = resolve)) }
-    // The older open reads `my-key` at version 1, then waits while opening the wrap.
+    let reached!: () => void
+    const holding = new Promise<void>((resolve) => (reached = resolve))
+    lib.hold = {
+      keyVersion: 1,
+      reached,
+      until: new Promise<void>((resolve) => (release = resolve)),
+    }
+    // The older open read `my-key` at version 1 and passed the first check: it waits in the wrap.
     const older = repository.openFamilyKey(FAMILY).catch((e) => e)
-    await vi.waitFor(() => expect(server.calls).toContain(`GET /family/${FAMILY}/my-key`))
+    await holding
 
     // Meanwhile the family rotated, and a newer open accepts version 2 and installs it.
     server.keyVersion = 2
@@ -800,6 +814,45 @@ describe('rotateFamilyKey', () => {
       rotationRequired: false,
     })
     expect(lib.rotations).toBe(1)
+  })
+
+  it('keeps a newer key accepted while its own commit was being answered', async () => {
+    await verify(MEMBER)
+    const newer = fakeKey(FAMILY, 3, 'FAM_3') as unknown as FamilyKey
+    const racing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      watermark: {
+        get: (owner, family) => watermark.get(owner, family),
+        raise: async (owner, family, keyVersion) => {
+          if (keyVersion === 2) {
+            // Another device rotated again, and an open here installed version 3 first.
+            await watermark.raise(owner, family, 3)
+            familyKeyring.set(newer)
+          }
+          return watermark.raise(owner, family, keyVersion)
+        },
+      },
+    })
+
+    await expect(racing.rotateFamilyKey(FAMILY, [MEMBER])).resolves.toMatchObject({
+      keyVersion: 2,
+    })
+    expect(familyKeyring.get(FAMILY)).toBe(newer)
+  })
+
+  it('keeps a candidate saved for a newer version than the one opened', async () => {
+    const successor: RotationCandidate = {
+      familyId: FAMILY,
+      keyVersion: 2,
+      publicKey: 'NEXT',
+      memberKeys: [wrapOf(ME, ME, 2, 'NEXT')],
+    }
+    await candidates.put(ME, successor)
+
+    await repository.openFamilyKey(FAMILY)
+
+    expect(await candidates.get(ME, FAMILY)).toEqual(successor)
   })
 
   it('keeps no committed key the browser will not mark as accepted', async () => {

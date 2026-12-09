@@ -181,14 +181,14 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       const first = await this.rotateOnce(owner, familyId, kept, onProgress)
       if (!first.dropped) {
         // Any rotation with a fresh candidate is the follow-up an earlier run may still owe.
-        this.followUps.clear(owner.userId, familyId)
+        await this.followUps.clear(owner.userId, familyId, first.keyVersion)
         return { keyVersion: first.keyVersion, rotatedAgain: false }
       }
       // The saved candidate still held a wrap for someone who is gone: what was sealed under it may
       // be readable by them, so rotate once more with a fresh candidate (revoke first, then rotate).
       // That debt was saved before the commit, so a closed tab still reports it (`rotationRequired`).
       const second = await this.rotateOnce(owner, familyId, kept, onProgress)
-      this.followUps.clear(owner.userId, familyId)
+      await this.followUps.clear(owner.userId, familyId, second.keyVersion)
       return { keyVersion: second.keyVersion, rotatedAgain: true }
     })
   }
@@ -242,23 +242,11 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     return {
       familyId,
       keyVersion: dto.key_version,
-      rotationRequired: this.owesFollowUp(owner, familyId, dto.key_version),
+      // The debt was recorded for the version committed with the old candidate; any newer current
+      // version is the follow-up, even one whose commit answer never arrived, so it is settled then.
+      // Read and removal are one locked step: a debt another tab records meanwhile is kept.
+      rotationRequired: await this.followUps.settle(owner.userId, familyId, dto.key_version),
     }
-  }
-
-  /**
-   * Whether the rotation that removed someone still owes its follow-up. The debt was recorded for
-   * the version committed with the old candidate; any newer current version is the follow-up, even
-   * one whose commit answer never arrived, so the debt is settled then.
-   */
-  private owesFollowUp(owner: Owner, familyId: string, currentVersion: number): boolean {
-    const owed = this.followUps.get(owner.userId, familyId)
-    if (owed === null) return false
-    if (currentVersion > owed) {
-      this.followUps.clear(owner.userId, familyId)
-      return false
-    }
-    return true
   }
 
   /**
@@ -320,10 +308,8 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   /** A saved candidate for a version that is now current (or older) has done its job. */
   private async dropCommittedCandidate(owner: Owner, familyId: string, keyVersion: number) {
     try {
-      const saved = await this.candidates.get(owner.userId, familyId)
-      if (saved && saved.keyVersion <= keyVersion) {
-        await this.candidates.delete(owner.userId, familyId)
-      }
+      // One step, outside the rotation lock: a successor another tab saved meanwhile is kept.
+      await this.candidates.deleteUpTo(owner.userId, familyId, keyVersion)
     } catch {
       // No IndexedDB: there is no candidate to drop either.
     }
@@ -422,7 +408,7 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       const memberKeys = candidate.memberKeys.filter((key) => kept.has(key.user_id))
       const dropped = candidate.memberKeys.some((key) => !kept.has(key.user_id))
       // Saved before the commit is sent: once it lands, the follow-up is owed even if this tab closes.
-      if (dropped && !this.followUps.mark(owner.userId, familyId, target)) {
+      if (dropped && !(await this.followUps.mark(owner.userId, familyId, target))) {
         throw new FamilyKeyError({ reason: 'storageUnavailable' })
       }
       await this.commit(owner, familyId, from, to, candidate, memberKeys, onProgress)
@@ -433,7 +419,10 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       const stored = await this.watermark.raise(owner.userId, familyId, target)
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
       if (!stored) throw new FamilyKeyError({ reason: 'storageUnavailable' })
-      familyKeyring.set(to)
+      // Checked with no await before the install, as in `openCurrent`: when a newer version was
+      // accepted while this commit was answered (another device rotated again), that key stays.
+      if (target >= this.watermark.get(owner.userId, familyId)) familyKeyring.set(to)
+      else to.destroy()
       await this.dropCommittedCandidate(owner, familyId, target)
       return { keyVersion: target, dropped }
     } catch (error) {
