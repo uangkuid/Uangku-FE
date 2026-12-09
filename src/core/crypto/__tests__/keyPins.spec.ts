@@ -78,10 +78,27 @@ describe('LocalKeyPinStore', () => {
 
   it('ignores stored entries that are not well-formed pins', () => {
     localStorage.setItem(
-      `uangku.key-pins.${OWNER}`,
-      JSON.stringify({ 'member-1': { userId: 'member-1', status: 'verified' } }),
+      `uangku.key-pin.${OWNER}.member-1`,
+      JSON.stringify({ userId: 'member-1', status: 'verified' }),
+    )
+    localStorage.setItem(
+      `uangku.key-pin.${OWNER}.member-2`,
+      JSON.stringify({ ...keysOf(1), status: 'verified', retainedSignKeys: [] }),
     )
 
     expect(pins.get(OWNER, 'member-1')).toBeNull()
+    // Stored under another member's entry.
+    expect(pins.get(OWNER, 'member-2')).toBeNull()
+  })
+
+  it('writes only the member it changes, so another tab cannot overwrite the rest', () => {
+    pins.observe(OWNER, keysOf(1))
+    pins.verify(OWNER, 'member-1', keysOf(1).safetyNumber)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+
+    pins.observe(OWNER, { ...keysOf(2), userId: 'member-2' })
+
+    expect(setItem.mock.calls.map(([key]) => key)).toEqual([`uangku.key-pin.${OWNER}.member-2`])
+    expect(pins.get(OWNER, 'member-1')?.status).toBe('verified')
   })
 })

@@ -65,18 +65,26 @@ export interface KeyPinStore {
   signKeysOf(ownerId: string, userId: string): string[]
 }
 
-const storageKey = (ownerId: string) => `uangku.key-pins.${ownerId}`
-
-type PinTable = Record<string, KeyPin>
+/**
+ * One `localStorage` entry per account and member: each write replaces one member's pin as a whole,
+ * so a tab observing one member never rewrites a verification another tab stored for someone else.
+ */
+const storageKey = (ownerId: string, userId: string) => `uangku.key-pin.${ownerId}.${userId}`
 
 export class LocalKeyPinStore implements KeyPinStore {
   get(ownerId: string, userId: string): KeyPin | null {
-    return read(ownerId)[userId] ?? null
+    const raw = safeStorage.get(storageKey(ownerId, userId))
+    if (!raw) return null
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      return isPin(parsed) && parsed.userId === userId ? parsed : null
+    } catch {
+      return null
+    }
   }
 
   observe(ownerId: string, keys: ObservedKeys): KeyPin {
-    const table = read(ownerId)
-    const pinned = table[keys.userId]
+    const pinned = this.get(ownerId, keys.userId)
     let pin: KeyPin
     if (!pinned) {
       pin = { ...keys, status: 'unverified', retainedSignKeys: [] }
@@ -89,18 +97,15 @@ export class LocalKeyPinStore implements KeyPinStore {
           : pinned.retainedSignKeys
       pin = { ...keys, status: 'changed', retainedSignKeys: retained }
     }
-    table[keys.userId] = pin
-    write(ownerId, table)
+    write(ownerId, pin)
     return pin
   }
 
   verify(ownerId: string, userId: string, safetyNumber: string): boolean {
-    const table = read(ownerId)
-    const pin = table[userId]
+    const pin = this.get(ownerId, userId)
     // Only the digits count, so a number typed in groups or across lines still matches.
     if (!pin || digitsOf(pin.safetyNumber) !== digitsOf(safetyNumber)) return false
-    table[userId] = { ...pin, status: 'verified' }
-    write(ownerId, table)
+    write(ownerId, { ...pin, status: 'verified' })
     // `safeStorage` drops a refused write: success means a later grant or rotation will see it.
     return this.get(ownerId, userId)?.status === 'verified'
   }
@@ -115,24 +120,8 @@ export class LocalKeyPinStore implements KeyPinStore {
   }
 }
 
-function read(ownerId: string): PinTable {
-  const raw = safeStorage.get(storageKey(ownerId))
-  if (!raw) return {}
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
-    const table: PinTable = {}
-    for (const [userId, value] of Object.entries(parsed)) {
-      if (isPin(value) && value.userId === userId) table[userId] = value
-    }
-    return table
-  } catch {
-    return {}
-  }
-}
-
-function write(ownerId: string, table: PinTable) {
-  safeStorage.set(storageKey(ownerId), JSON.stringify(table))
+function write(ownerId: string, pin: KeyPin) {
+  safeStorage.set(storageKey(ownerId, pin.userId), JSON.stringify(pin))
 }
 
 function isPin(value: unknown): value is KeyPin {
