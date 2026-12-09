@@ -14,10 +14,21 @@ import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import type { Transaction } from '@/core/model'
 import { formatSignedRupiah } from '@/core/common/rupiah'
+import { MONTH_NAMES } from '@/core/common/date'
+import { useTransactionDetailStore } from '@/core/layout/transactionDetail'
 
 defineProps<{ transactions: Transaction[] }>()
 
 const transactionForm = useTransactionFormStore()
+const transactionDetail = useTransactionDetailStore()
+
+/** The prototype's rows read `5 Jan`, and its "today" is in January 2025. */
+function openDetail(transaction: Transaction, index: number) {
+  const [day = '1', month = 'Jan'] = transaction.date.split(' ')
+  const monthIndex = Math.max(0, MONTH_NAMES.indexOf(month))
+  const date = `2025-${String(monthIndex + 1).padStart(2, '0')}-${day.padStart(2, '0')}`
+  transactionDetail.open({ ...transaction, id: `home-${index}`, date })
+}
 </script>
 
 <template>
@@ -57,8 +68,9 @@ const transactionForm = useTransactionFormStore()
       <OraListItem
         v-for="(transaction, index) in transactions"
         :key="index"
-        :as="RouterLink"
-        :to="{ name: 'transactions' }"
+        as="button"
+        aria-haspopup="dialog"
+        @click="openDetail(transaction, index)"
       >
         <template #leading>
           <CategoryIcon :category="transaction.category" />
