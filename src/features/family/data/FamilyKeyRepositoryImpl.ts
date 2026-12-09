@@ -20,6 +20,10 @@ import {
 } from '../domain/model/familyKeys'
 import { LocalFamilyKeyWatermark, type FamilyKeyWatermark } from './local/FamilyKeyWatermark'
 import {
+  LocalFollowUpRotationStore,
+  type FollowUpRotationStore,
+} from './local/FollowUpRotationStore'
+import {
   IndexedDbRotationCandidateStore,
   type RotationCandidate,
   type RotationCandidateStore,
@@ -46,6 +50,7 @@ export interface FamilyKeyRepositoryDeps {
   candidates: RotationCandidateStore
   watermark: FamilyKeyWatermark
   pins: KeyPinStore
+  followUps: FollowUpRotationStore
 }
 
 /**
@@ -57,11 +62,13 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   private readonly candidates: RotationCandidateStore
   private readonly watermark: FamilyKeyWatermark
   private readonly pins: KeyPinStore
+  private readonly followUps: FollowUpRotationStore
 
   constructor(deps: Partial<FamilyKeyRepositoryDeps> = {}) {
     this.candidates = deps.candidates ?? new IndexedDbRotationCandidateStore()
     this.watermark = deps.watermark ?? new LocalFamilyKeyWatermark()
     this.pins = deps.pins ?? keyPins
+    this.followUps = deps.followUps ?? new LocalFollowUpRotationStore()
   }
 
   async createFamily(name: string): Promise<string> {
@@ -88,7 +95,17 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       created.familyKey.destroy()
       throw error
     }
-    this.watermark.raise(owner.userId, id, created.keyVersion)
+    // The family exists now. A sign-out while it was being sent keeps the key out of the keyring the
+    // next account gets; whoever signs in opens it from `my-key` instead, as they do when the version
+    // cannot be recorded here.
+    if (
+      !isCurrentOwner(owner) ||
+      !(await this.watermark.raise(owner.userId, id, created.keyVersion)) ||
+      !isCurrentOwner(owner)
+    ) {
+      created.familyKey.destroy()
+      return id
+    }
     familyKeyring.set(created.familyKey)
     return id
   }
@@ -162,10 +179,16 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     // Two tabs rotating the same family would each stage their own candidate's envelopes.
     return withRotationLock(familyId, async () => {
       const first = await this.rotateOnce(owner, familyId, kept, onProgress)
-      if (!first.dropped) return { keyVersion: first.keyVersion, rotatedAgain: false }
+      if (!first.dropped) {
+        // Any rotation with a fresh candidate is the follow-up an earlier run may still owe.
+        this.followUps.clear(owner.userId, familyId)
+        return { keyVersion: first.keyVersion, rotatedAgain: false }
+      }
       // The saved candidate still held a wrap for someone who is gone: what was sealed under it may
       // be readable by them, so rotate once more with a fresh candidate (revoke first, then rotate).
+      // That debt was saved before the commit, so a closed tab still reports it (`rotationRequired`).
       const second = await this.rotateOnce(owner, familyId, kept, onProgress)
+      this.followUps.clear(owner.userId, familyId)
       return { keyVersion: second.keyVersion, rotatedAgain: true }
     })
   }
@@ -195,15 +218,47 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         dto.public_key,
         dto.wrapped_private_key,
       )
-      if (!isCurrentOwner(owner)) {
+      try {
+        await this.accept(owner, familyId, dto.key_version)
+      } catch (error) {
         key.destroy()
-        throw new FamilyKeyError({ reason: 'keysChanged' })
+        throw error
+      }
+      // Checked again with no await before the install: an older key never replaces a newer one.
+      const accepted = this.watermark.get(owner.userId, familyId)
+      if (dto.key_version < accepted || !isCurrentOwner(owner)) {
+        key.destroy()
+        throw new FamilyKeyError(
+          isCurrentOwner(owner)
+            ? { reason: 'rolledBack', served: dto.key_version, accepted }
+            : { reason: 'keysChanged' },
+        )
       }
       familyKeyring.set(key)
+    } else {
+      await this.accept(owner, familyId, dto.key_version)
     }
-    this.watermark.raise(owner.userId, familyId, dto.key_version)
     await this.dropCommittedCandidate(owner, familyId, dto.key_version)
-    return { familyId, keyVersion: dto.key_version }
+    return {
+      familyId,
+      keyVersion: dto.key_version,
+      rotationRequired: this.followUps.get(owner.userId, familyId) !== null,
+    }
+  }
+
+  /**
+   * Records `keyVersion` as accepted, refusing it when another open accepted a newer one meanwhile
+   * (opens of one family are not serialized) or when the browser would not store the mark.
+   */
+  private async accept(owner: Owner, familyId: string, keyVersion: number) {
+    checkOwner(owner)
+    const stored = await this.watermark.raise(owner.userId, familyId, keyVersion)
+    checkOwner(owner)
+    if (!stored) throw new FamilyKeyError({ reason: 'storageUnavailable' })
+    const accepted = this.watermark.get(owner.userId, familyId)
+    if (keyVersion < accepted) {
+      throw new FamilyKeyError({ reason: 'rolledBack', served: keyVersion, accepted })
+    }
   }
 
   /**
@@ -341,7 +396,7 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         await this.candidates.put(owner.userId, candidate)
       } catch (error) {
         to.destroy()
-        await abortQuietly(familyId)
+        await abortIfOwner(owner, familyId)
         throw error
       }
     }
@@ -350,18 +405,24 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       candidate = await this.coverMembers(owner, to, candidate, members)
       const kept = new Set([owner.userId, ...memberIds])
       const memberKeys = candidate.memberKeys.filter((key) => kept.has(key.user_id))
+      const dropped = candidate.memberKeys.some((key) => !kept.has(key.user_id))
+      // Saved before the commit is sent: once it lands, the follow-up is owed even if this tab closes.
+      if (dropped && !this.followUps.mark(owner.userId, familyId, target)) {
+        throw new FamilyKeyError({ reason: 'storageUnavailable' })
+      }
       await this.commit(owner, familyId, from, to, candidate, memberKeys, onProgress)
 
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
-      this.watermark.raise(owner.userId, familyId, target)
+      // A mark the browser refuses here is caught by the next open, which then refuses the version.
+      await this.watermark.raise(owner.userId, familyId, target)
+      if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
       familyKeyring.set(to)
       await this.dropCommittedCandidate(owner, familyId, target)
-      const dropped = candidate.memberKeys.some((key) => !kept.has(key.user_id))
       return { keyVersion: target, dropped }
     } catch (error) {
       if (familyKeyring.get(familyId) !== to) to.destroy()
       if (error instanceof FamilyKeyError && error.failure.reason === 'unverifiedRecord') {
-        await abortQuietly(familyId)
+        await abortIfOwner(owner, familyId)
       }
       if (error instanceof ApiError && error.status === 404) {
         throw new FamilyKeyError({ reason: 'rotationCancelled' })
@@ -390,14 +451,16 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   }
 
   /**
-   * Starts the rotation to `target`. A rotation this user already started is resumed when its
-   * candidate is saved; without it, what was staged belongs to a candidate this device lost, so it
-   * is dropped and the rotation starts over.
+   * Starts the rotation to `target`, or resumes one this user started when its candidate is saved
+   * here. Without the candidate, the running rotation may belong to this user's other device or a
+   * tab that lost it: it is reported, never aborted on its own, since a commit from that run would
+   * apply whatever a new run staged (the backend does not bind staged records to a candidate).
    */
   private async start(owner: Owner, familyId: string, target: number, hasCandidate: boolean) {
+    // `apiRequest` takes the token of whoever is signed in when it starts: check right before it.
+    checkOwner(owner)
     try {
       await familyApi.startRotation(familyId, target)
-      return
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error
       const conflict = (error.data ?? {}) as RotationConflictDto
@@ -405,17 +468,13 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         // `key_version` is not the stored one + 1: someone rotated since `my-key` was read.
         throw new FamilyKeyError({ reason: 'keysChanged' })
       }
-      if (conflict.started_by !== owner.userId) {
-        throw new FamilyKeyError({
-          reason: 'rotationInProgress',
-          startedBy: conflict.started_by ?? null,
-          expiresAt: conflict.expires_at ?? null,
-        })
-      }
-      if (hasCandidate) return
+      if (conflict.started_by === owner.userId && hasCandidate) return
+      throw new FamilyKeyError({
+        reason: 'rotationInProgress',
+        startedBy: conflict.started_by ?? null,
+        expiresAt: conflict.expires_at ?? null,
+      })
     }
-    await abortQuietly(familyId)
-    await familyApi.startRotation(familyId, target)
   }
 
   /**
@@ -582,6 +641,11 @@ function requireKey(familyId: string): FamilyKey {
 
 function codeOf(error: unknown): string | null {
   return error instanceof UangkuCryptoError ? error.code : null
+}
+
+/** Aborts with the token of the user who ran the rotation, and never with another account's. */
+async function abortIfOwner(owner: Owner, familyId: string) {
+  if (isCurrentOwner(owner)) await abortQuietly(familyId)
 }
 
 /** Drops the rotation in progress; none at all (404) is fine. */

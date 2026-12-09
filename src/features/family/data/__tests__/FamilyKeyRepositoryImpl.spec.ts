@@ -258,6 +258,8 @@ const server = {
   beforeCommit: undefined as (() => FakeResponse | undefined) | undefined,
   /** Runs before a batch is staged. */
   beforeStage: undefined as (() => void) | undefined,
+  /** Fails every rotation start, as a closed tab never sends it. */
+  blockStart: false,
 }
 
 const recordKey = (r: { table: string; record_id: string; field: string }) =>
@@ -295,7 +297,7 @@ function wrapOf(granter: string, userId: string, keyVersion: number, publicKey: 
   }
 }
 
-function handle(url: string, init: RequestInit): FakeResponse {
+function handle(url: string, init: RequestInit): FakeResponse | Error {
   const method = init.method ?? 'GET'
   const path = url.replace(/^\/api/, '')
   const body = init.body ? JSON.parse(String(init.body)) : null
@@ -325,6 +327,7 @@ function handle(url: string, init: RequestInit): FakeResponse {
     }
   }
   if (path === `${family}/rotation` && method === 'POST') {
+    if (server.blockStart) return new Error('offline')
     if (server.rotation) {
       return {
         status: 409,
@@ -416,6 +419,7 @@ beforeEach(() => {
   server.calls = []
   server.beforeCommit = undefined
   server.beforeStage = undefined
+  server.blockStart = false
   server.wraps = new Map([
     [ME, wrapOf(ME, ME, 1, 'FAM_1')],
     [MEMBER, wrapOf(ME, MEMBER, 1, 'FAM_1')],
@@ -453,6 +457,7 @@ describe('openFamilyKey', () => {
     await expect(repository.openFamilyKey(FAMILY)).resolves.toEqual({
       familyId: FAMILY,
       keyVersion: 1,
+      rotationRequired: false,
     })
 
     expect(familyKeyring.get(FAMILY)?.publicKeyBase64).toBe('FAM_1')
@@ -468,12 +473,34 @@ describe('openFamilyKey', () => {
   })
 
   it('refuses an older version than one accepted before', async () => {
-    watermark.raise(ME, FAMILY, 2)
+    await watermark.raise(ME, FAMILY, 2)
 
     expect(failureOf(await repository.openFamilyKey(FAMILY).catch((e) => e))).toEqual({
       reason: 'rolledBack',
       served: 1,
       accepted: 2,
+    })
+    expect(familyKeyring.get(FAMILY)).toBeNull()
+  })
+
+  it('refuses a version accepted elsewhere while the wrap was opening', async () => {
+    const opening = repository.openFamilyKey(FAMILY)
+    // Another open of the same family accepts version 2 before this one finishes.
+    await watermark.raise(ME, FAMILY, 2)
+
+    expect(failureOf(await opening.catch((e) => e))).toMatchObject({ reason: 'rolledBack' })
+    expect(familyKeyring.get(FAMILY)).toBeNull()
+  })
+
+  it('does not accept a version the browser will not record', async () => {
+    const refusing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      watermark: { get: () => 0, raise: async () => false },
+    })
+
+    expect(failureOf(await refusing.openFamilyKey(FAMILY).catch((e) => e))).toEqual({
+      reason: 'storageUnavailable',
     })
     expect(familyKeyring.get(FAMILY)).toBeNull()
   })
@@ -510,6 +537,18 @@ describe('createFamily', () => {
     expect(familyKeyring.get(id)?.keyVersion).toBe(1)
     expect(watermark.get(ME, id)).toBe(1)
   })
+
+  it('keeps the new key out of the keyring when the user signed out meanwhile', async () => {
+    stubFetch((url, init) => {
+      keys.unlocked = false
+      return handle(url, init)
+    })
+
+    const id = await repository.createFamily('Keluarga')
+
+    expect(familyKeyring.get(id)).toBeNull()
+    expect(watermark.get(ME, id)).toBe(0)
+  })
 })
 
 describe('grantPendingMembers', () => {
@@ -545,16 +584,20 @@ describe('rotateFamilyKey', () => {
   it('re-seals every record to the new key, then commits it for the members kept', async () => {
     await verify(MEMBER)
     const progress = vi.fn<(progress: RotationProgress) => void>()
+    const plaintexts = new Map(
+      server.records.map((r) => [recordKey(r), r.envelope.split('~')[4]!] as const),
+    )
 
     const result = await repository.rotateFamilyKey(FAMILY, [MEMBER], progress)
 
     expect(result).toEqual({ keyVersion: 2, rotatedAgain: false })
     const newKey = server.publicKey
     expect(newKey).toBe('FAM_2_1')
+    expect(server.records).toHaveLength(3)
     for (const r of server.records) {
       expect(r.revision).toBe(2)
-      // Signed by the admin who rotated, sealed to the new key for the next revision.
-      expect(r.envelope).toBe(sealed(ME, recordCtx(r), r.envelope.split('~')[4]!, newKey))
+      // The same content, signed by the admin who rotated, sealed to the new key for the next revision.
+      expect(r.envelope).toBe(sealed(ME, recordCtx(r), plaintexts.get(recordKey(r))!, newKey))
     }
     expect([...server.wraps.keys()].sort()).toEqual([MEMBER, ME].sort())
     expect(server.wraps.get(MEMBER)).toEqual(wrapOf(ME, MEMBER, 2, newKey))
@@ -626,31 +669,34 @@ describe('rotateFamilyKey', () => {
 
   it('reads the manifest again when the commit finds records missing', async () => {
     await verify(MEMBER)
+    const late = record('transactions', 'tx-2', 'amount', 'wallet-1', MEMBER, '-10000')
     let commits = 0
-    server.beforeCommit = () =>
-      ++commits === 1
-        ? { status: 409, body: envelope({ missing: 1 }, 409, 'Missing records') }
-        : undefined
+    server.beforeCommit = () => {
+      if (++commits > 1) return undefined
+      // A record the first pass never saw: only a fresh manifest stages it.
+      server.records = [...server.records, late]
+      return { status: 409, body: envelope({ missing: 1 }, 409, 'Missing records') }
+    }
 
     await expect(repository.rotateFamilyKey(FAMILY, [MEMBER])).resolves.toMatchObject({
       keyVersion: 2,
     })
     expect(commits).toBe(2)
+    const committed = server.records.find((r) => r.record_id === 'tx-2')!
+    expect(committed.revision).toBe(2)
+    expect(committed.envelope).toBe(sealed(ME, recordCtx(committed), '-10000', server.publicKey))
   })
 
-  it('drops a rotation it started without a saved candidate, then starts over', async () => {
+  it('reports, never aborts, a rotation of its own it has no candidate for', async () => {
     await verify(MEMBER)
     server.rotation = { startedBy: ME, keyVersion: 2, staged: new Map() }
 
-    await repository.rotateFamilyKey(FAMILY, [MEMBER])
+    const result = await repository.rotateFamilyKey(FAMILY, [MEMBER]).catch((e) => e)
 
-    const rotationCalls = server.calls.filter((call) => call.endsWith('/rotation'))
-    expect(rotationCalls).toEqual([
-      `POST /family/${FAMILY}/rotation`,
-      `DELETE /family/${FAMILY}/rotation`,
-      `POST /family/${FAMILY}/rotation`,
-    ])
-    expect(server.keyVersion).toBe(2)
+    expect(failureOf(result)).toMatchObject({ reason: 'rotationInProgress', startedBy: ME })
+    expect(server.calls).not.toContain(`DELETE /family/${FAMILY}/rotation`)
+    expect(server.rotation).not.toBeNull()
+    expect(lib.rotations).toBe(0)
   })
 
   it('commits a saved candidate without a removed member, then rotates again', async () => {
@@ -670,6 +716,43 @@ describe('rotateFamilyKey', () => {
     expect(server.publicKey).not.toBe('CANDIDATE')
     expect([...server.wraps.keys()]).toEqual([ME])
     expect(lib.rotations).toBe(1)
+    await expect(repository.openFamilyKey(FAMILY)).resolves.toMatchObject({
+      rotationRequired: false,
+    })
+  })
+
+  it('still owes the follow-up rotation after the tab stopped between the two', async () => {
+    server.records = [record('families', FAMILY, 'name', FAMILY, ME, 'Keluarga')]
+    await candidates.put(ME, {
+      familyId: FAMILY,
+      keyVersion: 2,
+      publicKey: 'CANDIDATE',
+      memberKeys: [wrapOf(ME, ME, 2, 'CANDIDATE'), wrapOf(ME, MEMBER, 2, 'CANDIDATE')],
+    })
+    // The first commit lands, then the follow-up cannot start (the tab closes, say).
+    server.beforeCommit = () => {
+      server.beforeCommit = undefined
+      server.blockStart = true
+      return undefined
+    }
+
+    await repository.rotateFamilyKey(FAMILY, []).catch(() => undefined)
+    expect(server.keyVersion).toBe(2)
+
+    // A reload: only what the browser stored is left.
+    server.blockStart = false
+    familyKeyring.clear()
+    const reloaded = new FamilyKeyRepositoryImpl({ candidates, pins, watermark })
+    await expect(reloaded.openFamilyKey(FAMILY)).resolves.toMatchObject({
+      keyVersion: 2,
+      rotationRequired: true,
+    })
+
+    await reloaded.rotateFamilyKey(FAMILY, [])
+    await expect(reloaded.openFamilyKey(FAMILY)).resolves.toMatchObject({
+      keyVersion: 3,
+      rotationRequired: false,
+    })
   })
 
   it('never commits after the keys changed under it', async () => {

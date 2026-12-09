@@ -12,35 +12,45 @@ import { safeStorage } from '@/core/platform/safeStorage'
  */
 export interface FamilyKeyWatermark {
   get(ownerId: string, familyId: string): number
-  /** Raises the mark to `keyVersion`; a lower one changes nothing. */
-  raise(ownerId: string, familyId: string, keyVersion: number): void
+
+  /**
+   * Raises the mark to `keyVersion` (a lower one changes nothing). Resolves false when the browser
+   * would not store it: the caller must then not accept the version, or the check would silently
+   * stop protecting this family.
+   */
+  raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean>
 }
 
-const storageKey = (ownerId: string) => `uangku.family-key-version.${ownerId}`
+const storageKey = (ownerId: string, familyId: string) =>
+  `uangku.family-key-version.${ownerId}.${familyId}`
 
+/**
+ * One `localStorage` entry per account and family, so raising one family never rewrites another's.
+ * Read, compare and write run inside a Web Lock shared by the origin's tabs, so two tabs raising the
+ * same family cannot lower it (without Web Locks, only within this tab).
+ */
 export class LocalFamilyKeyWatermark implements FamilyKeyWatermark {
   get(ownerId: string, familyId: string): number {
-    return read(ownerId)[familyId] ?? 0
+    const value = Number(safeStorage.get(storageKey(ownerId, familyId)))
+    return Number.isSafeInteger(value) && value > 0 ? value : 0
   }
 
-  raise(ownerId: string, familyId: string, keyVersion: number) {
-    const marks = read(ownerId)
-    if ((marks[familyId] ?? 0) >= keyVersion) return
-    marks[familyId] = keyVersion
-    safeStorage.set(storageKey(ownerId), JSON.stringify(marks))
+  raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean> {
+    return withWatermarkLock(async () => {
+      if (this.get(ownerId, familyId) >= keyVersion) return true
+      safeStorage.set(storageKey(ownerId, familyId), String(keyVersion))
+      // `safeStorage` drops a refused write: read it back to know.
+      return this.get(ownerId, familyId) >= keyVersion
+    })
   }
 }
 
-function read(ownerId: string): Record<string, number> {
-  try {
-    const parsed: unknown = JSON.parse(safeStorage.get(storageKey(ownerId)) ?? '{}')
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && entry[1] > 0,
-      ),
-    )
-  } catch {
-    return {}
-  }
+let fallbackTail: Promise<unknown> = Promise.resolve()
+
+function withWatermarkLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (locks?.request) return locks.request('uangku-family-key-version', task) as Promise<T>
+  const run = fallbackTail.then(task, task)
+  fallbackTail = run.catch(() => undefined)
+  return run
 }

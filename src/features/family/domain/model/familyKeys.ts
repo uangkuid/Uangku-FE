@@ -3,6 +3,11 @@ export interface FamilyKeyState {
   familyId: string
   /** The family key version now open; family data is sealed with it and sends it as `key_version`. */
   keyVersion: number
+  /**
+   * True when a rotation that removed someone is not finished on this device: call
+   * `rotateFamilyKey` again (it rotates once more without them).
+   */
+  rotationRequired: boolean
 }
 
 /** Another member's safety number, to compare in person before trusting their keys. */
@@ -53,8 +58,17 @@ export type FamilyKeyFailure =
   | { reason: 'untrustedGranter'; userId: string }
   /** A member's keys are not verified (or changed): compare their safety number, then try again. */
   | { reason: 'untrustedMember'; userId: string }
-  /** Another admin is rotating the family key; writes are locked until `expiresAt`. */
+  /**
+   * A rotation is running; writes are locked until `expiresAt`. Started by another admin, or by this
+   * user on another device or in a tab that lost its candidate: only `abortRotation` (asked of the
+   * user, since it cancels that run) lets a new one start.
+   */
   | { reason: 'rotationInProgress'; startedBy: string | null; expiresAt: string | null }
+  /**
+   * The browser would not store what keeps the family safe on this device (the accepted key version
+   * or an owed rotation), e.g. site data blocked: the version is not accepted rather than unchecked.
+   */
+  | { reason: 'storageUnavailable' }
   /** The rotation was aborted: a record's writer could not be verified, re-seal it first (§7.3). */
   | { reason: 'unverifiedRecord'; record: UnverifiedRecord }
   /** The rotation is gone: a revoke or leave cancelled it, it expired, or another tab committed it. */

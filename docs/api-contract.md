@@ -357,9 +357,13 @@ Aturan yang dijaga core:
   - Key yang berubah membuat pin berstatus `changed`.
   - Wrap hanya dibuat untuk anggota `verified`. Data anggota lain hanya dibuka dengan signing key
     `verified` atau signing key lama yang masih disimpan.
-- **Anti-rollback:** versi `my-key` tertinggi yang pernah **diterima** disimpan per akun dan family
-  (`localStorage` `uangku.family-key-version.<userId>`). `my-key` yang versinya lebih rendah ditolak
-  (`rolledBack`). Membuka kandidat yang belum di-commit tidak menaikkan versi ini.
+- **Anti-rollback:** versi `my-key` tertinggi yang pernah **diterima** disimpan per akun dan family.
+  - Disimpan di `localStorage` `uangku.family-key-version.<userId>.<familyId>`, dan ditulis di dalam
+    Web Lock.
+  - `my-key` yang versinya lebih rendah ditolak (`rolledBack`).
+  - Membuka kandidat yang belum di-commit tidak menaikkan versi ini.
+  - Kalau browser tidak mau menyimpannya, versi itu tidak diterima (`storageUnavailable`). Pengecekan
+    tidak dilewati diam-diam.
 - **Kandidat rotasi** disimpan di IndexedDB (`uangku-family` / `rotation-candidates`) **sebelum**
   record pertama diunggah.
   - Kandidat yang sama dipakai lagi untuk setiap percobaan di versi itu, termasuk setelah abort,
@@ -909,7 +913,13 @@ ditindaklanjuti user dilempar sebagai `FamilyKeyError` dengan `failure.reason`.
 8. **Rotasi** (`rotateFamilyKey(familyId, memberIds, onProgress)`). Untuk mengeluarkan anggota,
    **revoke dulu, baru rotasi** tanpa dia. `memberIds` adalah anggota lain yang tetap memegang key.
    - `untrustedMember`: verifikasi anggota itu dulu, lalu coba lagi. Kandidat yang sama dipakai lagi.
-   - `rotationInProgress`: admin lain sedang merotasi.
+   - `rotationInProgress`: ada rotasi yang sedang berjalan.
+     - Dimulai admin lain, atau oleh user ini dari perangkat lain atau tab yang kehilangan kandidatnya.
+     - Rotasi itu tidak pernah dibatalkan otomatis. Tawarkan `abortRotation` secara eksplisit, karena
+       backend belum mengikat record yang di-stage ke kandidat tertentu.
+   - `storageUnavailable`: browser menolak menyimpan data anti-rollback, jadi versi tidak diterima.
+   - `openFamilyKey` mengembalikan `rotationRequired: true` kalau rotasi lanjutan setelah mengeluarkan
+     anggota belum selesai. Panggil `rotateFamilyKey` lagi.
    - `unverifiedRecord`: rotasi sudah di-abort. Record itu perlu disegel ulang lewat §7.3 BE.
    - `rotationCancelled`: revoke, leave, atau kedaluwarsa membatalkan rotasi. Coba lagi.
    - `rotatedAgain: true`: kandidat tersimpan masih memuat anggota yang sudah keluar, jadi sudah
