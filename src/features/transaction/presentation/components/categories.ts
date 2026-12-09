@@ -1,19 +1,28 @@
-import type { Category } from '@/core/model'
-import type { CategoryOption } from '@/features/transaction/data/prototype/newTransaction'
+import { categoryKeyFor } from '@/core/designsystem/category-icon/categoryIcons'
+import type { Category, CategoryKey, CategoryType, SubCategory } from '@/core/model'
 
 /** A category or one of its subcategories, as the form selects it. */
 export interface CategoryChoice {
-  /** `food`, or `food/Coffee` for a subcategory. */
+  /** The category's id, followed by `/` and the subcategory's id for one of those. */
   key: string
-  category: Category
+  categoryId: string
+  subCategoryId?: string
   name: string
+  icon: CategoryKey
+  iconUrl: string | null
 }
 
-export function categoryChoice(option: CategoryOption, subcategory?: string): CategoryChoice {
+/** How many categories the form's grid shows. */
+export const GRID_SIZE: Record<CategoryType, number> = { expense: 8, income: 4 }
+
+export function categoryChoice(category: Category, subCategory?: SubCategory): CategoryChoice {
   return {
-    key: subcategory ? `${option.category}/${subcategory}` : option.category,
-    category: option.category,
-    name: subcategory ?? option.name,
+    key: subCategory ? `${category.id}/${subCategory.id}` : category.id,
+    categoryId: category.id,
+    subCategoryId: subCategory?.id,
+    name: subCategory?.name ?? category.name,
+    icon: categoryKeyFor(category.name),
+    iconUrl: category.iconUrl,
   }
 }
 
@@ -21,12 +30,12 @@ export function categoryChoice(option: CategoryOption, subcategory?: string): Ca
  * The grid's shortcuts: the first `size` categories. A selection from elsewhere in the list takes
  * the last place, so that it stays visible.
  */
-export function gridChoices(options: CategoryOption[], size: number, selected?: string) {
-  const choices = options.slice(0, size).map((option) => categoryChoice(option))
-  if (!selected || choices.some((choice) => choice.key === selected)) return choices
+export function gridChoices(categories: Category[], size: number, selected?: CategoryChoice) {
+  const choices = categories.slice(0, size).map((category) => categoryChoice(category))
+  if (!selected || choices.some((choice) => choice.key === selected.key)) return choices
 
-  const [category, subcategory] = selected.split('/')
-  const option = options.find((candidate) => candidate.category === category)
-  if (option) choices[choices.length - 1] = categoryChoice(option, subcategory)
+  // The picture's address comes from the list, which may have been read again since the pick.
+  const category = categories.find((candidate) => candidate.id === selected.categoryId)
+  if (category) choices[choices.length - 1] = { ...selected, iconUrl: category.iconUrl }
   return choices
 }

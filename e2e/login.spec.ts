@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
 import { ACCOUNT, accountKeys, mockBackend, signIn, unlock } from './support/mockApi'
+import { test, expect } from './support/test'
 
 const greeting = 'Good evening, Orata'
 

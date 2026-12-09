@@ -1,0 +1,89 @@
+import { computed, reactive, shallowReactive, watch } from 'vue'
+import { defineStore } from 'pinia'
+import type { Category, CategoryType, SubCategory } from '@/core/model'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { categoryUseCases } from '../../di'
+
+export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
+
+export interface CachedList<Item> {
+  status: LoadStatus
+  items: Item[]
+}
+
+/** How long a list is good for. The icons' URLs expire, so it must not live as long as the tab. */
+export const MAX_AGE_MS = 60 * 60 * 1000
+
+/**
+ * A list filled by `fetchItems`. `load` does nothing while the list is fresh, and callers share a
+ * request already on its way. A stale list stays on show while it is read again, also when that
+ * fails; a list that never arrived turns to `error`, and the next `load` tries again.
+ */
+function cachedList<Item>(fetchItems: () => Promise<Item[]>) {
+  const list = reactive({ status: 'idle', items: [] }) as CachedList<Item>
+  let pending: Promise<void> | null = null
+  let loadedAt = -Infinity
+
+  function load(): Promise<void> {
+    if (pending) return pending
+    if (Date.now() - loadedAt < MAX_AGE_MS) return Promise.resolve()
+    if (list.status !== 'ready') list.status = 'loading'
+    pending = fetchItems()
+      .then(
+        (items) => {
+          list.items = items
+          list.status = 'ready'
+          loadedAt = Date.now()
+        },
+        () => {
+          if (list.status !== 'ready') list.status = 'error'
+        },
+      )
+      .finally(() => (pending = null))
+    return pending
+  }
+
+  return { list, load }
+}
+
+const NOT_ASKED: CachedList<SubCategory> = { status: 'idle', items: [] }
+
+/** The categories every screen shares, and each one's subcategories as they are asked for. */
+export const useCategoriesStore = defineStore('categories', () => {
+  const session = useSessionStore()
+
+  const categories = cachedList<Category>(() => categoryUseCases.getCategories())
+  const subCategories = shallowReactive(
+    new Map<string, ReturnType<typeof cachedList<SubCategory>>>(),
+  )
+
+  // Subcategories belong to a user: another account, or none, starts with an empty cache. A request
+  // still on its way fills the list that was dropped. The categories are public and stay.
+  watch(
+    () => session.user?.id,
+    () => subCategories.clear(),
+    { flush: 'sync' },
+  )
+
+  const status = computed(() => categories.list.status)
+  const list = computed(() => categories.list.items)
+
+  function ofType(type: CategoryType) {
+    return list.value.filter((category) => category.type === type)
+  }
+
+  function subCategoriesOf(categoryId: string): CachedList<SubCategory> {
+    return subCategories.get(categoryId)?.list ?? NOT_ASKED
+  }
+
+  function loadSubCategories(categoryId: string) {
+    let entry = subCategories.get(categoryId)
+    if (!entry) {
+      entry = cachedList(() => categoryUseCases.getSubCategories(categoryId))
+      subCategories.set(categoryId, entry)
+    }
+    return entry.load()
+  }
+
+  return { status, list, load: categories.load, ofType, subCategoriesOf, loadSubCategories }
+})

@@ -3,14 +3,14 @@ import type { Component } from 'vue'
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraListItem from '@/core/designsystem/list/OraListItem.vue'
-import type { Category } from '@/core/model'
+import type { CategoryKey } from '@/core/model'
 import { formatSignedRupiah } from '@/core/common/rupiah'
 
 // Listeners and attributes such as `to` belong on the row's action.
 defineOptions({ inheritAttrs: false })
 
 const { as = 'button' } = defineProps<{
-  category: Category
+  category: CategoryKey
   categoryName: string
   notes: string
   amount: number

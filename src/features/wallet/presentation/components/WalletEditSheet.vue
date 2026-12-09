@@ -14,36 +14,67 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { familyData } from '@/features/family/data/prototype/family'
-import type { WalletAccount } from '@/features/wallet/data/prototype/wallets'
-import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
+import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
+import { walletErrorCopy } from '@/features/wallet/presentation/walletErrorCopy'
 
-const props = defineProps<{ wallet: WalletAccount }>()
+const props = defineProps<{
+  wallet: WalletAccount
+  /** The list the wallet belongs to: the backend's or the prototype's. */
+  wallets: WalletEditor
+}>()
 
 const emit = defineEmits<{ close: [] }>()
 
-const wallets = useWalletsStore()
 const formId = useId()
 const familyLabelId = useId()
 const familyHintId = useId()
 
 const name = ref(props.wallet.name)
 const tried = ref(false)
-const error = computed(() => (tried.value ? wallets.nameError(name.value, props.wallet.id) : ''))
+const error = computed(() =>
+  tried.value ? props.wallets.nameError(name.value, props.wallet.id) : '',
+)
 
 /** The confirmation on screen; `undo` puts the wallet back as it was. */
 const notice = ref<{ message: string; undo?: () => void }>()
 watch(name, () => (notice.value = undefined))
 
 const dialog = useOverlay<'sleep' | 'wake'>()
+/** A change is on its way to the backend. */
+const saving = ref(false)
+/** Why the last change failed. */
+const failure = ref('')
+watch(name, () => (failure.value = ''))
 
-function confirm() {
+/** Runs one change; the sheet stays as it was when the backend refuses it. */
+async function change(whatFailed: string, run: () => Promise<void>): Promise<boolean> {
+  if (saving.value) return false
+  saving.value = true
+  failure.value = ''
+  try {
+    await run()
+    return true
+  } catch (cause) {
+    failure.value = walletErrorCopy(cause, whatFailed)
+    notice.value = undefined
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirm() {
   const sleeping = dialog.payload === 'sleep'
   const { id } = props.wallet
-  wallets.setSleeping(id, sleeping)
+  const done = await change(sleeping ? 'put the wallet to sleep' : 'wake the wallet up', () =>
+    props.wallets.setSleeping(id, sleeping),
+  )
   dialog.close()
+  if (!done) return
   notice.value = {
     message: sleeping ? 'Wallet put to sleep.' : 'Wallet is awake and ready to use.',
-    undo: () => wallets.setSleeping(id, !sleeping),
+    undo: () => void change('undo that', () => props.wallets.setSleeping(id, !sleeping)),
   }
 }
 
@@ -52,14 +83,16 @@ function undo() {
   notice.value = undefined
 }
 
-function save() {
+async function save() {
   tried.value = true
-  if (wallets.nameError(name.value, props.wallet.id)) {
+  if (props.wallets.nameError(name.value, props.wallet.id)) {
     notice.value = undefined
     return
   }
-  wallets.rename(props.wallet.id, name.value)
-  notice.value = { message: 'Changes saved.' }
+  const done = await change('save the changes', () =>
+    props.wallets.rename(props.wallet.id, name.value),
+  )
+  if (done) notice.value = { message: 'Changes saved.' }
 }
 </script>
 
@@ -94,7 +127,7 @@ function save() {
         </span>
       </div>
 
-      <WalletNameField v-model="name" :error="error" />
+      <WalletNameField v-model="name" :error="error" :disabled="saving" />
 
       <div
         class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"
@@ -117,6 +150,8 @@ function save() {
           :aria-describedby="familyHintId"
         />
       </div>
+
+      <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
 
       <p class="flex items-center gap-2 text-body-small text-on-surface-variant">
         <IconLock class="size-4 flex-none" stroke-width="2.2" />
@@ -157,7 +192,14 @@ function save() {
           <IconMoon class="size-5!" />
           Put to sleep
         </OraButton>
-        <OraButton type="submit" size="m" class="flex-1!" :form="formId">
+        <OraButton
+          type="submit"
+          size="m"
+          class="flex-1!"
+          :form="formId"
+          :disabled="saving"
+          :aria-busy="saving"
+        >
           <IconCheck />
           Save
         </OraButton>

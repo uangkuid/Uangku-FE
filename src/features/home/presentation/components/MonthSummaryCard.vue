@@ -18,7 +18,13 @@ const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')
   <OraCard variant="tertiary" class="gap-4.5 p-5 sm:p-7" aria-labelledby="month-title">
     <div class="flex flex-col gap-1">
       <h2 id="month-title" class="text-title-medium font-semibold">{{ month }} so far</h2>
-      <p class="text-body-medium">Income and spending this month.</p>
+      <p class="text-body-medium">
+        {{
+          income === 0 && spending === 0
+            ? 'Nothing recorded this month yet.'
+            : 'Income and spending this month.'
+        }}
+      </p>
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-4">
@@ -40,11 +46,16 @@ const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')
       <OraCircularProgress
         :value="spentPercent"
         :label="`${percentText} of income spent`"
-        :size="136"
-        :thickness="18"
+        :size="124"
+        :thickness="12"
         :gap="6"
+        wavy
+        :amplitude="4"
+        :wavelength="22"
         indicator-class="stroke-error"
-        track-class="stroke-success"
+        :track-class="
+          income === 0 && spending === 0 ? 'stroke-surface-container-lowest' : 'stroke-success'
+        "
       >
         <span class="font-display text-[20px] leading-6.5 font-bold">{{ percentText }}</span>
         <span class="text-[11px] leading-3.5">spent</span>

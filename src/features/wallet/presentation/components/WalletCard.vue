@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { walletLook } from '@/features/wallet/presentation/components/walletLook'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraSleepingIcon from '@/core/designsystem/sleeping-icon/OraSleepingIcon.vue'
-import type { WalletAccount } from '@/features/wallet/data/prototype/wallets'
+import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import { formatRupiah } from '@/core/common/rupiah'
 
 const props = defineProps<{
@@ -52,6 +52,13 @@ const shareText = computed(
           {{ wallet.name }}
         </span>
         <span
+          v-if="wallet.unreadable"
+          class="text-body-medium text-on-surface-variant max-sm:text-body-small"
+        >
+          Can't be opened on this device
+        </span>
+        <span
+          v-else
           class="font-display text-headline-small font-bold tabular-nums max-sm:text-title-large max-sm:font-bold"
         >
           {{ formatRupiah(wallet.balance) }}

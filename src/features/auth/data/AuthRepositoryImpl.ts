@@ -45,8 +45,16 @@ export class AuthRepositoryImpl implements AuthRepository {
           throw error
         }
 
-        // completeLogin destroys the preparation whether it succeeds or not.
-        const unlocked = await crypto.completeLogin(preparation, login.wrapped_private_key)
+        // completeLogin destroys the preparation whether it succeeds or not. It also proves that both
+        // public keys of the answer match the private keys it unwrapped (KEY_MISMATCH otherwise), so
+        // the session's own public keys are safe to seal to and verify with.
+        const unlocked = await crypto.completeLogin(
+          preparation,
+          login.wrapped_private_key,
+          login.public_key,
+          login.wrapped_sign_private_key,
+          login.sign_public_key,
+        )
         let user: User
         try {
           user = toUser((await userApi.profileWith(login.token)).data)
@@ -56,7 +64,7 @@ export class AuthRepositoryImpl implements AuthRepository {
         }
 
         const session = useSessionStore()
-        keyring.set(unlocked, login.public_key)
+        keyring.set(unlocked, user.id)
         session.setAccessToken(login.token)
         session.unlock(user)
         broadcastAuth({ type: 'login', userId: user.id })

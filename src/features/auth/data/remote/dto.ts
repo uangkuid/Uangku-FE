@@ -12,6 +12,34 @@ export interface LoginDto {
   token: string
   public_key: string
   wrapped_private_key: string
+  /** ECDSA P-256, base64 SPKI DER: verifies what this user signs (envelope v3). */
+  sign_public_key: string
+  wrapped_sign_private_key: string
+}
+
+export interface CodeDto {
+  email: string
+  uuid: string
+}
+
+/** The body of `POST /auth/register` (§4.2). */
+export interface RegisterRequestDto {
+  name: string
+  email: string
+  otp: string
+  uuid: string
+  salt: string
+  iterations: number
+  auth_key: string
+  public_key: string
+  wrapped_private_key: string
+  sign_public_key: string
+  wrapped_sign_private_key: string
+}
+
+export interface RegisterDto {
+  id: string
+  token: string
 }
 
 export interface UserDto {

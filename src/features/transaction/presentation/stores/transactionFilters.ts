@@ -1,10 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { Category } from '@/core/model'
-import {
-  filterCategories,
-  type LedgerEntry,
-} from '@/features/transaction/data/prototype/transactions'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { formatShortDate, type IsoDate } from '@/core/common/date'
 
@@ -16,7 +13,8 @@ export interface TransactionFilters {
   to?: IsoDate
   types: FilterType[]
   wallets: string[]
-  categories: Category[]
+  /** Names, which is all the prototype's transactions know of their category. */
+  categories: string[]
 }
 
 export type FilterGroup = 'date' | 'types' | 'wallets' | 'categories'
@@ -41,18 +39,20 @@ export function formatDateRange({ from, to }: TransactionFilters) {
   return to ? `${formatShortDate(from)} – ${formatShortDate(to)}` : formatShortDate(from)
 }
 
-/** Names the selection of one group; empty when nothing is selected. */
+/**
+ * Names the selection of one group; empty when none of the options is selected. `total` is how many
+ * make "everything", when that is not every option.
+ */
 export function describeSelection<Value extends string>(
   selected: Value[],
   options: { value: Value; label: string }[],
+  total = options.length,
 ) {
-  if (!selected.length) return ''
-  if (selected.length === options.length) return 'All selected'
-  if (selected.length > 2) return `${selected.length} selected`
-  return options
-    .filter((option) => selected.includes(option.value))
-    .map((option) => option.label)
-    .join(', ')
+  const chosen = options.filter((option) => selected.includes(option.value))
+  if (!chosen.length) return ''
+  if (chosen.length === total) return 'All selected'
+  if (chosen.length > 2) return `${chosen.length} selected`
+  return chosen.map((option) => option.label).join(', ')
 }
 
 /** The filters in force, and the search text shared by the transaction screens. */
@@ -61,18 +61,46 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   const applied = ref(noFilters())
   const search = ref('')
 
+  /**
+   * The user's wallets from the backend. The prototype's transactions name their wallet, so a wallet
+   * matches by name; one that does not open has no name to match.
+   */
   const walletOptions = computed(() =>
-    wallets.list.map((wallet) => ({
-      value: wallet.name,
-      label: wallet.name,
-      family: wallet.family,
-      sleeping: wallet.sleeping,
-    })),
+    wallets.list
+      .filter((wallet) => !wallet.unreadable)
+      .map((wallet) => ({
+        value: wallet.name,
+        label: wallet.name,
+        family: wallet.family,
+        sleeping: wallet.sleeping,
+      })),
   )
+
+  const categories = useCategoriesStore()
+  const listedNames = computed(() => new Set(categories.list.map((category) => category.name)))
+  /**
+   * One option per name: income and expense can both have a category of that name. The names in
+   * force, and any in `selected`, stay options when the list no longer has them, so that they can
+   * be seen and unticked.
+   */
+  function categoryOptionsFor(selected: string[]) {
+    const names = new Set([...listedNames.value, ...applied.value.categories, ...selected])
+    return [...names].map((name) => ({ value: name, label: name }))
+  }
+  const categoryOptions = computed(() => categoryOptionsFor([]))
+  /**
+   * How many names make "everything" for this selection: all the listed ones. A selection with a
+   * name the list no longer has is never everything, so it stays in force.
+   */
+  function categoryTotal(selected: string[]) {
+    const listed = selected.every((name) => listedNames.value.has(name))
+    return listed ? listedNames.value.size : Infinity
+  }
 
   /** One entry per group that narrows the list, for the chips of the result screen. */
   const chips = computed(() => {
-    const { types, categories } = applied.value
+    const { types } = applied.value
+    const total = categoryTotal(applied.value.categories)
     const groups: { group: FilterGroup; label: string; name: string }[] = [
       { group: 'date', name: 'date', label: formatDateRange(applied.value) },
       {
@@ -90,8 +118,8 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
       {
         group: 'categories',
         name: 'category',
-        label: narrows(categories, filterCategories.length)
-          ? describeSelection(categories, filterCategories)
+        label: narrows(applied.value.categories, total)
+          ? describeSelection(applied.value.categories, categoryOptions.value, total)
           : '',
       },
     ]
@@ -112,7 +140,7 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
       return false
     }
     if (active.has('wallets') && !applied.value.wallets.includes(entry.wallet)) return false
-    if (active.has('categories') && !categories.includes(entry.category)) return false
+    if (active.has('categories') && !categories.includes(entry.categoryName)) return false
     return matchesSearch(entry)
   }
 
@@ -135,5 +163,18 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     applied.value = noFilters()
   }
 
-  return { applied, search, walletOptions, chips, matches, matchesSearch, apply, remove, clear }
+  return {
+    applied,
+    search,
+    walletOptions,
+    categoryOptions,
+    categoryOptionsFor,
+    categoryTotal,
+    chips,
+    matches,
+    matchesSearch,
+    apply,
+    remove,
+    clear,
+  }
 })

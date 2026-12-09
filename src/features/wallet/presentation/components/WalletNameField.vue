@@ -2,9 +2,9 @@
 import { useId } from 'vue'
 import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
-import { WALLET_NAME_LIMIT } from '@/features/wallet/presentation/stores/wallets'
+import { WALLET_NAME_LIMIT } from '@/features/wallet/presentation/walletAccount'
 
-defineProps<{ error?: string }>()
+defineProps<{ error?: string; disabled?: boolean }>()
 
 const name = defineModel<string>({ required: true })
 const id = useId()
@@ -23,6 +23,7 @@ const id = useId()
       data-autofocus
       :maxlength="WALLET_NAME_LIMIT"
       :error="error"
+      :disabled="disabled"
       supporting-text="Use a name you’ll recognise, like the bank or app."
     >
       <template #icon><IconWallet /></template>

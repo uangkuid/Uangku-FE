@@ -2,7 +2,7 @@
  * Prototype data for the transaction screens, taken from the design. There is no API yet: replace
  * this module with real requests once it exists.
  */
-import type { Category, Transaction } from '@/core/model'
+import type { CategoryKey, Transaction } from '@/core/model'
 import type { IsoDate } from '@/core/common/date'
 
 export interface LedgerEntry extends Omit<Transaction, 'date'> {
@@ -13,7 +13,7 @@ export interface LedgerEntry extends Omit<Transaction, 'date'> {
 function entry(
   id: string,
   day: number,
-  category: Category,
+  category: CategoryKey,
   categoryName: string,
   notes: string,
   wallet: string,
@@ -38,18 +38,4 @@ export const ledger: LedgerEntry[] = [
   entry('t11b', 11, 'shopping', 'Shopping', 'Sneakers', 'Bank Jago', -750_000),
   entry('t26', 26, 'investment', 'Investment', 'Dividend', 'Bank Jago', 250_000),
   entry('t27', 27, 'entertainment', 'Entertainment', 'Movie night', 'Cash', -150_000),
-]
-
-/** The categories the filter offers. */
-export const filterCategories: { value: Category; label: string }[] = [
-  { value: 'salary', label: 'Salary' },
-  { value: 'investment', label: 'Investment' },
-  { value: 'bonus', label: 'Bonus' },
-  { value: 'other-income', label: 'Other Income' },
-  { value: 'food', label: 'Food' },
-  { value: 'transportation', label: 'Transportation' },
-  { value: 'shopping', label: 'Shopping' },
-  { value: 'bills', label: 'Bills' },
-  { value: 'entertainment', label: 'Entertainment' },
-  { value: 'health', label: 'Health' },
 ]

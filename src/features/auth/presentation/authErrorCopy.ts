@@ -1,10 +1,21 @@
-import type { AuthError } from '../domain/model/AuthError'
+import { AuthFailure, type AuthError } from '../domain/model/AuthError'
 
 export const UNREACHABLE_NOTICE = "We couldn't reach Uangku. Check your connection and try again."
 
-/** The message the login screen shows for each failure. */
+/** Why a use case threw; anything that is not an `AuthFailure` is unexpected. */
+export function reasonOf(error: unknown): AuthError {
+  return error instanceof AuthFailure ? error.error : { kind: 'unexpected' }
+}
+
+/** The message the sign-in and sign-up screens show for each failure. */
 export function authErrorMessage(error: AuthError, usedRememberedKey = false): string {
   switch (error.kind) {
+    case 'emailTaken':
+      return 'This email already has an account. Sign in instead.'
+    case 'wrongCode':
+      return "That code isn't right. Check the email and try again."
+    case 'codeExpired':
+      return "This code can't be used anymore. Request a new one."
     case 'invalidCredentials':
       return usedRememberedKey
         ? 'Email, password or the Secret Key saved on this device is incorrect. If you changed your Secret Key, use another one.'

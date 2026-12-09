@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
 import { signIn } from './support/mockApi'
+import { test, expect, type Page } from './support/test'
 
 const atHome = (url: URL) => url.pathname === '/'
 

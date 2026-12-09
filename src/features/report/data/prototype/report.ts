@@ -2,14 +2,14 @@
  * Prototype data for the report screen, taken from the design. It draws December 2024 only. There
  * is no API yet: replace this module with real requests once it exists.
  */
-import type { Category } from '@/core/model'
+import type { CategoryKey } from '@/core/model'
 
 export type ReportKind = 'expense' | 'income'
 export type ReportGroup = 'category' | 'wallet' | 'member'
 
 export interface ReportRow {
   /** Set for category rows. */
-  category?: Category
+  category?: CategoryKey
   /** Initials, for wallet and member rows. */
   glyph?: string
   name: string
@@ -20,7 +20,7 @@ export interface ReportRow {
 }
 
 function category(
-  key: Category,
+  key: CategoryKey,
   name: string,
   percent: number,
   amount: number,
@@ -74,11 +74,25 @@ export const reportData = {
     },
   },
   biggest: [
-    expense('bills', 'PLN electricity', 'Bills · Bank Permata', 420_000),
-    expense('shopping', 'New jacket', 'Shopping · Bank BCA', 289_000, true),
-    expense('food', 'Family dinner', 'Food · Orata Family Cash', 265_000, true),
-    expense('entertainment', 'Concert ticket', 'Entertainment · Dana', 250_000),
-    expense('transportation', 'Train to Bandung', 'Transportation · Bank Jago', 180_000),
+    expense('bills', 'PLN electricity', 'Bills · Bank Permata', 420_000, false, '2024-12-20'),
+    expense('shopping', 'New jacket', 'Shopping · Bank BCA', 289_000, true, '2024-12-14'),
+    expense('food', 'Family dinner', 'Food · Orata Family Cash', 265_000, true, '2024-12-08'),
+    expense(
+      'entertainment',
+      'Concert ticket',
+      'Entertainment · Dana',
+      250_000,
+      false,
+      '2024-12-21',
+    ),
+    expense(
+      'transportation',
+      'Train to Bandung',
+      'Transportation · Bank Jago',
+      180_000,
+      false,
+      '2024-12-05',
+    ),
   ],
   trend: {
     months: ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -103,6 +117,13 @@ export const reportData = {
   ] as const,
 }
 
-function expense(key: Category, title: string, meta: string, amount: number, family = false) {
-  return { category: key, title, meta, amount, family }
+function expense(
+  key: CategoryKey,
+  title: string,
+  meta: string,
+  amount: number,
+  family: boolean,
+  date: string,
+) {
+  return { category: key, title, meta, amount, family, date }
 }

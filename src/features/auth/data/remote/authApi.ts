@@ -1,9 +1,25 @@
 import { apiRequest } from '@/core/network/apiClient'
 import { sendRequest, WEB_CLIENT_HEADERS } from '@/core/network/http'
-import type { LoginDto, SaltDto, UserDto } from './dto'
+import type { CodeDto, LoginDto, RegisterDto, RegisterRequestDto, SaltDto, UserDto } from './dto'
 
 /** The auth endpoints, like a Retrofit service interface. */
 export const authApi = {
+  preRegister(email: string) {
+    return sendRequest<{ email: string }>('/auth/pre-register', { method: 'POST', body: { email } })
+  },
+
+  sendRegisterCode(email: string) {
+    return sendRequest<CodeDto>('/otp/send/register', { method: 'POST', body: { email } })
+  },
+
+  register(body: RegisterRequestDto) {
+    return sendRequest<RegisterDto>('/auth/register', {
+      method: 'POST',
+      body,
+      headers: WEB_CLIENT_HEADERS,
+    })
+  },
+
   salt(email: string) {
     return sendRequest<SaltDto>('/auth/salt', { method: 'POST', body: { email } })
   },

@@ -3,10 +3,10 @@
  * module with real requests once it exists.
  */
 
-import type { Category, Transaction, Wallet } from '@/core/model'
+import type { CategoryKey, Transaction } from '@/core/model'
 
 export interface SpendingCategory {
-  category: Category
+  category: CategoryKey
   name: string
   amount: number
   /** Share of this month's spending, 0–100. */
@@ -18,20 +18,19 @@ export const homeData = {
   familyName: 'Orata Family',
   today: 'Sunday, 5 January 2025',
   greeting: 'Good evening',
-  totalBalance: 10_000_000,
+  /** The total balance and the wallets come from the backend (`wallets` store). */
   monthlyChange: 3_000_000,
-  walletCount: 7,
-  wallets: [
-    { name: 'Cash', balance: 1_250_000 },
-    { name: 'Orata Family Cash', balance: 2_000_000, family: true },
-    { name: 'Bank Permata', balance: 4_500_000 },
-  ] satisfies Wallet[],
   month: {
     name: 'January',
     income: 3_500_000,
     spending: 500_000,
     /** As drawn in the design; it does not equal spending / income. */
     spentPercent: 12.5,
+  },
+  /** What the month looks like without the family's data (`Home — Family key required`). */
+  personal: {
+    monthlyChange: 500_000,
+    month: { income: 1_000_000, spending: 500_000, spentPercent: 50 },
   },
   transactions: [
     {

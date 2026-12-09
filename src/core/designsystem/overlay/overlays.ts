@@ -26,5 +26,10 @@ export const useOverlayStore = defineStore('overlays', () => {
     layers.value[layers.value.length - 1]?.close()
   }
 
-  return { isOpen, push, closeTop }
+  /** Closes every layer, top first, e.g. before a navigation that must not be held back. */
+  function closeAll() {
+    for (const layer of [...layers.value].reverse()) layer.close()
+  }
+
+  return { isOpen, push, closeTop, closeAll }
 })

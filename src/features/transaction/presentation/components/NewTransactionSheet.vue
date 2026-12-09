@@ -4,7 +4,11 @@ import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconClose from '@/core/designsystem/icons/IconClose.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import AmountField from '@/features/transaction/presentation/components/AmountField.vue'
-import { gridChoices } from '@/features/transaction/presentation/components/categories'
+import {
+  GRID_SIZE,
+  gridChoices,
+  type CategoryChoice,
+} from '@/features/transaction/presentation/components/categories'
 import CategoryGrid from '@/features/transaction/presentation/components/CategoryGrid.vue'
 import CategorySheet from '@/features/transaction/presentation/components/CategorySheet.vue'
 import DatePicker from '@/features/transaction/presentation/components/DatePicker.vue'
@@ -16,6 +20,7 @@ import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSplitButton from '@/core/designsystem/split-button/OraSplitButton.vue'
 import OraTextArea from '@/core/designsystem/text-area/OraTextArea.vue'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { homeData } from '@/features/home/data/prototype/home'
 import {
   newTransactionData,
@@ -24,31 +29,28 @@ import {
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { addDays, formatDayMonth, formatWeekday, type IsoDate } from '@/core/common/date'
 import { formatRupiah } from '@/core/common/rupiah'
+import { useSessionStore } from '@/core/session/sessionStore'
 
 type DateChoice = 'yesterday' | 'today' | 'pick'
 
-const {
-  today,
-  wallets: listed,
-  defaultWallet,
-  defaultTransfer,
-  categories,
-  gridSize,
-  quickAmounts,
-} = newTransactionData
+const { today, quickAmounts } = newTransactionData
+
+const categoryStore = useCategoriesStore()
+void categoryStore.load()
 
 const walletStore = useWalletsStore()
-/** The wallets that are awake: the form's own order first, then new or renamed ones. */
-const wallets = computed(() => {
-  const awake = walletStore.list.filter((item) => !item.sleeping)
-  const known = listed.filter((item) => awake.some((other) => other.name === item.name))
-  const added = awake.filter((item) => !listed.some((other) => other.name === item.name))
-  return [...known, ...added.map(({ name, family }) => ({ name, family }))]
-})
+void walletStore.load()
+/** The wallets that can take a transaction: awake, and open on this device. */
+const wallets = computed(() =>
+  walletStore.list
+    .filter((item) => !item.sleeping && !item.unreadable)
+    .map(({ name, family }) => ({ name, family })),
+)
 
-/** `name` if that wallet can be used, or else the first one that can. */
-function usable(name: string) {
-  return wallets.value.some((item) => item.name === name) ? name : (wallets.value[0]?.name ?? '')
+/** `name` if that wallet can be used, or else the one at `fallback` (the first if there is none). */
+function usable(name: string, fallback = 0) {
+  if (wallets.value.some((item) => item.name === name)) return name
+  return (wallets.value[fallback] ?? wallets.value[0])?.name ?? ''
 }
 
 const types: { value: TransactionType; label: string; glyph: string }[] = [
@@ -69,10 +71,28 @@ const notesId = useId()
 
 const type = ref<TransactionType>('expense')
 const amount = ref(0)
-const category = ref<string>()
-const wallet = ref(usable(defaultWallet))
-const from = ref(usable(defaultTransfer.from))
-const to = ref(usable(defaultTransfer.to))
+/** The picked category or subcategory. */
+const category = ref<CategoryChoice>()
+// A subcategory is its user's own: the pick does not outlive the user who made it.
+const session = useSessionStore()
+watch(
+  () => session.user?.id,
+  () => (category.value = undefined),
+)
+// The oldest wallet (the "Cash" of sign-up) by default, and from it to the next one for a transfer.
+// The wallets may still be on their way, or one may be put to sleep: the picks follow the list.
+const wallet = ref('')
+const from = ref('')
+const to = ref('')
+watch(
+  wallets,
+  () => {
+    wallet.value = usable(wallet.value)
+    from.value = usable(from.value)
+    to.value = usable(to.value, 1)
+  },
+  { immediate: true },
+)
 const notes = ref('')
 
 const dateChoice = ref<DateChoice>('today')
@@ -91,11 +111,13 @@ const pickerOpen = ref(false)
 const categoriesOpen = ref(false)
 
 const typeName = computed(() => types.find((option) => option.value === type.value)!.label)
-const categoryList = computed(() => (type.value === 'transfer' ? [] : categories[type.value]))
+const categoryList = computed(() =>
+  type.value === 'transfer' ? [] : categoryStore.ofType(type.value),
+)
 const choices = computed(() =>
   type.value === 'transfer'
     ? []
-    : gridChoices(categoryList.value, gridSize[type.value], category.value),
+    : gridChoices(categoryList.value, GRID_SIZE[type.value], category.value),
 )
 
 // Errors show from the first attempt to save.
@@ -147,15 +169,22 @@ function closePicker(confirmed?: IsoDate) {
   focusDate()
 }
 
-function pickCategory(key: string) {
-  category.value = key
+function pickShortcut(key?: string) {
+  category.value = choices.value.find((choice) => choice.key === key)
+}
+
+function pickCategory(choice: CategoryChoice) {
+  category.value = choice
   categoriesOpen.value = false
 }
 
 /** Nothing is stored yet: a valid form only shows the confirmation. */
 function save() {
   tried.value = true
-  const complete = type.value === 'transfer' ? !sameWallet.value : !!category.value
+  const complete =
+    type.value === 'transfer'
+      ? !!from.value && !sameWallet.value
+      : !!category.value && !!wallet.value
   savedMessage.value =
     amount.value && complete
       ? `${typeName.value} ${formatRupiah(amount.value)} saved · encrypted on this device`
@@ -256,8 +285,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         />
 
         <div v-if="type === 'transfer'" class="flex flex-col gap-4">
-          <WalletPicker v-model="from" label="From wallet" :wallets="wallets" />
-          <WalletPicker v-model="to" label="To wallet" :wallets="wallets" />
+          <WalletPicker
+            v-model="from"
+            label="From wallet"
+            :wallets="wallets"
+            :status="walletStore.status"
+            @retry="walletStore.load()"
+          />
+          <WalletPicker
+            v-model="to"
+            label="To wallet"
+            :wallets="wallets"
+            :status="walletStore.status"
+            @retry="walletStore.load()"
+          />
           <span
             v-if="sameWallet"
             role="alert"
@@ -268,17 +309,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         </div>
         <template v-else>
           <CategoryGrid
-            v-model="category"
+            :model-value="category?.key"
             :choices="choices"
+            :status="categoryStore.status"
             :more-open="categoriesOpen"
             :error="categoryError"
+            @update:model-value="pickShortcut"
             @more="categoriesOpen = true"
+            @retry="categoryStore.load()"
           />
           <WalletPicker
             v-model="wallet"
             label="Wallet"
             :wallets="wallets"
             :family-name="homeData.familyName"
+            :status="walletStore.status"
+            @retry="walletStore.load()"
           />
         </template>
 
@@ -349,7 +395,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       :open="categoriesOpen"
       :type-name="typeName"
       :categories="categoryList"
-      :selected="category"
+      :selected="category?.key"
       @select="pickCategory"
       @close="categoriesOpen = false"
     />

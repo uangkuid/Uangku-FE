@@ -1,0 +1,103 @@
+import { ACCOUNT, signIn } from './support/mockApi'
+import { test, expect } from './support/test'
+
+test('opens My Account over the screen and closes it with Escape', async ({ page }) => {
+  await signIn(page, '/wallets')
+  const opener = page.getByRole('button', { name: `Account, ${ACCOUNT.name}` })
+  // Opened from the keyboard: Safari on macOS doesn't focus a button that is clicked, so there
+  // would be no focus to return to.
+  await opener.press('Enter')
+
+  const sheet = page.getByRole('dialog', { name: 'My Account' })
+  await expect(sheet).toBeVisible()
+  await expect(page).toHaveURL((url) => url.pathname === '/wallets')
+  await expect(sheet.getByText(ACCOUNT.name, { exact: true })).toBeVisible()
+  await expect(sheet.getByText(ACCOUNT.email)).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Logout' })).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(opener).toBeFocused()
+})
+
+test('signs out from My Account and asks for the login again', async ({ page }) => {
+  const backend = await signIn(page, '/')
+  const logout = page.waitForRequest((request) => request.url().endsWith('/api/auth/logout'))
+
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  await page
+    .getByRole('dialog', { name: 'My Account' })
+    .getByRole('button', { name: 'Logout' })
+    .click()
+
+  expect((await logout).method()).toBe('POST')
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(backend.hasSession).toBe(false)
+
+  // The session is gone: a screen that needs one sends the browser back to the login.
+  await page.goto('/wallets')
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+})
+
+test('keeps the sheet open when signing out fails, and signs out on a second try', async ({
+  page,
+}) => {
+  await signIn(page, '/')
+  let attempts = 0
+  await page.route('**/api/auth/logout', (route) =>
+    ++attempts === 1
+      ? route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 500, message: 'Server error', data: null }),
+        })
+      : route.fallback(),
+  )
+
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'My Account' })
+  await sheet.getByRole('button', { name: 'Logout' }).click()
+
+  await expect(sheet.getByRole('alert')).toBeVisible()
+  await expect(page).toHaveURL((url) => url.pathname === '/')
+
+  await sheet.getByRole('button', { name: 'Logout' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+})
+
+test('tells the other tabs of the app that it signed out', async ({ page }) => {
+  await signIn(page, '/')
+  // A listening tab, as the app's own tabs are (the fake backend serves only this page).
+  const other = await page.context().newPage()
+  await other.goto('/login')
+  await other.evaluate(() => {
+    const received: unknown[] = []
+    ;(window as unknown as { received: unknown[] }).received = received
+    new BroadcastChannel('uangku-auth').onmessage = (event) => received.push(event.data)
+  })
+
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  await page
+    .getByRole('dialog', { name: 'My Account' })
+    .getByRole('button', { name: 'Logout' })
+    .click()
+
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect
+    .poll(() => other.evaluate(() => (window as unknown as { received: unknown[] }).received))
+    .toContainEqual({ type: 'logout' })
+})
+
+test('is a bottom sheet on a phone, and signs out from there too', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, '/')
+
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  const sheet = page.getByRole('dialog', { name: 'My Account' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByTestId('sheet-handle')).toBeVisible()
+
+  await sheet.getByRole('button', { name: 'Logout' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+})

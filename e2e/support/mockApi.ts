@@ -1,19 +1,27 @@
 import { expect, type Page } from '@playwright/test'
-import { UangkuCrypto } from '@uangku/core-crypto'
+import { EnvelopeContextInput, UangkuCrypto, type UnlockedSession } from '@uangku/core-crypto'
 
 /**
  * A fake Uangku backend for the e2e tests, served with `page.route`, so CI needs no server or
- * database. The account's keys are made with the real crypto library (at a low iteration count to
- * stay fast), so the browser runs the real login derivation and unwraps a real private key.
+ * database. The account's keys are made with the real crypto library, so the browser runs the real
+ * login derivation, unwraps real private keys and verifies
+ * real envelope v3 signatures. Ids are UUIDs, as envelope contexts require.
  */
 export const ACCOUNT = {
-  id: 'user-orata',
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   name: 'Orata',
   email: 'orata@email.com',
   password: 'example-password',
 }
 
-const ITERATIONS = 1000
+/** The id the fake backend gives an account made by sign-up. */
+export const NEW_ACCOUNT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+/**
+ * The library refuses fewer than 600 000 PBKDF2 rounds (a server cannot downgrade the derivation),
+ * so the fake account uses the real count too.
+ */
+const ITERATIONS = 600_000
 
 interface Keys {
   secretKey: string
@@ -21,6 +29,10 @@ interface Keys {
   authKey: string
   publicKey: string
   wrappedPrivateKey: string
+  signPublicKey: string
+  wrappedSignPrivateKey: string
+  /** Kept open (in this worker only) to seal and sign the account's wallets, as the app would. */
+  session: UnlockedSession
 }
 
 let keys: Promise<Keys> | null = null
@@ -33,41 +45,235 @@ export function accountKeys(): Promise<Keys> {
       null,
       ITERATIONS,
     )
-    registration.session.destroy()
     return {
       secretKey: registration.secretKey,
       salt: registration.saltBase64,
       authKey: registration.authKey,
       publicKey: registration.publicKeyBase64,
       wrappedPrivateKey: registration.wrappedPrivateKeyBase64,
+      signPublicKey: registration.signPublicKeyBase64,
+      wrappedSignPrivateKey: registration.wrappedSignPrivateKeyBase64,
+      session: registration.session,
     }
   })()
   return keys
 }
 
+/** A dot, as a `data:` URL: the built app's Content-Security-Policy lets it load. */
+const ICON =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+const CATEGORIES = [
+  ...['Salary', 'Bonus', 'Investment', 'Other Income'].map((name) => ['Income', name]),
+  ...[
+    'Beauty',
+    'Bills',
+    'Education',
+    'Entertainment',
+    'Food',
+    'Health',
+    'Others',
+    'Shopping',
+    'Transportation',
+  ].map((name) => ['Spending', name]),
+].map(([type, name], index) => ({
+  id: `category-${index}`,
+  name,
+  icon: ICON,
+  transaction_types: { id: `type-${type}`, name: type },
+}))
+
+/** The account's subcategories, by the name of their category. */
+const SUB_CATEGORIES: Record<string, string[]> = { Food: ['Coffee', 'Groceries'] }
+
+/** The account's personal wallets, in plaintext. `balance` null: no transaction yet. */
+export const CASH_ID = '11111111-1111-4111-8111-111111111111'
+export const JAGO_ID = '22222222-2222-4222-8222-222222222222'
+
+export const WALLETS = [
+  {
+    id: JAGO_ID,
+    name: 'Bank Jago',
+    amount: '500000',
+    balance: null,
+    created_at: '2026-11-02T09:00:00+07:00',
+  },
+  {
+    id: CASH_ID,
+    name: 'Cash',
+    amount: '0',
+    balance: '1250000',
+    created_at: '2026-11-01T09:00:00+07:00',
+  },
+]
+
+let sealedWallets: Promise<{ list: object[]; snapshots: Record<string, object | null> }> | null =
+  null
+
+/**
+ * The wallets as the backend keeps them: envelopes v3 sealed to the account's public key and signed
+ * by the account, for revision 1 (a snapshot for its number, also 1).
+ */
+function walletRecords() {
+  sealedWallets ??= (async () => {
+    const { publicKey, session } = await accountKeys()
+    const crypto = new UangkuCrypto()
+    const seal = (plaintext: string, table: string, id: string, field: string) =>
+      crypto.sealEnvelope(
+        session,
+        ACCOUNT.id,
+        publicKey,
+        new EnvelopeContextInput(table, id, field, id, 1),
+        plaintext,
+      )
+    const list = []
+    const snapshots: Record<string, object | null> = {}
+    for (const wallet of WALLETS) {
+      list.push({
+        id: wallet.id,
+        name: await seal(wallet.name, 'wallets', wallet.id, 'name'),
+        amount: await seal(wallet.amount, 'wallets', wallet.id, 'amount'),
+        revision: 1,
+        type: 'personal',
+        status: 'active',
+        created_at: wallet.created_at,
+        updated_at: wallet.created_at,
+      })
+      snapshots[wallet.id] = wallet.balance && {
+        id: `snapshot-${wallet.id}`,
+        wallet: wallet.id,
+        wallet_transaction: `transaction-${wallet.id}`,
+        balance: await seal(wallet.balance, 'wallet_snapshots', wallet.id, 'balance'),
+        revision: 1,
+      }
+    }
+    return { list, snapshots }
+  })()
+  return sealedWallets
+}
+
+/** The code the fake backend "emails" during sign-up. */
+export const SIGN_UP_CODE = '123456'
+
 export interface FakeBackend {
   /** Whether the browser holds a refresh cookie: a session that survives a reload. */
   hasSession: boolean
   logins: number
+  /** The bodies of the sign-up requests that created an account. */
+  registrations: Record<string, unknown>[]
+  /** The bodies of `POST /wallet`. */
+  createdWallets: Record<string, unknown>[]
 }
 
 /** Routes `/api/**` of this page to the fake backend. */
 export async function mockBackend(page: Page): Promise<FakeBackend> {
-  const { authKey, salt, publicKey, wrappedPrivateKey } = await accountKeys()
-  const backend: FakeBackend = { hasSession: false, logins: 0 }
+  const { authKey, salt, publicKey, wrappedPrivateKey, signPublicKey, wrappedSignPrivateKey } =
+    await accountKeys()
+  const sealed = await walletRecords()
+  // This page's own copy: a test that makes, renames or puts a wallet to sleep changes only this one.
+  const wallets = {
+    list: sealed.list.map((wallet) => ({ ...wallet }) as Record<string, unknown>),
+    snapshots: { ...sealed.snapshots },
+  }
+  const backend: FakeBackend = {
+    hasSession: false,
+    logins: 0,
+    registrations: [],
+    createdWallets: [],
+  }
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
-    const path = new URL(request.url()).pathname.replace(/^\/api/, '')
+    const url = new URL(request.url())
+    const path = url.pathname.replace(/^\/api/, '')
     const body = (request.postDataJSON() ?? {}) as Record<string, unknown>
-    const reply = (status: number, data: unknown, message = 'Success') =>
+    const reply = (status: number, data: unknown, message = 'Success', meta?: object) =>
       route.fulfill({
         status,
         contentType: 'application/json',
-        body: JSON.stringify({ status, message, data }),
+        body: JSON.stringify({ status, message, data, meta }),
       })
+    /** One page of ten, with the backend's wrong `total_page` for the categories. */
+    const replyPage = (items: unknown[]) => {
+      const page = Number(url.searchParams.get('page') ?? 1)
+      return reply(200, items.slice((page - 1) * 10, page * 10), 'Success', {
+        current_page: page,
+        total_data: items.length,
+        total_page: page,
+      })
+    }
+
+    const subCategoriesOf = /^\/categories\/([^/]+)$/.exec(path)
+    if (request.method() === 'GET' && subCategoriesOf) {
+      const parent = CATEGORIES.find((category) => category.id === subCategoriesOf[1])
+      const names = SUB_CATEGORIES[parent?.name ?? ''] ?? []
+      return replyPage(names.map((name) => ({ id: `${parent!.id}-${name}`, name, families: null })))
+    }
+
+    const snapshotOf = /^\/wallet\/([^/]+)\/snapshot$/.exec(path)
+    if (request.method() === 'GET' && snapshotOf) {
+      const snapshot = wallets.snapshots[snapshotOf[1]!]
+      return snapshot === undefined
+        ? reply(403, null, 'You not authorized to do this action!')
+        : reply(200, snapshot, 'Wallet snapshot data')
+    }
+
+    // Rename (`PUT /wallet/{id}`) and sleep (`POST /wallet/{id}/status`).
+    const walletOf = /^\/wallet\/([^/]+)(\/status)?$/.exec(path)
+    const renames = request.method() === 'PUT' && walletOf && !walletOf[2]
+    const setsStatus = request.method() === 'POST' && walletOf && walletOf[2]
+    if (renames || setsStatus) {
+      const known = wallets.list.find((wallet) => wallet.id === walletOf[1])
+      if (!known) return reply(403, null, 'You do not have admin access to this wallet!')
+      if (setsStatus) {
+        known.status = body.status
+        return reply(200, null, 'Success')
+      }
+      // Both envelopes are sealed again for the next revision; any other revision is a conflict.
+      const stored = known.revision as number
+      if (body.revision !== stored + 1) {
+        return reply(409, { revision: stored }, 'The wallet was changed by someone else.')
+      }
+      Object.assign(known, { name: body.name, amount: body.amount, revision: body.revision })
+      return reply(200, { id: known.id, revision: body.revision }, 'Wallet updated successfully.')
+    }
 
     switch (`${request.method()} ${path}`) {
+      case 'GET /wallet':
+        return replyPage(wallets.list)
+      case 'POST /wallet': {
+        // The id comes from the app (it is part of the envelopes' context); revision starts at 1.
+        backend.createdWallets.push(body)
+        const id = String(body.id)
+        const now = new Date().toISOString()
+        wallets.list.push({
+          id,
+          name: body.name,
+          amount: body.amount,
+          revision: 1,
+          type: 'personal',
+          status: 'active',
+          created_at: now,
+          updated_at: now,
+        })
+        wallets.snapshots[id] = null
+        return reply(201, { id, name: body.name, amount: body.amount, revision: 1 }, 'Success')
+      }
+      case 'GET /categories':
+        return replyPage(CATEGORIES)
+      case 'POST /auth/pre-register':
+        return body.email === ACCOUNT.email
+          ? reply(400, null, 'Email already taken!')
+          : reply(200, { email: body.email })
+      case 'POST /otp/send/register':
+        return body.email === ACCOUNT.email
+          ? reply(400, null, 'Pre-register expired please try again!')
+          : reply(200, { email: body.email, uuid: 'sign-up-uuid' })
+      case 'POST /auth/register':
+        if (body.otp !== SIGN_UP_CODE) return reply(409, null, 'Invalid OTP!')
+        backend.registrations.push(body)
+        backend.hasSession = true
+        return reply(201, { id: NEW_ACCOUNT_ID, token: 'access-token' })
       case 'POST /auth/salt':
         return reply(200, { salt, iterations: ITERATIONS })
       case 'POST /auth/login':
@@ -83,6 +289,8 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           token: 'access-token',
           public_key: publicKey,
           wrapped_private_key: wrappedPrivateKey,
+          sign_public_key: signPublicKey,
+          wrapped_sign_private_key: wrappedSignPrivateKey,
         })
       case 'POST /auth/refresh-token':
         return backend.hasSession

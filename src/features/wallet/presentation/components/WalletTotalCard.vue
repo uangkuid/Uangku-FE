@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
-import type { WalletAccount } from '@/features/wallet/data/prototype/wallets'
+import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import { formatRupiah } from '@/core/common/rupiah'
 
 const props = defineProps<{ wallets: WalletAccount[] }>()
@@ -12,22 +12,27 @@ function sum(wallets: WalletAccount[]) {
 }
 
 const total = computed(() => sum(props.wallets))
+// An account that has not joined a family shows only its personal wallets.
 const groups = computed(() =>
   [
     { name: 'Personal', wallets: props.wallets.filter((wallet) => !wallet.family) },
     { name: 'Family', wallets: props.wallets.filter((wallet) => wallet.family) },
-  ].map(({ name, wallets }) => {
-    const balance = sum(wallets)
-    return {
-      name,
-      count: wallets.length,
-      balance,
-      percent: total.value ? Math.round((balance / total.value) * 100) : 0,
-    }
-  }),
+  ]
+    .filter(({ name, wallets }) => name === 'Personal' || wallets.length)
+    .map(({ name, wallets }) => {
+      const balance = sum(wallets)
+      return {
+        name,
+        count: wallets.length,
+        balance,
+        percent: total.value ? Math.round((balance / total.value) * 100) : 0,
+      }
+    }),
 )
 const shares = computed(() =>
-  groups.value.map((group) => `${group.name} ${group.percent} percent`).join(', '),
+  total.value
+    ? groups.value.map((group) => `${group.name} ${group.percent} percent`).join(', ')
+    : 'No balance yet',
 )
 </script>
 
@@ -48,17 +53,28 @@ const shares = computed(() =>
     </div>
     <div class="relative flex flex-[0_1_460px] flex-col gap-3">
       <div role="img" :aria-label="shares" class="flex h-4 gap-1">
-        <div
-          class="min-w-2 rounded-l-corner-sm rounded-r-corner-xs bg-surface-container-lowest"
-          :style="{ flex: `${groups[0]!.percent} 1 0` }"
-        ></div>
-        <div
-          class="min-w-2 rounded-l-corner-xs rounded-r-corner-sm bg-tertiary-container"
-          :style="{ flex: `${groups[1]!.percent} 1 0` }"
-        ></div>
+        <!-- Nothing to share yet: an empty track. -->
+        <div v-if="!total" class="flex-1 rounded-corner-sm bg-surface-container-lowest/30"></div>
+        <template v-else>
+          <div
+            class="min-w-2 rounded-l-corner-sm bg-surface-container-lowest"
+            :class="groups.length > 1 ? 'rounded-r-corner-xs' : 'rounded-r-corner-sm'"
+            :style="{ flex: `${groups[0]!.percent} 1 0` }"
+          ></div>
+          <div
+            v-if="groups.length > 1"
+            class="min-w-2 rounded-l-corner-xs rounded-r-corner-sm bg-tertiary-container"
+            :style="{ flex: `${groups[1]!.percent} 1 0` }"
+          ></div>
+        </template>
       </div>
       <dl class="flex justify-between gap-4 tabular-nums">
-        <div v-for="group in groups" :key="group.name" class="flex flex-col last:text-right">
+        <div
+          v-for="group in groups"
+          :key="group.name"
+          class="flex flex-col"
+          :class="groups.length > 1 && 'last:text-right'"
+        >
           <dt class="text-body-small opacity-90">{{ group.name }} · {{ group.count }}</dt>
           <dd class="text-[18px] leading-6.5 font-bold">{{ formatRupiah(group.balance) }}</dd>
         </div>
