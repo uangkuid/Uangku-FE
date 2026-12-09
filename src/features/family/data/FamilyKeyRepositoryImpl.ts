@@ -242,8 +242,23 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     return {
       familyId,
       keyVersion: dto.key_version,
-      rotationRequired: this.followUps.get(owner.userId, familyId) !== null,
+      rotationRequired: this.owesFollowUp(owner, familyId, dto.key_version),
     }
+  }
+
+  /**
+   * Whether the rotation that removed someone still owes its follow-up. The debt was recorded for
+   * the version committed with the old candidate; any newer current version is the follow-up, even
+   * one whose commit answer never arrived, so the debt is settled then.
+   */
+  private owesFollowUp(owner: Owner, familyId: string, currentVersion: number): boolean {
+    const owed = this.followUps.get(owner.userId, familyId)
+    if (owed === null) return false
+    if (currentVersion > owed) {
+      this.followUps.clear(owner.userId, familyId)
+      return false
+    }
+    return true
   }
 
   /**
@@ -413,9 +428,11 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       await this.commit(owner, familyId, from, to, candidate, memberKeys, onProgress)
 
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
-      // A mark the browser refuses here is caught by the next open, which then refuses the version.
-      await this.watermark.raise(owner.userId, familyId, target)
+      // The commit landed, but without the mark an older `my-key` would pass the check later: the
+      // new key is not kept, and the failure is reported (the next open refuses it the same way).
+      const stored = await this.watermark.raise(owner.userId, familyId, target)
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
+      if (!stored) throw new FamilyKeyError({ reason: 'storageUnavailable' })
       familyKeyring.set(to)
       await this.dropCommittedCandidate(owner, familyId, target)
       return { keyVersion: target, dropped }

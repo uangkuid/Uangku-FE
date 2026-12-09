@@ -27,7 +27,8 @@ const storageKey = (ownerId: string, familyId: string) =>
 /**
  * One `localStorage` entry per account and family, so raising one family never rewrites another's.
  * Read, compare and write run inside a Web Lock shared by the origin's tabs, so two tabs raising the
- * same family cannot lower it (without Web Locks, only within this tab).
+ * same family cannot lower it. Without Web Locks (outside a secure context) nothing serializes the
+ * tabs, so no raise is reported as stored: the version is refused rather than possibly lowered.
  */
 export class LocalFamilyKeyWatermark implements FamilyKeyWatermark {
   get(ownerId: string, familyId: string): number {
@@ -35,22 +36,14 @@ export class LocalFamilyKeyWatermark implements FamilyKeyWatermark {
     return Number.isSafeInteger(value) && value > 0 ? value : 0
   }
 
-  raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean> {
-    return withWatermarkLock(async () => {
+  async raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean> {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+    if (!locks?.request) return false
+    return locks.request('uangku-family-key-version', async () => {
       if (this.get(ownerId, familyId) >= keyVersion) return true
       safeStorage.set(storageKey(ownerId, familyId), String(keyVersion))
       // `safeStorage` drops a refused write: read it back to know.
       return this.get(ownerId, familyId) >= keyVersion
-    })
+    }) as Promise<boolean>
   }
-}
-
-let fallbackTail: Promise<unknown> = Promise.resolve()
-
-function withWatermarkLock<T>(task: () => Promise<T>): Promise<T> {
-  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
-  if (locks?.request) return locks.request('uangku-family-key-version', task) as Promise<T>
-  const run = fallbackTail.then(task, task)
-  fallbackTail = run.catch(() => undefined)
-  return run
 }

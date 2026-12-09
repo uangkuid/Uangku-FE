@@ -363,7 +363,9 @@ Aturan yang dijaga core:
   - `my-key` yang versinya lebih rendah ditolak (`rolledBack`).
   - Membuka kandidat yang belum di-commit tidak menaikkan versi ini.
   - Kalau browser tidak mau menyimpannya, versi itu tidak diterima (`storageUnavailable`). Pengecekan
-    tidak dilewati diam-diam.
+    tidak dilewati diam-diam. Ini berlaku juga setelah commit rotasi.
+  - Tanpa Web Locks (di luar secure context) tab-tab tidak bisa diserialkan, jadi versi juga tidak
+    diterima.
 - **Kandidat rotasi** disimpan di IndexedDB (`uangku-family` / `rotation-candidates`) **sebelum**
   record pertama diunggah.
   - Kandidat yang sama dipakai lagi untuk setiap percobaan di versi itu, termasuk setelah abort,
@@ -919,7 +921,8 @@ ditindaklanjuti user dilempar sebagai `FamilyKeyError` dengan `failure.reason`.
        backend belum mengikat record yang di-stage ke kandidat tertentu.
    - `storageUnavailable`: browser menolak menyimpan data anti-rollback, jadi versi tidak diterima.
    - `openFamilyKey` mengembalikan `rotationRequired: true` kalau rotasi lanjutan setelah mengeluarkan
-     anggota belum selesai. Panggil `rotateFamilyKey` lagi.
+     anggota belum selesai. Panggil `rotateFamilyKey` lagi. Begitu `my-key` sudah di versi yang lebih
+     baru (misalnya commit lanjutan masuk tapi jawabannya hilang), tanda ini dihapus sendiri.
    - `unverifiedRecord`: rotasi sudah di-abort. Record itu perlu disegel ulang lewat §7.3 BE.
    - `rotationCancelled`: revoke, leave, atau kedaluwarsa membatalkan rotasi. Coba lagi.
    - `rotatedAgain: true`: kandidat tersimpan masih memuat anggota yang sudah keluar, jadi sudah

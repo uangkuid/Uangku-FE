@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installFakeWebLocks } from './fakeWebLocks'
 import { createPinia, setActivePinia } from 'pinia'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
 import { LocalKeyPinStore } from '@/core/crypto/keyPins'
@@ -97,7 +98,11 @@ const USERS: Record<string, { publicKey: string; signPublicKey: string; safetyNu
 }
 const signKeyOf = (userId: string) => USERS[userId]?.signPublicKey
 
-const lib = vi.hoisted(() => ({ rotations: 0 }))
+const lib = vi.hoisted(() => ({
+  rotations: 0,
+  /** When set, opening a wrap of this version waits for it. */
+  hold: null as { keyVersion: number; until: Promise<void> } | null,
+}))
 
 function fakeKey(familyId: string, keyVersion: number, publicKeyBase64: string) {
   const key = {
@@ -164,6 +169,7 @@ vi.mock('@/core/crypto/uangkuCrypto', async () => {
         wrap: string,
         signKeys: string[],
       ) => {
+        if (lib.hold?.keyVersion === keyVersion) await lib.hold.until
         const [, kid, recipient, ctx, plaintext] = wrap.split('~')
         if (
           recipient !== 'PUB' ||
@@ -404,6 +410,7 @@ let candidates: MemoryCandidates
 let pins: LocalKeyPinStore
 let watermark: LocalFamilyKeyWatermark
 let repository: FamilyKeyRepositoryImpl
+let removeLocks: () => void
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -411,6 +418,8 @@ beforeEach(() => {
   localStorage.clear()
   keys.unlocked = true
   lib.rotations = 0
+  lib.hold = null
+  removeLocks = installFakeWebLocks()
   familyKeyring.clear()
 
   server.keyVersion = 1
@@ -438,6 +447,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  removeLocks()
   vi.unstubAllGlobals()
 })
 
@@ -483,13 +493,24 @@ describe('openFamilyKey', () => {
     expect(familyKeyring.get(FAMILY)).toBeNull()
   })
 
-  it('refuses a version accepted elsewhere while the wrap was opening', async () => {
-    const opening = repository.openFamilyKey(FAMILY)
-    // Another open of the same family accepts version 2 before this one finishes.
-    await watermark.raise(ME, FAMILY, 2)
+  it('keeps the newer key when an older open finishes after it', async () => {
+    let release!: () => void
+    lib.hold = { keyVersion: 1, until: new Promise<void>((resolve) => (release = resolve)) }
+    // The older open reads `my-key` at version 1, then waits while opening the wrap.
+    const older = repository.openFamilyKey(FAMILY).catch((e) => e)
+    await vi.waitFor(() => expect(server.calls).toContain(`GET /family/${FAMILY}/my-key`))
 
-    expect(failureOf(await opening.catch((e) => e))).toMatchObject({ reason: 'rolledBack' })
-    expect(familyKeyring.get(FAMILY)).toBeNull()
+    // Meanwhile the family rotated, and a newer open accepts version 2 and installs it.
+    server.keyVersion = 2
+    server.publicKey = 'FAM_2'
+    server.wraps.set(ME, wrapOf(ME, ME, 2, 'FAM_2'))
+    await expect(repository.openFamilyKey(FAMILY)).resolves.toMatchObject({ keyVersion: 2 })
+    const newer = familyKeyring.get(FAMILY)
+
+    release()
+    expect(failureOf(await older)).toMatchObject({ reason: 'rolledBack', served: 1, accepted: 2 })
+    expect(familyKeyring.get(FAMILY)).toBe(newer)
+    expect(newer?.keyVersion).toBe(2)
   })
 
   it('does not accept a version the browser will not record', async () => {
@@ -753,6 +774,56 @@ describe('rotateFamilyKey', () => {
       keyVersion: 3,
       rotationRequired: false,
     })
+  })
+
+  it('settles the owed follow-up when its commit landed but the answer was lost', async () => {
+    server.records = [record('families', FAMILY, 'name', FAMILY, ME, 'Keluarga')]
+    await candidates.put(ME, {
+      familyId: FAMILY,
+      keyVersion: 2,
+      publicKey: 'CANDIDATE',
+      memberKeys: [wrapOf(ME, ME, 2, 'CANDIDATE'), wrapOf(ME, MEMBER, 2, 'CANDIDATE')],
+    })
+    // Both commits reach the server; the answer to the second (the follow-up) never arrives.
+    let commits = 0
+    stubFetch((url, init) => {
+      const answer = handle(url, init)
+      const isCommit = (init.method ?? 'GET') === 'POST' && url.endsWith('/rotation/commit')
+      return isCommit && ++commits === 2 ? new Error('offline') : answer
+    })
+
+    await expect(repository.rotateFamilyKey(FAMILY, [])).rejects.toBeInstanceOf(Error)
+    expect(server.keyVersion).toBe(3)
+
+    await expect(repository.openFamilyKey(FAMILY)).resolves.toMatchObject({
+      keyVersion: 3,
+      rotationRequired: false,
+    })
+    expect(lib.rotations).toBe(1)
+  })
+
+  it('keeps no committed key the browser will not mark as accepted', async () => {
+    await verify(MEMBER)
+    let accepted = 0
+    const refusing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      // Version 1 is recorded when opened; the commit's version 2 is refused.
+      watermark: {
+        get: () => accepted,
+        raise: async (_owner, _family, keyVersion) => {
+          if (keyVersion > 1) return false
+          accepted = Math.max(accepted, keyVersion)
+          return true
+        },
+      },
+    })
+
+    const result = await refusing.rotateFamilyKey(FAMILY, [MEMBER]).catch((e) => e)
+
+    expect(failureOf(result)).toEqual({ reason: 'storageUnavailable' })
+    expect(server.keyVersion).toBe(2)
+    expect(familyKeyring.get(FAMILY)?.keyVersion).not.toBe(2)
   })
 
   it('never commits after the keys changed under it', async () => {
