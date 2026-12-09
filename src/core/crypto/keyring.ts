@@ -1,4 +1,5 @@
 import type { UnlockedSession } from '@uangku/core-crypto'
+import { familyKeyring } from './familyKeyring'
 
 let session: UnlockedSession | null = null
 let userId: string | null = null
@@ -15,6 +16,8 @@ export const keyring = {
   /** Keeps the unlocked session and the id of the user it belongs to (the `kid` of what they sign). */
   set(next: UnlockedSession, nextUserId: string) {
     if (session && session !== next) session.destroy()
+    // Family keys were opened with the previous user's keys: another account starts without them.
+    if (userId !== nextUserId) familyKeyring.clear()
     session = next
     userId = nextUserId
   },
@@ -31,8 +34,9 @@ export const keyring = {
     return session !== null && !session.isDestroyed
   },
 
-  /** Wipes the keys: on sign-out, account switch, or a sign-out in another tab. */
+  /** Wipes the keys, family keys included: on sign-out, account switch, or a sign-out in another tab. */
   clear() {
+    familyKeyring.clear()
     session?.destroy()
     session = null
     userId = null
