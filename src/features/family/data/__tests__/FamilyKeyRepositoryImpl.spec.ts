@@ -858,6 +858,36 @@ describe('rotateFamilyKey', () => {
     expect(await candidates.get(ME, FAMILY)).toEqual(successor)
   })
 
+  it('still refuses the former key here after the browser refused to mark the commit', async () => {
+    await verify(MEMBER)
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key.startsWith('uangku.family-key-version.') && value === '2') {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      }
+      setItem.call(this, key, value)
+    })
+
+    const result = await repository.rotateFamilyKey(FAMILY, [MEMBER]).catch((e) => e)
+    expect(failureOf(result)).toEqual({ reason: 'storageUnavailable' })
+    expect(server.keyVersion).toBe(2)
+
+    // A server replaying the former version 1 wrap is refused for the rest of this page.
+    server.keyVersion = 1
+    server.publicKey = 'FAM_1'
+    server.wraps.set(ME, wrapOf(ME, ME, 1, 'FAM_1'))
+    expect(failureOf(await repository.openFamilyKey(FAMILY).catch((e) => e))).toEqual({
+      reason: 'rolledBack',
+      served: 1,
+      accepted: 2,
+    })
+    vi.restoreAllMocks()
+  })
+
   it('keeps no committed key the browser will not mark as accepted', async () => {
     await verify(MEMBER)
     let accepted = 0

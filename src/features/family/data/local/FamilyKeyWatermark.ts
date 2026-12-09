@@ -29,21 +29,34 @@ const storageKey = (ownerId: string, familyId: string) =>
  * Read, compare and write run inside a Web Lock shared by the origin's tabs, so two tabs raising the
  * same family cannot lower it. Without Web Locks (outside a secure context) nothing serializes the
  * tabs, so no raise is reported as stored: the version is refused rather than possibly lowered.
+ *
+ * Every raise is also kept in memory for the life of this page, stored or not. A rotation whose
+ * commit landed while the browser refused the mark therefore still refuses the former version here,
+ * a replayed `my-key` included, until a reload (where only what was stored is left).
  */
 export class LocalFamilyKeyWatermark implements FamilyKeyWatermark {
+  private readonly inMemory = new Map<string, number>()
+
   get(ownerId: string, familyId: string): number {
-    const value = Number(safeStorage.get(storageKey(ownerId, familyId)))
-    return Number.isSafeInteger(value) && value > 0 ? value : 0
+    const key = storageKey(ownerId, familyId)
+    return Math.max(this.stored(key), this.inMemory.get(key) ?? 0)
   }
 
   async raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean> {
+    const key = storageKey(ownerId, familyId)
+    if ((this.inMemory.get(key) ?? 0) < keyVersion) this.inMemory.set(key, keyVersion)
     const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
     if (!locks?.request) return false
     return locks.request('uangku-family-key-version', async () => {
-      if (this.get(ownerId, familyId) >= keyVersion) return true
-      safeStorage.set(storageKey(ownerId, familyId), String(keyVersion))
+      if (this.stored(key) >= keyVersion) return true
+      safeStorage.set(key, String(keyVersion))
       // `safeStorage` drops a refused write: read it back to know.
-      return this.get(ownerId, familyId) >= keyVersion
+      return this.stored(key) >= keyVersion
     }) as Promise<boolean>
+  }
+
+  private stored(key: string): number {
+    const value = Number(safeStorage.get(key))
+    return Number.isSafeInteger(value) && value > 0 ? value : 0
   }
 }
