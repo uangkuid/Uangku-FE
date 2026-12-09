@@ -181,14 +181,14 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       const first = await this.rotateOnce(owner, familyId, kept, onProgress)
       if (!first.dropped) {
         // Any rotation with a fresh candidate is the follow-up an earlier run may still owe.
-        await this.followUps.clear(owner.userId, familyId, first.keyVersion)
+        await this.followUps.clear(owner.userId, familyId, first.committed)
         return { keyVersion: first.keyVersion, rotatedAgain: false }
       }
       // The saved candidate still held a wrap for someone who is gone: what was sealed under it may
       // be readable by them, so rotate once more with a fresh candidate (revoke first, then rotate).
       // That debt was saved before the commit, so a closed tab still reports it (`rotationRequired`).
       const second = await this.rotateOnce(owner, familyId, kept, onProgress)
-      await this.followUps.clear(owner.userId, familyId, second.keyVersion)
+      await this.followUps.clear(owner.userId, familyId, second.committed)
       return { keyVersion: second.keyVersion, rotatedAgain: true }
     })
   }
@@ -349,7 +349,7 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     familyId: string,
     memberIds: string[],
     onProgress?: (progress: RotationProgress) => void,
-  ): Promise<{ keyVersion: number; dropped: boolean }> {
+  ): Promise<{ committed: number; keyVersion: number; dropped: boolean }> {
     await this.openCurrent(owner, familyId)
     const from = requireKey(familyId)
     const target = from.keyVersion + 1
@@ -424,7 +424,9 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       if (target >= this.watermark.get(owner.userId, familyId)) familyKeyring.set(to)
       else to.destroy()
       await this.dropCommittedCandidate(owner, familyId, target)
-      return { keyVersion: target, dropped }
+      // `committed` is what this run published; `keyVersion` is the version current here now.
+      const current = familyKeyring.get(familyId)?.keyVersion ?? target
+      return { committed: target, keyVersion: Math.max(current, target), dropped }
     } catch (error) {
       if (familyKeyring.get(familyId) !== to) to.destroy()
       if (error instanceof FamilyKeyError && error.failure.reason === 'unverifiedRecord') {

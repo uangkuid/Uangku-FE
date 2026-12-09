@@ -53,7 +53,8 @@ export interface KeyPinStore {
 
   /**
    * Marks the pinned keys `verified` after the user compared `safetyNumber` with the person. Returns
-   * false, changing nothing, when it is not the safety number of the keys pinned now.
+   * false, changing nothing, when it is not the safety number of the keys pinned now, and false
+   * when the browser would not store the verification (a later grant would not trust them).
    */
   verify(ownerId: string, userId: string, safetyNumber: string): boolean
 
@@ -100,7 +101,8 @@ export class LocalKeyPinStore implements KeyPinStore {
     if (!pin || digitsOf(pin.safetyNumber) !== digitsOf(safetyNumber)) return false
     table[userId] = { ...pin, status: 'verified' }
     write(ownerId, table)
-    return true
+    // `safeStorage` drops a refused write: success means a later grant or rotation will see it.
+    return this.get(ownerId, userId)?.status === 'verified'
   }
 
   signKeysOf(ownerId: string, userId: string): string[] {

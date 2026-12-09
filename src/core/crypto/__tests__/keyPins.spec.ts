@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalKeyPinStore } from '../keyPins'
 
 const OWNER = 'owner-1'
@@ -16,6 +16,7 @@ describe('LocalKeyPinStore', () => {
     localStorage.clear()
     pins = new LocalKeyPinStore()
   })
+  afterEach(() => vi.restoreAllMocks())
 
   it('pins keys seen for the first time as unverified, trusting none of them', () => {
     expect(pins.observe(OWNER, keysOf(1)).status).toBe('unverified')
@@ -28,6 +29,16 @@ describe('LocalKeyPinStore', () => {
     expect(pins.verify(OWNER, 'member-1', '11111\n22221')).toBe(true)
     expect(pins.get(OWNER, 'member-1')?.status).toBe('verified')
     expect(pins.signKeysOf(OWNER, 'member-1')).toEqual(['SIGN_1'])
+  })
+
+  it('reports no verification the browser would not store', () => {
+    pins.observe(OWNER, keysOf(1))
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    })
+
+    expect(pins.verify(OWNER, 'member-1', keysOf(1).safetyNumber)).toBe(false)
+    expect(pins.signKeysOf(OWNER, 'member-1')).toEqual([])
   })
 
   it('refuses a safety number that is not the pinned one', () => {

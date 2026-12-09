@@ -835,9 +835,12 @@ describe('rotateFamilyKey', () => {
       },
     })
 
-    await expect(racing.rotateFamilyKey(FAMILY, [MEMBER])).resolves.toMatchObject({
-      keyVersion: 2,
+    // The result reports the version current here, not the older one this run committed.
+    await expect(racing.rotateFamilyKey(FAMILY, [MEMBER])).resolves.toEqual({
+      keyVersion: 3,
+      rotatedAgain: false,
     })
+    expect(server.keyVersion).toBe(2)
     expect(familyKeyring.get(FAMILY)).toBe(newer)
   })
 
