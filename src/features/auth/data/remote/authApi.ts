@@ -1,6 +1,14 @@
 import { apiRequest } from '@/core/network/apiClient'
 import { sendRequest, WEB_CLIENT_HEADERS } from '@/core/network/http'
-import type { CodeDto, LoginDto, RegisterDto, RegisterRequestDto, SaltDto, UserDto } from './dto'
+import type {
+  AvatarDto,
+  CodeDto,
+  LoginDto,
+  RegisterDto,
+  RegisterRequestDto,
+  SaltDto,
+  UserDto,
+} from './dto'
 
 /** The auth endpoints, like a Retrofit service interface. */
 export const authApi = {
@@ -44,6 +52,13 @@ export const authApi = {
 export const userApi = {
   profile() {
     return apiRequest<UserDto>('/user')
+  },
+
+  /** `POST /user/avatar`: the picture is the `avatar` field of a multipart form (§4.8). */
+  uploadAvatar(photo: Blob) {
+    const form = new FormData()
+    form.append('avatar', photo, 'avatar.jpg')
+    return apiRequest<AvatarDto>('/user/avatar', { method: 'POST', body: form })
   },
 
   /** With an explicit token and no automatic refresh, for use inside the auth lock. */

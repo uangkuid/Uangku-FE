@@ -39,6 +39,12 @@ export const useSessionStore = defineStore('session', () => {
     status.value = 'unlocked'
   }
 
+  /** Shows a new profile photo; ignored when the session belongs to another user by now. */
+  function setAvatar(userId: string, avatar: string) {
+    if (user.value?.id !== userId) return
+    user.value = { ...user.value, avatar }
+  }
+
   /** Ends the session in this tab: drops the token, the profile and the keys. */
   function clear(reason: string | null = null) {
     keyring.clear()
@@ -54,5 +60,16 @@ export const useSessionStore = defineStore('session', () => {
     status.value = 'unknown'
   }
 
-  return { status, accessToken, user, notice, setAccessToken, lock, unlock, clear, reset }
+  return {
+    status,
+    accessToken,
+    user,
+    notice,
+    setAccessToken,
+    lock,
+    unlock,
+    setAvatar,
+    clear,
+    reset,
+  }
 })

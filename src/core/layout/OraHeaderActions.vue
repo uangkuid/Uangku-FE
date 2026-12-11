@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import IconBell from '@/core/designsystem/icons/IconBell.vue'
+import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
 import OraBadge from '@/core/designsystem/badge/OraBadge.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import { useAccountSheetStore } from '@/core/layout/accountSheet'
@@ -41,7 +42,12 @@ const initials = computed(() => userInitials(name.value))
       aria-haspopup="dialog"
       @click="accountSheet.open()"
     >
-      <span aria-hidden="true" class="text-title-medium font-semibold">{{ initials }}</span>
+      <OraAvatar
+        :initials="initials"
+        :src="session.user?.avatar"
+        size="sm"
+        class="size-full! bg-transparent! text-title-medium! font-semibold! text-on-primary-container!"
+      />
     </OraIconButton>
   </div>
 </template>

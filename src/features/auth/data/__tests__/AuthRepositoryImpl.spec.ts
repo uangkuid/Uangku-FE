@@ -264,3 +264,59 @@ describe('signOut', () => {
     expect(useSessionStore().status).toBe('locked')
   })
 })
+
+describe('updateAvatar', () => {
+  const photo = new Blob(['x'], { type: 'image/jpeg' })
+
+  function signedIn() {
+    const session = useSessionStore()
+    session.setAccessToken('access')
+    session.unlock({
+      id: 'u1',
+      name: 'Budi',
+      email: 'budi@uangku.id',
+      avatar: null,
+      isPinEnabled: false,
+      family: null,
+    })
+  }
+
+  it('posts the photo as the avatar field and shows the URL it gets back', async () => {
+    signedIn()
+    const fetchMock = backend({
+      '/user/avatar': { body: envelope({ avatar: 'https://files/a.jpg' }) },
+    })
+
+    const url = await new AuthRepositoryImpl().updateAvatar(photo)
+
+    expect(url).toBe('https://files/a.jpg')
+    const [path, init = {}] = fetchMock.mock.calls[0]!
+    expect(path).toBe('/api/user/avatar')
+    expect(init.method).toBe('POST')
+    expect((init.body as FormData).get('avatar')).toBeInstanceOf(Blob)
+    expect(headersOf(init)['Authorization']).toBe('Bearer access')
+    expect(headersOf(init)).not.toHaveProperty('Content-Type')
+    expect(useSessionStore().user?.avatar).toBe('https://files/a.jpg')
+  })
+
+  it.each([400, 413])('reads a %i as a photo the server refused', async (status) => {
+    signedIn()
+    backend({
+      '/user/avatar': { status, body: envelope({ avatar: ['too big'] }, status, 'Failed') },
+    })
+
+    await expect(new AuthRepositoryImpl().updateAvatar(photo)).rejects.toEqual(
+      new AuthFailure({ kind: 'invalidPhoto' }),
+    )
+    expect(useSessionStore().user?.avatar).toBeNull()
+  })
+
+  it('reads a server that cannot be reached as unreachable', async () => {
+    signedIn()
+    backend({ '/user/avatar': { status: 502, body: null } })
+
+    await expect(new AuthRepositoryImpl().updateAvatar(photo)).rejects.toEqual(
+      new AuthFailure({ kind: 'unreachable' }),
+    )
+  })
+})

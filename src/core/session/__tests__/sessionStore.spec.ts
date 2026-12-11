@@ -1,0 +1,36 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import type { User } from '@/core/model'
+import { useSessionStore } from '../sessionStore'
+
+const USER: User = {
+  id: 'u1',
+  name: 'Budi',
+  email: 'budi@uangku.com',
+  avatar: null,
+  isPinEnabled: false,
+  family: null,
+}
+
+beforeEach(() => setActivePinia(createPinia()))
+
+describe('sessionStore.setAvatar', () => {
+  it('shows the new picture without changing the rest of the session', () => {
+    const session = useSessionStore()
+    session.unlock(USER)
+
+    session.setAvatar('u1', 'https://files/a.jpg')
+
+    expect(session.user).toEqual({ ...USER, avatar: 'https://files/a.jpg' })
+    expect(session.status).toBe('unlocked')
+  })
+
+  it('ignores a picture for a user who is no longer signed in', () => {
+    const session = useSessionStore()
+    session.unlock({ ...USER, id: 'u2' })
+
+    session.setAvatar('u1', 'https://files/a.jpg')
+
+    expect(session.user?.avatar).toBeNull()
+  })
+})

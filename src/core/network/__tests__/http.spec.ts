@@ -45,6 +45,18 @@ describe('sendRequest', () => {
     })
   })
 
+  it('sends a FormData as it is, without a Content-Type of its own', async () => {
+    const fetchMock = stubFetch(() => ({ body: envelope(null) }))
+    const form = new FormData()
+    form.append('avatar', new Blob(['x'], { type: 'image/jpeg' }), 'avatar.jpg')
+
+    await sendRequest('/user/avatar', { method: 'POST', body: form })
+
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(init?.body).toBe(form)
+    expect(headersOf(init)).not.toHaveProperty('Content-Type')
+  })
+
   it('fails with the HTTP status and the field errors of a validation error', async () => {
     stubFetch(() => ({ status: 400, body: envelope({ email: ['required'] }, 400, 'Failed') }))
 

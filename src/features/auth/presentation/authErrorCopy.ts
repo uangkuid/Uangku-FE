@@ -36,6 +36,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return "The Secret Key saved on this device can't be read anymore. Enter it again."
     case 'unsupportedBrowser':
       return "This browser can't unlock your data. Open Uangku over HTTPS in an up-to-date browser."
+    case 'invalidPhoto':
+      return "That photo couldn't be used. Try another one."
     case 'unexpected':
       return 'Something went wrong. Try again.'
   }

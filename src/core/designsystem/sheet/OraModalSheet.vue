@@ -12,6 +12,11 @@ const props = defineProps<{
   closeLabel?: string
   /** A dialog is on top: the sheet dims and stops reacting. */
   covered?: boolean
+  /**
+   * Another sheet is stacked beside or over this one, like the category list over the new
+   * transaction form: this one steps back, smaller and shifted, so that it still shows.
+   */
+  receded?: boolean
   /** Takes focus on close when the control that opened the sheet is gone, e.g. the page heading. */
   returnFocus?: HTMLElement | null
 }>()
@@ -83,7 +88,8 @@ watch(
       :overline="overline"
       :covered="covered"
       tabindex="-1"
-      class="w-[min(480px,calc(100%-32px))] outline-none [transition:translate_var(--motion-default-spatial),transform_var(--motion-default-spatial)] max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
+      class="w-[min(480px,calc(100%-32px))] [transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial)] outline-none max-sm:origin-top max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:origin-right sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
+      :class="receded && 'max-sm:scale-95 sm:-translate-x-10 sm:scale-94'"
       @dismiss="emit('close')"
     >
       <template #title-end><slot name="title-end" /></template>

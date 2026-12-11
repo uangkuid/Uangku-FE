@@ -163,7 +163,13 @@ export interface FakeBackend {
   registrations: Record<string, unknown>[]
   /** The bodies of `POST /wallet`. */
   createdWallets: Record<string, unknown>[]
+  /** The `POST /user/avatar` requests: their content type and size. */
+  avatarUploads: { contentType: string; size: number }[]
 }
+
+/** The URL the fake backend serves a new avatar from: a 1x1 PNG, which the CSP allows (`data:`). */
+export const AVATAR_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQS7kDAAICAV9Hfkh8AAAAAElFTkSuQmCC'
 
 /** Routes `/api/**` of this page to the fake backend. */
 export async function mockBackend(page: Page): Promise<FakeBackend> {
@@ -180,13 +186,18 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     logins: 0,
     registrations: [],
     createdWallets: [],
+    avatarUploads: [],
   }
+  // The avatar a `GET /user` answers with: none until one is uploaded.
+  let avatar: string | null = null
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace(/^\/api/, '')
-    const body = (request.postDataJSON() ?? {}) as Record<string, unknown>
+    const isMultipart = (request.headers()['content-type'] ?? '').startsWith('multipart/')
+    // A multipart body (the avatar) is not JSON.
+    const body = (isMultipart ? {} : (request.postDataJSON() ?? {})) as Record<string, unknown>
     const reply = (status: number, data: unknown, message = 'Success', meta?: object) =>
       route.fulfill({
         status,
@@ -299,12 +310,19 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       case 'POST /auth/logout':
         backend.hasSession = false
         return reply(200, null)
+      case 'POST /user/avatar':
+        backend.avatarUploads.push({
+          contentType: request.headers()['content-type'] ?? '',
+          size: request.postDataBuffer()?.length ?? 0,
+        })
+        avatar = AVATAR_URL
+        return reply(200, { avatar }, 'Success to update user avatar')
       case 'GET /user':
         return reply(200, {
           id: ACCOUNT.id,
           name: ACCOUNT.name,
           email: ACCOUNT.email,
-          avatar: null,
+          avatar,
           config: { is_pin_enabled: 0, start_date_month: null },
           family: null,
         })

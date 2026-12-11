@@ -28,6 +28,14 @@ export function toRegistrationError(error: unknown): AuthError {
   return { kind: error.data === null ? 'codeExpired' : 'unexpected' }
 }
 
+/** Maps a failed `POST /user/avatar`: 400 and 413 are the server refusing the picture (§4.8). */
+export function toPhotoError(error: unknown): AuthError {
+  if (error instanceof ApiError && [400, 413, 422].includes(error.status)) {
+    return { kind: 'invalidPhoto' }
+  }
+  return toAuthError(error)
+}
+
 export function toUser(dto: UserDto): User {
   return {
     id: dto.id,

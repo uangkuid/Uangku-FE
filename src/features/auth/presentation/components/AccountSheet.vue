@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId, type Component } from 'vue'
+import { computed, useId, useTemplateRef, type Component } from 'vue'
 import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
 import IconCalendar from '@/core/designsystem/icons/IconCalendar.vue'
@@ -16,11 +16,16 @@ import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
 import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import OraListItem from '@/core/designsystem/list/OraListItem.vue'
+import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
+import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { userInitials } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
+import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
+import PhotoCropSheet from './PhotoCropSheet.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -57,6 +62,29 @@ const pinLabelId = useId()
 // Shared with every sheet that is opened, so that a sign-out started from a sheet that has since
 // been closed still shows as pending, or as failed, in the next one.
 const { logout: onLogout, pending: busy, failure } = useLogout()
+
+// The photo: pick a file, crop it in a second sheet, upload the crop.
+const { pending: photoPending, failure: photoFailure, fail: failPhoto } = useChangePhoto()
+const fileInput = useTemplateRef('fileInput')
+const crop = useOverlay<ImageBitmap>()
+
+async function onPhotoPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  // Cleared so that picking the same file again still fires `change`.
+  input.value = ''
+  if (!file) return
+  failPhoto('')
+  if (!PHOTO_TYPES.includes(file.type)) {
+    failPhoto('Choose a JPEG, PNG or GIF photo.')
+    return
+  }
+  try {
+    crop.open(await decodePhoto(file))
+  } catch {
+    failPhoto("That file couldn't be read as a photo. Try another one.")
+  }
+}
 </script>
 
 <!--
@@ -64,22 +92,43 @@ const { logout: onLogout, pending: busy, failure } = useLogout()
   phone) that the header's account button opens. Only Logout does anything yet.
 -->
 <template>
-  <OraModalSheet title="My Account" overline="" @close="emit('close')">
+  <OraModalSheet
+    title="My Account"
+    overline=""
+    :covered="crop.isOpen"
+    :receded="crop.isOpen"
+    @close="emit('close')"
+  >
     <div class="flex flex-col gap-4 px-7 pt-2 pb-6">
       <div class="flex items-center gap-4">
-        <!-- The camera badge is the design's cue for changing the photo; there is no upload yet. -->
         <span class="relative flex-none">
           <OraAvatar
             :initials="userInitials(user?.name ?? '')"
+            :src="user?.avatar"
             size="md"
             class="size-18! text-[24px]!"
+            :class="photoPending && 'opacity-50'"
           />
-          <span
-            aria-hidden="true"
-            class="absolute right-0 bottom-0 flex size-6.5 items-center justify-center rounded-full border-2 border-surface-container-low bg-logo-blue text-on-logo-blue"
+          <button
+            type="button"
+            aria-label="Change photo"
+            :disabled="photoPending"
+            :aria-busy="photoPending"
+            class="focus-ring absolute right-0 bottom-0 flex size-6.5 items-center justify-center rounded-full border-2 border-surface-container-low bg-logo-blue text-on-logo-blue"
+            @click="fileInput?.click()"
           >
             <IconCamera class="size-4" />
-          </span>
+          </button>
+          <input
+            ref="fileInput"
+            type="file"
+            :accept="PHOTO_TYPES.join(',')"
+            tabindex="-1"
+            aria-hidden="true"
+            class="sr-only"
+            data-testid="photo-input"
+            @change="onPhotoPicked"
+          />
         </span>
         <div class="flex min-w-0 flex-col gap-0.5">
           <span class="truncate text-title-medium font-semibold">{{ user?.name }}</span>
@@ -143,9 +192,20 @@ const { logout: onLogout, pending: busy, failure } = useLogout()
         </OraListItem>
       </OraList>
 
+      <p v-if="photoFailure" role="alert" class="text-body-medium text-error">
+        {{ photoFailure }}
+      </p>
       <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
 
       <p class="text-center text-body-small text-on-surface-variant">{{ APP_VERSION }}</p>
     </div>
+
+    <OraOverlay>
+      <PhotoCropSheet
+        v-if="crop.isOpen && crop.payload"
+        :image="crop.payload"
+        @close="crop.close()"
+      />
+    </OraOverlay>
   </OraModalSheet>
 </template>

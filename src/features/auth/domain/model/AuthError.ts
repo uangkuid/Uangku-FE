@@ -19,6 +19,8 @@ export type AuthError =
   | { kind: 'savedSecretKeyLost' }
   /** The browser lacks WebCrypto, e.g. the app is served over http from a non-localhost address. */
   | { kind: 'unsupportedBrowser' }
+  /** Profile photo: the server refused the picture (not an image it accepts, or too large). */
+  | { kind: 'invalidPhoto' }
   | { kind: 'unexpected' }
 
 /** Thrown by the auth use cases and repositories, like a sealed exception class on Android. */

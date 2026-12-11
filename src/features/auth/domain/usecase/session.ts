@@ -14,6 +14,11 @@ export function signOutUseCase(auth: AuthRepository) {
   return (): Promise<void> => auth.signOut()
 }
 
+/** Uploads the user's profile photo (already cropped) and returns the URL it is served from. */
+export function updateAvatarUseCase(auth: AuthRepository) {
+  return (photo: Blob): Promise<string> => auth.updateAvatar(photo)
+}
+
 /** Whether a Secret Key is remembered on this device for `email`. It stays encrypted until sign-in. */
 export function hasRememberedSecretKeyUseCase(secretKeys: SecretKeyRepository) {
   return (email: string): boolean => secretKeys.has(email.trim())

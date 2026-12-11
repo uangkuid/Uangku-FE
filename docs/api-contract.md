@@ -644,6 +644,21 @@ bulan keuangan) apa adanya. Enkripsi sebagai envelope (§3.3) supaya konsisten d
 #### `POST /user/avatar` 🔒 (`multipart/form-data`)
 Field `avatar`: jpeg/png/jpg/gif/svg, maks 2 MB → `200 { "data": { "avatar": "<url>" } }`.
 
+Diverifikasi dari kode BE (`UserController::updateAvatar`, `S3RepositoryImplement`), 9 Des 2026:
+
+- Foto **tidak dienkripsi** dan `@uangku/core-crypto` tidak terlibat (avatar metadata terbuka,
+  `docs/encryption.md` BE §2).
+- `avatar` yang dikembalikan, juga oleh `GET /user` dan `POST /auth/login`, adalah **presigned URL
+  yang berlaku 24 jam**; `null` kalau user belum punya foto. URL baru dibuat tiap `GET /user`, jadi
+  `<img>` yang gagal dimuat harus jatuh ke inisial.
+- Validasi gagal: HTTP 400 dengan `data` berisi error per field. Tidak ada endpoint untuk menghapus foto.
+- Web: `sendRequest` mengirim `FormData` apa adanya (tanpa `Content-Type` manual agar browser mengisi
+  boundary). FE hanya menawarkan JPEG/PNG/GIF (SVG ditolak walau BE mengizinkan), user mengatur crop
+  persegi, lalu yang dikirim adalah **JPEG 512×512** hasil canvas (selalu di bawah 2 MB, EXIF
+  terbuang; GIF animasi menjadi gambar diam). Gambar digambar dari `createImageBitmap`, bukan
+  `<img src="blob:">`, karena `img-src` CSP tidak mengizinkan `blob:`. Origin storage harus ada di
+  `VITE_STORAGE_ORIGIN` agar fotonya tampil.
+
 ### 4.9 Sub-category (🔒, milik user)
 
 | Endpoint | Body | Response `data` |

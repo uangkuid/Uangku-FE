@@ -42,6 +42,11 @@ export interface RegisterDto {
   token: string
 }
 
+export interface AvatarDto {
+  /** A temporary URL (valid 24 hours) of the stored picture. */
+  avatar: string
+}
+
 export interface UserDto {
   id: string
   name: string

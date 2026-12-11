@@ -6,8 +6,22 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '@/features/auth/domain/model/AuthError'
 import AccountSheet from '../AccountSheet.vue'
 
-const { signOut } = vi.hoisted(() => ({ signOut: vi.fn<() => Promise<void>>(async () => {}) }))
-vi.mock('@/features/auth/di', () => ({ authUseCases: { signOut } }))
+const { signOut, updateAvatar } = vi.hoisted(() => ({
+  signOut: vi.fn<() => Promise<void>>(async () => {}),
+  updateAvatar: vi.fn<(photo: Blob) => Promise<string>>(async () => 'https://files/new.jpg'),
+}))
+vi.mock('@/features/auth/di', () => ({ authUseCases: { signOut, updateAvatar } }))
+
+const { decodePhoto } = vi.hoisted(() => ({
+  decodePhoto: vi.fn<(file: Blob) => Promise<unknown>>(),
+}))
+vi.mock('@/features/auth/presentation/photoCanvas', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/auth/presentation/photoCanvas')>()),
+  decodePhoto,
+  // jsdom has no canvas.
+  exportCrop: vi.fn<() => Promise<Blob>>(async () => new Blob(['x'], { type: 'image/jpeg' })),
+  drawCrop: vi.fn<() => void>(),
+}))
 
 const USER: User = {
   id: 'u1',
@@ -24,6 +38,10 @@ beforeEach(() => {
   setActivePinia(createPinia())
   signOut.mockReset()
   signOut.mockResolvedValue(undefined)
+  updateAvatar.mockReset()
+  updateAvatar.mockResolvedValue('https://files/new.jpg')
+  decodePhoto.mockReset()
+  decodePhoto.mockResolvedValue({ width: 800, height: 600 })
 })
 
 function mountSheet(user: User = USER) {
@@ -172,5 +190,81 @@ describe('AccountSheet', () => {
 
     await wrapper.get('[aria-label="Close"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(2)
+  })
+
+  describe('change photo', () => {
+    async function pick(wrapper: VueWrapper, file: File) {
+      const input = wrapper.get<HTMLInputElement>('[data-testid="photo-input"]')
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    }
+    const jpeg = () => new File(['x'], 'me.jpg', { type: 'image/jpeg' })
+    const saveButton = () =>
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Save',
+      )
+
+    it('has a camera button that opens the file picker for JPEG, PNG and GIF', () => {
+      const wrapper = mountSheet()
+      const input = wrapper.get<HTMLInputElement>('[data-testid="photo-input"]')
+      const click = vi.spyOn(input.element, 'click')
+
+      wrapper.get<HTMLButtonElement>('button[aria-label="Change photo"]').element.click()
+
+      expect(click).toHaveBeenCalled()
+      expect(input.attributes('accept')).toBe('image/jpeg,image/png,image/gif')
+    })
+
+    it('refuses a file that is not a JPEG, PNG or GIF', async () => {
+      const wrapper = mountSheet()
+
+      await pick(wrapper, new File(['<svg/>'], 'me.svg', { type: 'image/svg+xml' }))
+
+      expect(wrapper.get('[role="alert"]').text()).toContain('JPEG, PNG or GIF')
+      expect(decodePhoto).not.toHaveBeenCalled()
+    })
+
+    it('says so when the file cannot be read as a picture', async () => {
+      decodePhoto.mockRejectedValue(new Error('bad'))
+      const wrapper = mountSheet()
+
+      await pick(wrapper, jpeg())
+
+      expect(wrapper.get('[role="alert"]').text()).toContain("couldn't be read")
+    })
+
+    it('crops, uploads and closes the crop sheet', async () => {
+      const wrapper = mountSheet()
+
+      await pick(wrapper, jpeg())
+      saveButton()!.click()
+      await flushPromises()
+
+      expect(updateAvatar).toHaveBeenCalledOnce()
+      expect(updateAvatar.mock.calls[0]![0]).toBeInstanceOf(Blob)
+      expect(saveButton()).toBeUndefined()
+    })
+
+    it('keeps the crop sheet open and tells why when the upload fails', async () => {
+      updateAvatar.mockRejectedValue(new AuthFailure({ kind: 'invalidPhoto' }))
+      const wrapper = mountSheet()
+
+      await pick(wrapper, jpeg())
+      saveButton()!.click()
+      await flushPromises()
+
+      expect(document.body.textContent).toContain("That photo couldn't be used")
+      expect(saveButton()).toBeDefined()
+    })
+
+    it('shows the photo once the session has one', async () => {
+      const wrapper = mountSheet()
+
+      useSessionStore().setAvatar('u1', 'https://files/me.jpg')
+      await flushPromises()
+
+      expect(wrapper.get('img').attributes('src')).toBe('https://files/me.jpg')
+    })
   })
 })

@@ -16,6 +16,7 @@ export interface PageMeta {
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  /** JSON-encoded, except a `FormData`, which is sent as `multipart/form-data`. */
   body?: unknown
   headers?: Record<string, string>
 }
@@ -52,7 +53,10 @@ export async function sendRequest<T>(
     credentials: 'include',
     headers: { Accept: 'application/json', ...headers },
   }
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    // No Content-Type: the browser adds `multipart/form-data` with the boundary it chose.
+    init.body = body
+  } else if (body !== undefined) {
     init.body = JSON.stringify(body)
     init.headers = { ...init.headers, 'Content-Type': 'application/json' }
   }
