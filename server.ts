@@ -31,7 +31,7 @@ if (!(await indexFile.exists())) {
 
 const server = Bun.serve({
   port,
-  hostname: '0.0.0.0',
+  hostname: '::',
 
   async fetch(req) {
     const url = new URL(req.url)
