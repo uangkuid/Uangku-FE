@@ -1,4 +1,4 @@
-import type { MemberKeyDto } from '../remote/dto'
+import type { MemberKeyDto, SecretWrapBody } from '../remote/dto'
 
 /**
  * A rotation's candidate key as saved on the device (core lib `docs/core_crypto.md`, "Simpan kandidat
@@ -11,6 +11,18 @@ export interface RotationCandidate {
   publicKey: string
   /** Every wrap made for this version, the admin's own included. */
   memberKeys: MemberKeyDto[]
+  /**
+   * The id of the last rotation started for it: every batch and the commit must name it. Missing when
+   * the answer to the start was lost, or another rotation took its place.
+   */
+  rotationId?: string
+  /** The candidate sealed under the Family Secret Key; missing for a family without one. */
+  secretWrap?: SecretWrapBody
+  /**
+   * True when `secretWrap` is under a new Secret Key. That key itself is secret and never saved: a
+   * later try makes another one and seals the same candidate again.
+   */
+  changesSecret?: boolean
 }
 
 /**
@@ -55,6 +67,9 @@ export class IndexedDbRotationCandidateStore implements RotationCandidateStore {
       keyVersion: candidate.keyVersion,
       publicKey: candidate.publicKey,
       memberKeys: candidate.memberKeys.map((key) => ({ ...key })),
+      ...(candidate.rotationId !== undefined && { rotationId: candidate.rotationId }),
+      ...(candidate.secretWrap && { secretWrap: { ...candidate.secretWrap } }),
+      ...(candidate.changesSecret && { changesSecret: true }),
     }
     await this.request('readwrite', (store) => store.put(plain, keyOf(ownerId, candidate.familyId)))
   }
@@ -125,6 +140,19 @@ function isCandidate(value: unknown): value is RotationCandidate {
         typeof key?.user_id === 'string' &&
         typeof key.wrapped_private_key === 'string' &&
         typeof key.recipient_public_key === 'string',
-    )
+    ) &&
+    (candidate.rotationId === undefined || typeof candidate.rotationId === 'string') &&
+    (candidate.secretWrap === undefined || isSecretWrap(candidate.secretWrap))
+  )
+}
+
+function isSecretWrap(value: unknown): value is SecretWrapBody {
+  const wrap = value as Partial<SecretWrapBody> | null
+  return (
+    typeof wrap === 'object' &&
+    wrap !== null &&
+    typeof wrap.secret_wrapped_private_key === 'string' &&
+    typeof wrap.secret_kek === 'string' &&
+    Number.isSafeInteger(wrap.secret_generation)
   )
 }

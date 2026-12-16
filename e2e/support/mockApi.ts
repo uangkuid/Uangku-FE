@@ -163,8 +163,8 @@ export interface FakeBackend {
   registrations: Record<string, unknown>[]
   /** The bodies of `POST /wallet`. */
   createdWallets: Record<string, unknown>[]
-  /** The `POST /user/avatar` requests: their content type and size. */
-  avatarUploads: { contentType: string; size: number }[]
+  /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
+  avatarUploads: { contentType: string }[]
 }
 
 /** The URL the fake backend serves a new avatar from: a 1x1 PNG, which the CSP allows (`data:`). */
@@ -313,7 +313,6 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       case 'POST /user/avatar':
         backend.avatarUploads.push({
           contentType: request.headers()['content-type'] ?? '',
-          size: request.postDataBuffer()?.length ?? 0,
         })
         avatar = AVATAR_URL
         return reply(200, { avatar }, 'Success to update user avatar')

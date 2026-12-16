@@ -1,5 +1,6 @@
 import type { FamilyKey } from '@uangku/core-crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/core/network/ApiError'
 import { installFakeWebLocks } from './fakeWebLocks'
 import { createPinia, setActivePinia } from 'pinia'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
@@ -10,7 +11,12 @@ import { FamilyKeyError, type RotationProgress } from '../../domain/model/family
 import { FamilyKeyRepositoryImpl } from '../FamilyKeyRepositoryImpl'
 import { LocalFamilyKeyWatermark } from '../local/FamilyKeyWatermark'
 import type { RotationCandidate, RotationCandidateStore } from '../local/RotationCandidateStore'
-import type { MemberKeyDto, RotationRecordDto, StagedRecordDto } from '../remote/dto'
+import type {
+  MemberKeyDto,
+  RotationRecordDto,
+  SecretWrapBody,
+  StagedRecordDto,
+} from '../remote/dto'
 
 const ME = 'user-1'
 const ADMIN = 'admin-2'
@@ -52,6 +58,15 @@ vi.mock('@uangku/core-crypto', () => ({
       readonly publicKeyBase64: string,
       readonly signPublicKeyBase64: string,
       readonly verifiedSafetyNumber: string | null,
+    ) {}
+  },
+  FamilySecretInput: class {
+    constructor(
+      readonly secretGeneration: number,
+      readonly currentSecretWrappedPrivateKey: string,
+      readonly secretKek: string | null,
+      readonly secretKekSignerKeysBase64: string[],
+      readonly secretKey: string | null,
     ) {}
   },
   UangkuCryptoError: class extends Error {
@@ -101,9 +116,38 @@ const signKeyOf = (userId: string) => USERS[userId]?.signPublicKey
 
 const lib = vi.hoisted(() => ({
   rotations: 0,
+  secrets: 0,
   /** When set, opening a wrap of this version calls `reached`, then waits for `until`. */
   hold: null as { keyVersion: number; reached: () => void; until: Promise<void> } | null,
 }))
+
+interface SecretInput {
+  secretGeneration: number
+  currentSecretWrappedPrivateKey: string
+  secretKek: string
+  secretKekSignerKeysBase64: string[]
+}
+
+const kekCtx = (familyId: string, generation: number): Context => ({
+  table: 'family_keys',
+  recordId: familyId,
+  field: 'secret_kek',
+  scope: familyId,
+  revision: generation,
+})
+
+/** The family key sealed under a Family Secret Key: bound to the version, generation and secret. */
+const secretWrapOf = (
+  signer: string,
+  publicKey: string,
+  keyVersion: number,
+  secret: string,
+  generation: number,
+): SecretWrapBody => ({
+  secret_wrapped_private_key: ['fsk', publicKey, keyVersion, generation, secret].join('~'),
+  secret_kek: sealed(signer, kekCtx(FAMILY, generation), secret, publicKey),
+  secret_generation: generation,
+})
 
 function fakeKey(familyId: string, keyVersion: number, publicKeyBase64: string) {
   const key = {
@@ -136,8 +180,144 @@ vi.mock('@/core/crypto/uangkuCrypto', async () => {
       recipientPublicKeyBase64: member.publicKeyBase64,
     }
   }
+  const sealSecret = (signer: string, key: FakeKey, secret: string, generation: number) => {
+    const wrap = secretWrapOf(signer, key.publicKeyBase64, key.keyVersion, secret, generation)
+    return {
+      keyVersion: key.keyVersion,
+      secretGeneration: generation,
+      secretWrappedPrivateKey: wrap.secret_wrapped_private_key,
+      secretKek: wrap.secret_kek,
+    }
+  }
+  /** The secret in `secret_kek`, once its signer verifies and it opens the current wrap. */
+  const openSecret = (current: FakeKey, input: SecretInput) => {
+    const [, kid, recipient, ctx, secret] = input.secretKek.split('~')
+    if (
+      recipient !== current.publicKeyBase64 ||
+      ctx !== canonical(kekCtx(current.familyId, input.secretGeneration)) ||
+      !input.secretKekSignerKeysBase64.includes(signKeyOf(kid!)!)
+    ) {
+      throw fail('SIGNATURE_INVALID')
+    }
+    return secret!
+  }
+  const rotated = (userId: string, current: FakeKey, members: Member[]) => {
+    lib.rotations++
+    const key = fakeKey(
+      current.familyId,
+      current.keyVersion + 1,
+      `FAM_${current.keyVersion + 1}_${lib.rotations}`,
+    )
+    const self: Member = {
+      userId,
+      publicKeyBase64: 'PUB',
+      signPublicKeyBase64: 'SIGN_PUB',
+      verifiedSafetyNumber: 'self',
+    }
+    return {
+      publicKeyBase64: key.publicKeyBase64,
+      keyVersion: key.keyVersion,
+      memberKeys: [self, ...members].map((member) => wrapFor(userId, key, member)),
+      familyKey: key,
+    }
+  }
   return {
     uangkuCrypto: () => ({
+      generateSecretKey: async () => `SECRET_NEW_${++lib.secrets}`,
+      sealFamilySecret: async (
+        _session: unknown,
+        userId: string,
+        key: FakeKey,
+        secret: string,
+        generation: number,
+      ) => sealSecret(userId, key, secret, generation),
+      resealFamilySecret: async (
+        _session: unknown,
+        userId: string,
+        current: FakeKey,
+        candidate: FakeKey,
+        input: SecretInput,
+      ) => sealSecret(userId, candidate, openSecret(current, input), input.secretGeneration),
+      selfGrantFamilyKey: async (
+        _session: unknown,
+        userId: string,
+        familyId: string,
+        keyVersion: number,
+        generation: number,
+        publicKey: string,
+        wrap: string,
+        secret: string,
+        fingerprint: string | null,
+      ) => {
+        if (fingerprint !== null && fingerprint !== `FP:${publicKey}`) throw fail('UNTRUSTED_KEY')
+        if (wrap !== ['fsk', publicKey, keyVersion, generation, secret].join('~')) {
+          throw fail('INTEGRITY_CHECK_FAILURE')
+        }
+        const key = fakeKey(familyId, keyVersion, publicKey)
+        const self: Member = {
+          userId,
+          publicKeyBase64: 'PUB',
+          signPublicKeyBase64: 'SIGN_PUB',
+          verifiedSafetyNumber: 'self',
+        }
+        return { familyKey: key, ownMemberKey: wrapFor(userId, key, self) }
+      },
+      rotateFamilyKeyWithSecret: async (
+        _session: unknown,
+        userId: string,
+        current: FakeKey,
+        members: Member[],
+        input: SecretInput,
+      ) => {
+        const secret = openSecret(current, input)
+        const result = rotated(userId, current, members)
+        const secretWrap = sealSecret(userId, result.familyKey, secret, input.secretGeneration)
+        return { ...result, secretWrap }
+      },
+      rotateFamilyKeyWithNewSecret: async (
+        _session: unknown,
+        userId: string,
+        current: FakeKey,
+        members: Member[],
+        generation: number,
+      ) => {
+        const result = rotated(userId, current, members)
+        const newSecretKey = `SECRET_NEW_${++lib.secrets}`
+        const secretWrap = sealSecret(userId, result.familyKey, newSecretKey, generation + 1)
+        return { ...result, secretWrap, newSecretKey }
+      },
+      rekeyFamilyMemberName: async (
+        _session: unknown,
+        userId: string,
+        from: FakeKey,
+        to: FakeKey,
+        memberId: string,
+        revision: number,
+        json: string,
+        adminIds: string[],
+        writerKeys: string[],
+      ) => {
+        const [, kid, recipient, ctx, plaintext] = json.split('~')
+        const context = (r: number): Context => ({
+          table: 'family_members',
+          recordId: memberId,
+          field: 'display_name',
+          scope: from.familyId,
+          revision: r,
+        })
+        const next = context(revision + 1)
+        if (kid !== memberId && !adminIds.includes(kid!)) {
+          return sealed(userId, next, '', to.publicKeyBase64)
+        }
+        if (
+          recipient !== from.publicKeyBase64 ||
+          ctx !== canonical(context(revision)) ||
+          !writerKeys.includes(signKeyOf(kid!)!)
+        ) {
+          throw fail('SIGNATURE_INVALID')
+        }
+        return sealed(userId, next, plaintext!, to.publicKeyBase64)
+      },
       envelopeSigner: async (json: string) => json.split('~')[1]!,
       sealEnvelope: async (
         _session: unknown,
@@ -192,26 +372,7 @@ vi.mock('@/core/crypto/uangkuCrypto', async () => {
         userId: string,
         current: FakeKey,
         members: Member[],
-      ) => {
-        lib.rotations++
-        const key = fakeKey(
-          current.familyId,
-          current.keyVersion + 1,
-          `FAM_${current.keyVersion + 1}_${lib.rotations}`,
-        )
-        const self: Member = {
-          userId,
-          publicKeyBase64: 'PUB',
-          signPublicKeyBase64: 'SIGN_PUB',
-          verifiedSafetyNumber: 'self',
-        }
-        return {
-          publicKeyBase64: key.publicKeyBase64,
-          keyVersion: key.keyVersion,
-          memberKeys: [self, ...members].map((member) => wrapFor(userId, key, member)),
-          familyKey: key,
-        }
-      },
+      ) => rotated(userId, current, members),
       rekeyFamilyEnvelope: async (
         _session: unknown,
         userId: string,
@@ -255,6 +416,8 @@ class MemoryCandidates implements RotationCandidateStore {
 }
 
 interface Rotation {
+  /** Missing for one started elsewhere: this device never learns its id. */
+  id?: string
   startedBy: string
   keyVersion: number
   staged: Map<string, StagedRecordDto>
@@ -267,9 +430,15 @@ const server = {
   wraps: new Map<string, MemberKeyDto>(),
   records: [] as RotationRecordDto[],
   rotation: null as Rotation | null,
+  starts: 0,
+  /** The Family Secret Key's wrap, for a family that has one. */
+  secret: null as SecretWrapBody | null,
+  rotationRequiredAt: null as string | null,
+  adminIds: [] as string[],
+  commits: [] as Record<string, unknown>[],
   calls: [] as string[],
   /** Runs before a commit is handled; an answer replaces the server's. */
-  beforeCommit: undefined as (() => FakeResponse | undefined) | undefined,
+  beforeCommit: undefined as (() => FakeResponse | Error | undefined) | undefined,
   /** Runs before a batch is staged. */
   beforeStage: undefined as (() => void) | undefined,
   /** Fails every rotation start, as a closed tab never sends it. */
@@ -329,6 +498,33 @@ function handle(url: string, init: RequestInit): FakeResponse | Error {
       }),
     }
   }
+  const conflict = (data: unknown): FakeResponse => ({
+    status: 409,
+    body: envelope(data, 409, 'Conflict'),
+  })
+  if (path === `${family}/my-key` && method === 'POST') {
+    if (server.wraps.has(ME)) return conflict({ user_id: ME, reason: 'already_granted' })
+    if (body.key_version !== server.keyVersion) return conflict({ key_version: server.keyVersion })
+    server.wraps.set(ME, { user_id: ME, ...body })
+    return { body: envelope(null) }
+  }
+  if (path === `${family}/secret-wrap`) {
+    if (!server.secret) return { status: 404, body: envelope(null, 404, 'No secret') }
+    const key = { public_key: server.publicKey, key_version: server.keyVersion }
+    return { body: envelope({ ...key, ...server.secret }) }
+  }
+  if (path === `${family}/secret` && method === 'PUT') {
+    const stored = server.secret?.secret_generation ?? 0
+    if (body.secret_generation !== stored + 1) return conflict({ secret_generation: stored })
+    const { key_version: keyVersion, ...secret } = body
+    if (keyVersion !== server.keyVersion) return conflict({ key_version: server.keyVersion })
+    server.secret = secret
+    return { body: envelope({ secret_generation: body.secret_generation }) }
+  }
+  if (path.startsWith(`${family}/admin?`)) {
+    const admins = server.adminIds.map((id) => ({ id, role: 'Admin' }))
+    return { body: { ...envelope(admins), meta: { total_data: admins.length } } }
+  }
   if (path === `${family}/my-key`) {
     const wrap = server.wraps.get(ME)
     return {
@@ -337,6 +533,9 @@ function handle(url: string, init: RequestInit): FakeResponse | Error {
         key_version: server.keyVersion,
         wrapped_private_key: wrap?.wrapped_private_key ?? null,
         key_status: wrap ? 'granted' : 'pending',
+        rotation_required_at: server.rotationRequiredAt,
+        has_secret_key: server.secret !== null,
+        secret_generation: server.secret?.secret_generation ?? 0,
       }),
     }
   }
@@ -355,8 +554,9 @@ function handle(url: string, init: RequestInit): FakeResponse | Error {
     if (body.key_version !== server.keyVersion + 1) {
       return { status: 409, body: envelope({ key_version: server.keyVersion }, 409, 'Stale') }
     }
-    server.rotation = { startedBy: ME, keyVersion: body.key_version, staged: new Map() }
-    return { body: envelope({ id: 'rotation-1', key_version: body.key_version, expires_at: 'x' }) }
+    const id = `rotation-${++server.starts}`
+    server.rotation = { id, startedBy: ME, keyVersion: body.key_version, staged: new Map() }
+    return { body: envelope({ id, key_version: body.key_version, expires_at: 'x' }) }
   }
   if (path === `${family}/rotation` && method === 'DELETE') {
     if (!server.rotation) return { status: 404, body: envelope(null, 404, 'No rotation') }
@@ -383,6 +583,7 @@ function handle(url: string, init: RequestInit): FakeResponse | Error {
   if (path === `${family}/rotation/records` && method === 'POST') {
     server.beforeStage?.()
     if (!server.rotation) return { status: 404, body: envelope(null, 404, 'No rotation') }
+    if (body.rotation_id !== server.rotation.id) return conflict({ reason: 'rotation_replaced' })
     for (const staged of body.records as StagedRecordDto[]) {
       server.rotation.staged.set(recordKey(staged), staged)
     }
@@ -393,6 +594,18 @@ function handle(url: string, init: RequestInit): FakeResponse | Error {
     if (answer) return answer
     const rotation = server.rotation
     if (!rotation) return { status: 404, body: envelope(null, 404, 'No rotation') }
+    if (body.rotation_id !== rotation.id) return conflict({ reason: 'rotation_replaced' })
+    server.commits.push(body)
+    const stored = server.secret?.secret_generation ?? 0
+    if (server.secret && !body.secret_kek) {
+      return conflict({ reason: 'secret_wrap_required', secret_generation: stored })
+    }
+    if (!server.secret && body.secret_kek && !body.secret_change) {
+      return conflict({ reason: 'no_secret_key' })
+    }
+    if (body.secret_kek && body.secret_generation !== stored + (body.secret_change ? 1 : 0)) {
+      return conflict({ reason: 'secret_generation_changed', secret_generation: stored })
+    }
     const missing = server.records.filter(
       (r) => rotation.staged.get(recordKey(r))?.revision !== r.revision + 1,
     ).length
@@ -405,6 +618,11 @@ function handle(url: string, init: RequestInit): FakeResponse | Error {
     server.keyVersion = body.key_version
     server.publicKey = body.public_key
     server.wraps = new Map(body.member_keys.map((k: MemberKeyDto) => [k.user_id, k]))
+    if (body.secret_kek) {
+      const { secret_wrapped_private_key, secret_kek, secret_generation } = body
+      server.secret = { secret_wrapped_private_key, secret_kek, secret_generation }
+    }
+    if (!body.secret_kek || body.secret_change) server.rotationRequiredAt = null
     server.rotation = null
     return { body: envelope({ key_version: body.key_version }) }
   }
@@ -426,6 +644,7 @@ beforeEach(() => {
   localStorage.clear()
   keys.unlocked = true
   lib.rotations = 0
+  lib.secrets = 0
   lib.hold = null
   removeLocks = installFakeWebLocks()
   familyKeyring.clear()
@@ -433,6 +652,11 @@ beforeEach(() => {
   server.keyVersion = 1
   server.publicKey = 'FAM_1'
   server.rotation = null
+  server.starts = 0
+  server.secret = null
+  server.rotationRequiredAt = null
+  server.adminIds = [ME]
+  server.commits = []
   server.calls = []
   server.beforeCommit = undefined
   server.beforeStage = undefined
@@ -476,6 +700,8 @@ describe('openFamilyKey', () => {
       familyId: FAMILY,
       keyVersion: 1,
       rotationRequired: false,
+      hasSecretKey: false,
+      secretGeneration: 0,
     })
 
     expect(familyKeyring.get(FAMILY)?.publicKeyBase64).toBe('FAM_1')
@@ -557,7 +783,7 @@ describe('createFamily', () => {
   it('sends the name sealed to the new family key and keeps the key open', async () => {
     const fetchMock = stubFetch(handle)
 
-    const id = await repository.createFamily('Keluarga')
+    const { familyId: id } = await repository.createFamily('Keluarga')
 
     const body = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))
     expect(body).toMatchObject({ id, public_key: 'FAM_NEW' })
@@ -579,7 +805,7 @@ describe('createFamily', () => {
       return handle(url, init)
     })
 
-    const id = await repository.createFamily('Keluarga')
+    const { familyId: id } = await repository.createFamily('Keluarga')
 
     expect(familyKeyring.get(id)).toBeNull()
     expect(watermark.get(ME, id)).toBe(0)
@@ -623,9 +849,9 @@ describe('rotateFamilyKey', () => {
       server.records.map((r) => [recordKey(r), r.envelope.split('~')[4]!] as const),
     )
 
-    const result = await repository.rotateFamilyKey(FAMILY, [MEMBER], progress)
+    const result = await repository.rotateFamilyKey(FAMILY, [MEMBER], { onProgress: progress })
 
-    expect(result).toEqual({ keyVersion: 2, rotatedAgain: false })
+    expect(result).toEqual({ keyVersion: 2, rotatedAgain: false, newSecretKey: null })
     const newKey = server.publicKey
     expect(newKey).toBe('FAM_2_1')
     expect(server.records).toHaveLength(3)
@@ -672,17 +898,61 @@ describe('rotateFamilyKey', () => {
     expect(server.publicKey).toBe(candidate.publicKey)
   })
 
-  it('aborts, signing nothing, when a record writer cannot be verified', async () => {
+  it('stops, signing and aborting nothing, when a record writer cannot be verified', async () => {
     const result = await repository.rotateFamilyKey(FAMILY, []).catch((e) => e)
 
     expect(failureOf(result)).toMatchObject({
       reason: 'unverifiedRecord',
       record: { writerId: MEMBER },
     })
-    expect(server.calls).toContain(`DELETE /family/${FAMILY}/rotation`)
-    expect(server.rotation).toBeNull()
+    // `DELETE …/rotation` names no rotation, so it is the user's call only.
+    expect(server.calls).not.toContain(`DELETE /family/${FAMILY}/rotation`)
+    expect(server.rotation?.staged.size).toBe(0)
     expect(server.keyVersion).toBe(1)
     expect(server.records.every((r) => r.revision === 1)).toBe(true)
+
+    // Once the writer is verified, the next try goes on with the same rotation and candidate.
+    await verify(MEMBER)
+    await expect(repository.rotateFamilyKey(FAMILY, [])).resolves.toMatchObject({ keyVersion: 2 })
+    expect(server.starts).toBe(1)
+    expect(lib.rotations).toBe(1)
+  })
+
+  it('never sends its envelopes under a rotation that replaced its own', async () => {
+    await verify(MEMBER)
+    server.beforeStage = () => {
+      // The same user started another one on another device.
+      server.rotation = { id: 'other', startedBy: ME, keyVersion: 2, staged: new Map() }
+    }
+
+    const replaced = await repository.rotateFamilyKey(FAMILY, [MEMBER]).catch((e) => e)
+    expect(failureOf(replaced)).toMatchObject({ reason: 'rotationInProgress', startedBy: ME })
+    expect(server.rotation?.staged.size).toBe(0)
+    server.beforeStage = undefined
+
+    // The former id is forgotten, so the next try is told when the running one ends.
+    const again = await repository.rotateFamilyKey(FAMILY, [MEMBER]).catch((e) => e)
+    expect(failureOf(again)).toMatchObject({
+      reason: 'rotationInProgress',
+      expiresAt: '2026-12-09T10:00:00+07:00',
+    })
+    expect(server.rotation?.id).toBe('other')
+  })
+
+  it('moves member names, and empties one signed by someone who may not', async () => {
+    await verify(MEMBER)
+    await verify(ADMIN)
+    server.adminIds = [ME]
+    server.records = [
+      record('family_members', MEMBER, 'display_name', FAMILY, MEMBER, 'Utami'),
+      // Named by an admin since demoted: their keys are verified, their right to name is gone.
+      record('family_members', ME, 'display_name', FAMILY, ADMIN, 'Palsu'),
+    ]
+
+    await repository.rotateFamilyKey(FAMILY, [MEMBER])
+
+    expect(server.records.map((r) => r.envelope.split('~')[4])).toEqual(['Utami', ''])
+    expect(server.records.every((r) => r.envelope.split('~')[1] === ME)).toBe(true)
   })
 
   it('refuses to keep a member whose keys are not verified, before starting', async () => {
@@ -746,7 +1016,7 @@ describe('rotateFamilyKey', () => {
 
     const result = await repository.rotateFamilyKey(FAMILY, [])
 
-    expect(result).toEqual({ keyVersion: 3, rotatedAgain: true })
+    expect(result).toEqual({ keyVersion: 3, rotatedAgain: true, newSecretKey: null })
     expect(server.keyVersion).toBe(3)
     expect(server.publicKey).not.toBe('CANDIDATE')
     expect([...server.wraps.keys()]).toEqual([ME])
@@ -839,6 +1109,7 @@ describe('rotateFamilyKey', () => {
     await expect(racing.rotateFamilyKey(FAMILY, [MEMBER])).resolves.toEqual({
       keyVersion: 3,
       rotatedAgain: false,
+      newSecretKey: null,
     })
     expect(server.keyVersion).toBe(2)
     expect(familyKeyring.get(FAMILY)).toBe(newer)
@@ -928,5 +1199,328 @@ describe('rotateFamilyKey', () => {
 describe('abortRotation', () => {
   it('treats no rotation in progress as done', async () => {
     await expect(repository.abortRotation(FAMILY)).resolves.toBeUndefined()
+  })
+})
+
+describe('the Family Secret Key', () => {
+  const wrapUnder = (secret: string, generation: number, signer = ME) =>
+    secretWrapOf(signer, server.publicKey, server.keyVersion, secret, generation)
+  /** The secret that opens the family's current key, read from the server's wrap. */
+  const currentSecret = () => server.secret?.secret_wrapped_private_key.split('~')[4]
+
+  beforeEach(() => {
+    server.secret = wrapUnder('SECRET_1', 1)
+    server.records = [record('families', FAMILY, 'name', FAMILY, ME, 'Keluarga')]
+  })
+
+  it('is made with a new family and returned once', async () => {
+    const fetchMock = stubFetch(handle)
+
+    const created = await repository.createFamily('Keluarga')
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))
+    expect(created.secretKey).toBe('SECRET_NEW_1')
+    expect(body.secret_wrapped_private_key).toBe('fsk~FAM_NEW~1~1~SECRET_NEW_1')
+    expect(JSON.stringify(localStorage)).not.toContain('SECRET_NEW_1')
+  })
+
+  it('lets a pending member open the key and store their own wrap', async () => {
+    server.wraps.delete(ME)
+
+    await expect(
+      repository.openFamilyKeyWithSecret(FAMILY, 'SECRET_1', 'FP:FAM_1'),
+    ).resolves.toMatchObject({ keyVersion: 1, hasSecretKey: true, secretGeneration: 1 })
+
+    expect(server.wraps.get(ME)).toMatchObject(wrapOf(ME, ME, 1, 'FAM_1'))
+    expect(familyKeyring.get(FAMILY)?.publicKeyBase64).toBe('FAM_1')
+    expect(watermark.get(ME, FAMILY)).toBe(1)
+  })
+
+  it('opens the key even when an admin granted it meanwhile', async () => {
+    await expect(
+      repository.openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null),
+    ).resolves.toMatchObject({ keyVersion: 1 })
+    expect(familyKeyring.get(FAMILY)).not.toBeNull()
+  })
+
+  it.each([
+    ['a wrong Secret Key', 'SECRET_X', null, 'wrongSecretKey'],
+    ['a family key the invitation did not name', 'SECRET_1', 'FP:OTHER', 'familyKeyMismatch'],
+  ])('stores nothing for %s', async (_name, secret, fingerprint, reason) => {
+    server.wraps.delete(ME)
+
+    const result = await repository
+      .openFamilyKeyWithSecret(FAMILY, secret, fingerprint)
+      .catch((e) => e)
+
+    expect(failureOf(result)).toEqual({ reason })
+    expect(server.wraps.has(ME)).toBe(false)
+    expect(familyKeyring.get(FAMILY)).toBeNull()
+  })
+
+  it('refuses an older Secret Key than one opened before', async () => {
+    server.secret = wrapUnder('SECRET_2', 2)
+    await repository.checkSecretKey(FAMILY, 'SECRET_2')
+    server.secret = wrapUnder('SECRET_1', 1)
+
+    expect(failureOf(await repository.checkSecretKey(FAMILY, 'SECRET_1').catch((e) => e))).toEqual({
+      reason: 'secretRolledBack',
+      served: 1,
+      accepted: 2,
+    })
+  })
+
+  it('can be replaced without a rotation', async () => {
+    const secretKey = await repository.changeSecretKey(FAMILY)
+
+    expect(secretKey).toBe('SECRET_NEW_1')
+    expect(server.secret).toEqual(wrapUnder(secretKey, 2))
+    expect(server.keyVersion).toBe(1)
+  })
+
+  it('is carried over by a rotation nobody left before', async () => {
+    const result = await repository.rotateFamilyKey(FAMILY, [])
+
+    expect(result.newSecretKey).toBeNull()
+    expect(server.secret).toEqual(wrapUnder('SECRET_1', 1))
+    expect(server.commits[server.commits.length - 1]).not.toHaveProperty('secret_change')
+  })
+
+  it('is replaced by the rotation after someone left', async () => {
+    server.rotationRequiredAt = '2026-12-15T10:00:00+07:00'
+    await expect(repository.openFamilyKey(FAMILY)).resolves.toMatchObject({
+      rotationRequired: true,
+    })
+
+    const result = await repository.rotateFamilyKey(FAMILY, [])
+
+    expect(result).toEqual({
+      keyVersion: 2,
+      rotatedAgain: false,
+      newSecretKey: 'SECRET_NEW_1',
+    })
+    expect(currentSecret()).toBe('SECRET_NEW_1')
+    expect(server.commits[server.commits.length - 1]).toMatchObject({
+      secret_change: true,
+      secret_generation: 2,
+    })
+    expect(server.rotationRequiredAt).toBeNull()
+  })
+
+  it('does not lock the family when the current secret cannot be trusted', async () => {
+    server.secret = wrapUnder('SECRET_1', 1, ADMIN)
+
+    const result = await repository.rotateFamilyKey(FAMILY, []).catch((e) => e)
+    expect(failureOf(result)).toEqual({ reason: 'untrustedGranter', userId: ADMIN })
+    expect(server.starts).toBe(0)
+
+    // A new one needs nothing of the old.
+    await expect(
+      repository.rotateFamilyKey(FAMILY, [], { changeSecretKey: true }),
+    ).resolves.toMatchObject({ newSecretKey: 'SECRET_NEW_1' })
+  })
+
+  it('commits a candidate the former secret may open, then rotates to a new secret', async () => {
+    server.rotationRequiredAt = '2026-12-15T10:00:00+07:00'
+    await candidates.put(ME, {
+      familyId: FAMILY,
+      keyVersion: 2,
+      publicKey: 'CANDIDATE',
+      memberKeys: [wrapOf(ME, ME, 2, 'CANDIDATE'), wrapOf(ME, MEMBER, 2, 'CANDIDATE')],
+      secretWrap: secretWrapOf(ME, 'CANDIDATE', 2, 'SECRET_1', 1),
+    })
+
+    const result = await repository.rotateFamilyKey(FAMILY, [])
+
+    expect(result).toEqual({ keyVersion: 3, rotatedAgain: true, newSecretKey: 'SECRET_NEW_1' })
+    const [first, second] = server.commits
+    expect(first).toMatchObject({ public_key: 'CANDIDATE', secret_generation: 1 })
+    expect(first).not.toHaveProperty('secret_change')
+    expect(second).toMatchObject({ secret_change: true, secret_generation: 2 })
+    expect(lib.rotations).toBe(1)
+  })
+
+  it('makes another new secret for a saved candidate whose own was lost with the tab', async () => {
+    server.beforeCommit = () => new Error('closed')
+    const options = { changeSecretKey: true }
+    await repository.rotateFamilyKey(FAMILY, [], options).catch(() => undefined)
+    const saved = candidates.saved.get(`${ME}:${FAMILY}`)!
+    expect(saved).toMatchObject({ changesSecret: true, rotationId: 'rotation-1' })
+    expect(saved).not.toHaveProperty('newSecretKey')
+
+    server.beforeCommit = undefined
+    const result = await repository.rotateFamilyKey(FAMILY, [], options)
+
+    expect(result).toMatchObject({ rotatedAgain: false, newSecretKey: 'SECRET_NEW_2' })
+    expect(currentSecret()).toBe('SECRET_NEW_2')
+    expect(server.publicKey).toBe(saved.publicKey)
+    expect(lib.rotations).toBe(1)
+  })
+
+  it.each([
+    [false, 'SECRET_OTHER', 2],
+    [true, 'SECRET_NEW_1', 3],
+  ])(
+    'seals the same candidate again when another admin replaced it (change: %s)',
+    async (changeSecretKey, expected, generation) => {
+      server.beforeCommit = () => {
+        server.beforeCommit = undefined
+        server.secret = wrapUnder('SECRET_OTHER', 2)
+        return undefined
+      }
+
+      await repository.rotateFamilyKey(FAMILY, [], { changeSecretKey })
+
+      expect(currentSecret()).toBe(expected)
+      expect(server.secret?.secret_generation).toBe(generation)
+      expect(server.commits).toHaveLength(2)
+      expect(server.commits[0]!.public_key).toBe(server.commits[1]!.public_key)
+      expect(lib.rotations).toBe(1)
+    },
+  )
+
+  it('still returns the new secret when the answer to the commit was lost', async () => {
+    stubFetch((url, init) => {
+      const answer = handle(url, init)
+      return url.endsWith('/rotation/commit') ? new Error('offline') : answer
+    })
+
+    await expect(
+      repository.rotateFamilyKey(FAMILY, [], { changeSecretKey: true }),
+    ).resolves.toMatchObject({ keyVersion: 2, newSecretKey: 'SECRET_NEW_1' })
+    expect(currentSecret()).toBe('SECRET_NEW_1')
+  })
+
+  it('still returns the new secret when the answer to the change was lost', async () => {
+    stubFetch((url, init) => {
+      const answer = handle(url, init)
+      return url.endsWith('/secret') ? new Error('offline') : answer
+    })
+
+    await expect(repository.changeSecretKey(FAMILY)).resolves.toBe('SECRET_NEW_1')
+    expect(currentSecret()).toBe('SECRET_NEW_1')
+  })
+
+  it('reports a change that never reached the server', async () => {
+    stubFetch((url, init) => (url.endsWith('/secret') ? new Error('offline') : handle(url, init)))
+
+    await expect(repository.changeSecretKey(FAMILY)).rejects.toBeInstanceOf(ApiError)
+    expect(currentSecret()).toBe('SECRET_1')
+  })
+
+  it('is replaced when someone left just before the rotation started', async () => {
+    stubFetch((url, init) => {
+      if (url.endsWith('/rotation') && init.method === 'POST') {
+        server.rotationRequiredAt = '2026-12-15T10:00:00+07:00'
+      }
+      return handle(url, init)
+    })
+
+    await expect(repository.rotateFamilyKey(FAMILY, [])).resolves.toMatchObject({
+      rotatedAgain: false,
+      newSecretKey: 'SECRET_NEW_1',
+    })
+    expect(currentSecret()).toBe('SECRET_NEW_1')
+  })
+
+  it('refuses a check that a newer Secret Key overtook', async () => {
+    const marks = new LocalFamilyKeyWatermark('test')
+    const racing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      watermark,
+      secretWatermark: {
+        get: (...args) => marks.get(...args),
+        raise: async (owner, family, generation) => {
+          // Another tab records generation 2 while this check is being recorded.
+          await marks.raise(owner, family, 2)
+          return marks.raise(owner, family, generation)
+        },
+      },
+    })
+
+    expect(failureOf(await racing.checkSecretKey(FAMILY, 'SECRET_1').catch((e) => e))).toEqual({
+      reason: 'secretRolledBack',
+      served: 1,
+      accepted: 2,
+    })
+  })
+
+  it('tells an admin who opens the key with it that a rotation is owed', async () => {
+    server.rotationRequiredAt = '2026-12-15T10:00:00+07:00'
+
+    await expect(
+      repository.openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null),
+    ).resolves.toMatchObject({ rotationRequired: true })
+  })
+
+  it('does not report the key open after a sign-out meanwhile', async () => {
+    const racing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      watermark,
+      followUps: {
+        get: () => null,
+        mark: async () => true,
+        clear: async () => undefined,
+        settle: async () => {
+          keys.unlocked = false
+          return false
+        },
+      },
+    })
+
+    const result = await racing.openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null).catch((e) => e)
+    expect(failureOf(result)).toEqual({ reason: 'keysChanged' })
+  })
+
+  describe('when the browser refuses to mark its generation', () => {
+    const refusing = () =>
+      new FamilyKeyRepositoryImpl({
+        candidates,
+        pins,
+        watermark,
+        secretWatermark: { get: () => 0, raise: async () => false },
+      })
+
+    it('opens nothing with it', async () => {
+      server.wraps.delete(ME)
+
+      const result = await refusing()
+        .openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null)
+        .catch((e) => e)
+
+      expect(failureOf(result)).toEqual({ reason: 'storageUnavailable' })
+      expect(familyKeyring.get(FAMILY)).toBeNull()
+    })
+
+    it('refuses a check', async () => {
+      const result = await refusing()
+        .checkSecretKey(FAMILY, 'SECRET_1')
+        .catch((e) => e)
+      expect(failureOf(result)).toEqual({ reason: 'storageUnavailable' })
+    })
+
+    it('creates the family without keeping its key open', async () => {
+      const { familyId, secretKey } = await refusing().createFamily('Keluarga')
+      expect(secretKey).toBe('SECRET_NEW_1')
+      expect(familyKeyring.get(familyId)).toBeNull()
+    })
+
+    it.each([
+      ['a change', (it: FamilyKeyRepositoryImpl) => it.changeSecretKey(FAMILY)],
+      [
+        'a rotation',
+        (it: FamilyKeyRepositoryImpl) => it.rotateFamilyKey(FAMILY, [], { changeSecretKey: true }),
+      ],
+    ])('hands over the new secret %s already installed', async (_name, run) => {
+      const result = await run(refusing()).catch((e: unknown) => e)
+
+      expect(failureOf(result)).toEqual({
+        reason: 'storageUnavailable',
+        newSecretKey: 'SECRET_NEW_1',
+      })
+      expect(currentSecret()).toBe('SECRET_NEW_1')
+    })
   })
 })

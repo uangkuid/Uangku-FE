@@ -108,7 +108,6 @@ Endpoint list yang di-paginate menambah `meta`, dan `data` berisi **array biasa*
 
 | Kasus | HTTP | `body.status` |
 |---|---|---|
-| `POST /family` sukses | 200 | 201 |
 | Error di `/otp/send/*` | 400 | 404 |
 | Error database yang tidak tertangkap (`QueryException`) | **200** | 500 |
 
@@ -273,8 +272,9 @@ menghitung konteksnya sendiri dari record yang ia minta, tidak pernah dari isi e
   kompatibel, dan `KEY_MISMATCH` berarti server mengirim public key yang bukan milik akun ini.
 - PBKDF2 600k iterasi butuh waktu beberapa ratus milidetik sampai beberapa detik. Tampilkan indikator
   loading. Kalau UI tetap patah-patah, jalankan library di Web Worker.
-- Versi saat ini `0.0.1-snapshot.3.1` (snapshot, dengan API family key): API-nya bisa berubah. Pin versinya dan cek changelog
-  setiap upgrade.
+- Library masih snapshot, jadi API-nya bisa berubah. Pin versinya dan cek changelog setiap upgrade.
+  Kode family butuh `0.0.1-snapshot.5.1` atau lebih baru: Family Secret Key, undangan, dan nama anggota
+  (`rotateFamilyKeyWithNewSecret`, `createFamilyInvite`, `rekeyFamilyMemberName`).
 
 ### 3.2 Yang dikerjakan library di balik layar (untuk referensi)
 
@@ -305,6 +305,8 @@ authKey   = base64( HKDF-SHA256(ikm = unlockKey, info = "uangku-auth-v1", 32 byt
 | `start_date_month`; `PUT /user/date` | user | — |
 | `family.name` | family | `(families, id family, name, id family, family.revision)` |
 | `family.wrapped_private_key` (per member) | public key **member** yang bersangkutan | `(family_member_keys, user id member, wrapped_private_key, id family, key_version)` |
+| `family_member.display_name` (nama anggota) | family | `(family_members, user id member, display_name, id family, display_name_revision)` |
+| `family.secret_kek` | family | `(family_keys, id family, secret_kek, id family, secret_generation)`, dibuat dan dibuka library |
 
 Semua envelope ditandatangani penulisnya (`kid` = user id-nya). Id record (`wallets`, `transactions`,
 `families`) **dibuat klien** sebelum POST (UUID lowercase), karena id itu bagian dari konteks. `revision`
@@ -327,20 +329,26 @@ response server. Public key family: dari `GET /family/{id}/my-key`.
 
 ### 3.4 Kunci family
 
-Sejak `0.0.1-snapshot.3.1`, library punya API family. Aturan lengkapnya ada di dua tempat: backend
-`docs/encryption.md` §9 dan §9.1, serta core lib `docs/core_crypto.md` bagian "Family key". Di web,
-semua langkah yang butuh kripto **sudah dibungkus** di `features/family`. Layar cukup memanggil
-`familyKeyUseCases` (`di.ts`) dan tidak memanggil method library di bawah ini secara langsung.
+Aturan lengkapnya ada di dua tempat: backend `docs/encryption.md` §9 sampai §9.4, serta core lib
+`docs/core_crypto.md`. Di web, semua langkah yang butuh kripto **sudah dibungkus** di `features/family`.
+Layar cukup memanggil `familyKeyUseCases`, `familyInviteUseCases`, dan `familyMemberUseCases` (`di.ts`)
+dan tidak memanggil method library di bawah ini secara langsung.
 
 | Kebutuhan | Method library | Dipakai di |
 |---|---|---|
-| Buat family | `createFamilyKey(session, userId, familyId)` | `createFamily` |
+| Buat family | `createFamilyKey`, `generateSecretKey`, `sealFamilySecret` | `createFamily` |
 | Buka wrap milik sendiri (`my-key`) | `openFamilyKey(session, userId, familyId, keyVersion, publicKey, wrap, granterSignKeys)` | `openFamilyKey` |
 | Bungkus key untuk anggota | `grantFamilyKey(session, userId, familyKey, FamilyMemberInput)` | `grantPendingMembers` |
-| Rotasi: key kandidat dan wrap anggota | `rotateFamilyKey(session, userId, current, members)` | `rotateFamilyKey` |
-| Rotasi: pindahkan satu record | `rekeyFamilyEnvelope(session, userId, from, to, envelope, context, writerSignKeys, newContext)` | `rotateFamilyKey` |
-| Buka data family | `openFamilyEnvelope(familyKey, envelope, context, writerSignKey)` | belum: wallet dan transaksi family |
-| Segel data family | `sealEnvelope(session, userId, familyKey.publicKeyBase64, context, plaintext)` | belum: wallet dan transaksi family |
+| Rotasi: key kandidat dan wrap anggota | `rotateFamilyKey` (tanpa Secret Key), `rotateFamilyKeyWithSecret` (Secret Key tetap), `rotateFamilyKeyWithNewSecret` (Secret Key baru) | `rotateFamilyKey` |
+| Rotasi: pindahkan satu record | `rekeyFamilyEnvelope(…)`; nama anggota: `rekeyFamilyMemberName(…, adminIds, writerSignKeys)` | `rotateFamilyKey` |
+| Rotasi: segel ulang Secret Key ke kandidat yang sama | `resealFamilySecret`, `sealFamilySecret` | `rotateFamilyKey` |
+| Buka key dengan Family Secret Key | `selfGrantFamilyKey(…, secretKey, fingerprint)` | `openFamilyKeyWithSecret` |
+| Ganti Family Secret Key tanpa rotasi | `generateSecretKey`, `sealFamilySecret` | `changeSecretKey` |
+| Undangan (pengundang) | `createFamilyInvite`, `familyInviteCode`, `familyInviteQrFrame` | `createInvite` |
+| Undangan (penerima) | `parseFamilyInviteQr`, `openFamilyInvitePreview`, `openFamilyInviteSecret`, `normalizeFamilyInviteCode` | `readInvite`, `joinWithQr`, `joinWithCode` |
+| Nama anggota | `openFamilyMemberName(familyKey, memberId, revision, envelope, adminIds, signerKeys)` | `getMembers`, `refreshOwnName` |
+| Buka data family | `openFamilyEnvelope(familyKey, envelope, context, writerSignKey)` | nama family (`getFamily`); wallet dan transaksi family belum |
+| Segel data family | `sealEnvelope(session, userId, familyKey.publicKeyBase64, context, plaintext)` | `setDisplayName`; wallet dan transaksi family belum |
 | Safety number | `keyFingerprint(publicKey, signPublicKey)` | `memberSafetyNumber` |
 
 Aturan yang dijaga core:
@@ -372,6 +380,20 @@ Aturan yang dijaga core:
     kedaluwarsa, atau reload.
   - Kandidat dihapus setelah versi itu berlaku.
   - Tanpa IndexedDB, rotasi tidak dimulai.
+  - Id rotasi dari server disimpan bersamanya, dan wajib dikirim di setiap batch dan commit. Rotasi
+    milik user ini yang id-nya tidak diketahui tidak dilanjutkan dan tidak dibatalkan otomatis.
+- **Family Secret Key** dibuat di perangkat dan tidak pernah dikirim ke server atau disimpan. Use case
+  mengembalikannya sekali untuk Family Kit (`createFamily`, `changeSecretKey`, `newSecretKey` dari
+  rotasi). Jangan menaruhnya di log, storage, atau URL.
+  - Rotasi setelah ada pemegang key yang keluar **selalu** menggantinya, karena mereka masih tahu yang
+    lama. Rotasi lain membawanya lewat `secret_kek`, tanpa ada yang mengetik.
+  - Kandidat tersimpan yang mungkin bisa dibuka Secret Key lama di-commit dengan Secret Key itu, lalu
+    langsung dirotasi sekali lagi dengan yang baru.
+  - `secret_generation` tertinggi yang pernah dibuka atau ditulis disimpan di `localStorage`
+    `uangku.family-secret-generation.<userId>.<familyId>`. Yang lebih rendah ditolak
+    (`secretRolledBack`).
+- **Nama anggota** hanya diterima kalau ditandatangani anggota itu sendiri atau admin yang masih aktif,
+  dengan key yang dipercaya perangkat ini. Selain itu tampil sebagai `unverified` atau kosong.
 
 Jangan menambal kekurangan library dengan WebCrypto buatan sendiri, karena format kuncinya harus sama
 dengan mobile.
@@ -685,8 +707,8 @@ Diverifikasi dari kode BE, 1 Des 2026:
 
 #### `GET /wallet` 🔒 (paginated)
 - Tanpa query: hanya **wallet pribadi**.
-- Dengan `?family_id=<apa saja>`: **semua** wallet yang bisa diakses (pribadi + family). Nilai
-  `family_id` tidak dipakai untuk memfilter (§7).
+- Dengan `?family_id=<id>`: wallet family itu yang bisa diakses user. `403` kalau user bukan anggota
+  aktifnya.
 ```json
 { "data": [ { "id": "…", "name": "<envelope>", "amount": "<envelope>", "revision": 1,
               "type": "personal", "status": "active", "created_at": "…", "updated_at": "…" } ],
@@ -694,7 +716,8 @@ Diverifikasi dari kode BE, 1 Des 2026:
 ```
 `type`: `personal` | `family`. `status`: `active` | `inactive`. `amount` adalah **saldo awal**, bukan
 saldo terkini (lihat snapshot). `name` dan `amount` disegel untuk `revision` wallet (§3.3). Item
-**tidak** menyertakan role user, ID family, atau saldo terkini.
+juga menyertakan `family_id`, `key_version`, dan `role` (belum dipakai web), tetapi **tidak** saldo
+terkini.
 
 #### `POST /wallet` 🔒
 Body `{ "id": "<UUID buatan klien>", "name": "<envelope>", "amount": "<envelope saldo awal>",
@@ -799,50 +822,56 @@ Tidak ditemukan di wallet itu → `400 "Transaction not found"`.
 
 Satu user hanya boleh menjadi anggota aktif **satu** family. Semua `name` dan `wrapped_private_key`
 adalah envelope v3 yang ditandatangani pemanggil (backend `docs/encryption.md` §9). Endpoint yang butuh
-kripto (buat family, `my-key`, `pending-keys`, `member-key`, rotasi, `GET /user/{id}/keys`) sudah
-dibungkus di `features/family/data` (§3.4). Endpoint lainnya belum dipakai web.
+kripto (buat family, baca family dan anggota, nama anggota, undangan, gabung, `my-key`, `secret-wrap`,
+`secret`, `pending-keys`, `member-key`, rotasi, `GET /user/{id}/keys`) sudah dibungkus di
+`features/family/data` (§3.4). Ganti nama family, leave, revoke, dan role admin belum dipakai web.
 
 **Kunci tulis selama rotasi (`423` + `data.expires_at`).** Berlaku untuk penulisan transaksi dan wallet
-family, `PUT /family/{id}`, `POST /family/join`, `invite`, dan `member-key`. Tampilkan "family sedang
+family, `PUT /family/{id}`, `profile`, `secret`, `invite`, `join`, `my-key`, dan `member-key`. Tampilkan "family sedang
 dirotasi, coba lagi setelah …". Revoke dan leave **tidak** dikunci: keduanya membatalkan rotasi yang
 sedang berjalan. Penulisan data family wajib mengirim `key_version` (`400` kalau tidak ada, `409` +
 `data.key_version` kalau sudah dirotasi).
 
 | Endpoint | Guard | Body | Response `data` |
 |---|---|---|---|
-| `POST /family` | — | `{ id (UUID buatan klien), name, public_key, wrapped_private_key }`. `name` disegel ke key family untuk `(families, id, name, id, 1)`, wrap disegel ke key sendiri untuk `(family_member_keys, userId, wrapped_private_key, id, 1)` | family yang dibuat. HTTP **200**, body 201. Sudah punya family → `400 "Users cannot create more than one family."` |
-| `GET /family/{id}` | family member | — | `{ id, name, created_by, member: [{ id, email (ciphertext server), avatar, role }] }` |
+| `POST /family` | — | `{ id (UUID buatan klien), name, public_key, wrapped_private_key, secret_wrapped_private_key, secret_kek }`. `name` disegel ke key family untuk `(families, id, name, id, 1)`, wrap disegel ke key sendiri untuk `(family_member_keys, userId, wrapped_private_key, id, 1)`. Dua field `secret_*` untuk generasi 1 | family yang dibuat (HTTP 201). Sudah punya family → `400 "Users cannot create more than one family."` |
+| `GET /family/{id}` | family member | — | `{ id, name, revision, created_by, public_key, key_version, rotation_required_at, has_secret_key, secret_generation, member_count, member: [5 pertama] }` |
 | `PUT /family/{id}` | family admin | `{ name, revision, key_version }` (`revision` = tersimpan + 1) | `{ id, revision }`. `409` + `data.revision` atau `data.key_version` |
 | `POST /family/{id}/leave` | family member | — | `null`. Kunci family, akses wallet family, dan role admin ikut hilang |
-| `GET /family/{id}/member` (paginated) | family member | — | `[{ id, email, avatar, role, created_at, updated_at }]` |
+| `GET /family/{id}/member` (paginated) | family member | — | `[{ id, email (ciphertext server), avatar, role, status, key_status, display_name \| null, display_name_revision, created_at, updated_at }]` |
+| `PUT /family/{id}/profile` | family member | `{ display_name, revision (`display_name_revision` + 1), key_version }` | `409` + `data.revision` atau `data.key_version` |
 | `GET /family/{id}/admin` (paginated) | family admin | — | sama, termasuk `Owner` |
 | `POST /family/{id}/admin` | family admin | `{ user_id }` | `null`. Target harus anggota aktif |
 | `POST /family/{id}/admin/{userId}/revoke` | family admin | — | `null` |
 | `POST /family/{id}/member/{userId}/revoke` | family admin | — | `null`. Owner tidak bisa di-revoke (`400`) |
-| `POST /family/{id}/invite` | family admin | — | undangan, lihat bawah |
-| `POST /family/join` | — | `{ invitation_id, family_id }` | `{ id, family, public_key, wrapped_private_key: null, key_status: "pending" }` |
-| `GET /family/{id}/my-key` | family member | — | `{ public_key, key_version, wrapped_private_key \| null, key_status: "pending" \| "granted" }` |
+| `POST /family/{id}/invite` | family admin | `{ id, totp_seed, unseal_key, sealed_preview }` | undangan, lihat bawah |
+| `GET /family/invite/{id}/preview` | — | — | `{ id, family, sealed_preview, member_count, expires_at }`. Sudah berakhir → `404` |
+| `POST /family/join` | — | `{ invitation_id, code }` (QR) atau `{ code }` (diketik) | `{ id, family, role, public_key, key_version, key_status: "pending", has_secret_key, unseal_key? }` |
+| `GET /family/{id}/my-key` | family member | — | `{ public_key, key_version, wrapped_private_key \| null, key_status: "pending" \| "granted", rotation_required_at, has_secret_key, secret_generation }` |
+| `GET /family/{id}/secret-wrap` | family member | — | `{ public_key, key_version, secret_generation, secret_wrapped_private_key, secret_kek (admin saja) }`. Tanpa Secret Key → `404` |
+| `POST /family/{id}/my-key` | family member | `{ wrapped_private_key, recipient_public_key, key_version }` | `null`. `409` + `data.reason: "already_granted"`, `data.key_version`, atau `data.user_id` |
+| `PUT /family/{id}/secret` | family admin | `{ secret_wrapped_private_key, secret_kek, secret_generation (tersimpan + 1), key_version }` | `409` + `data.secret_generation` atau `data.key_version` |
 | `GET /family/{id}/pending-keys` | family admin | — | `[{ user_id, public_key, sign_public_key }]` (**tidak** di-paginate). Bungkus hanya untuk anggota yang pin-nya `verified` |
 | `POST /family/{id}/member-key` | family admin | `{ user_id, wrapped_private_key, key_version, recipient_public_key }` | `null`. `409` + `data.key_version` (sudah dirotasi) atau `data.user_id` (anggota mengganti key) |
 | `GET /user/{id}/keys` | diri sendiri, atau berbagi family/wallet | — | `{ id, public_key, sign_public_key }`. Selain itu `404` |
 | `POST /family/{id}/rotation` | family admin | `{ key_version }` (tersimpan + 1) | `{ id, key_version, expires_at }`. Berlaku 15 menit, diperpanjang setiap ada aktivitas. `409` + `data.started_by`/`expires_at` (ada rotasi berjalan) atau `data.key_version` |
 | `GET /family/{id}/rotation/records?page&per_page≤200` | admin pemulai | — | `{ data: [{ table, record_id, field, scope, revision, envelope }], meta: { current_page, last_page, per_page, total } }` |
-| `POST /family/{id}/rotation/records` | admin pemulai | `{ records: [{ table, record_id, field, revision (tersimpan + 1), envelope }] }`, maksimal 200 | `{ staged }`. `400` atau `409` menolak seluruh batch |
-| `POST /family/{id}/rotation/commit` | admin pemulai | `{ public_key, key_version, member_keys: [{ user_id, wrapped_private_key, recipient_public_key }] }` (diri sendiri dan setiap anggota yang memegang key) | `{ key_version }`. `409` + `data.missing` (record belum lengkap, rotasi tetap terbuka) atau `data.user_id` |
+| `POST /family/{id}/rotation/records` | admin pemulai | `{ rotation_id, records: [{ table, record_id, field, revision (tersimpan + 1), envelope }] }`, maksimal 200 | `{ staged }`. `400` atau `409` menolak seluruh batch. `data.reason: "rotation_replaced"`: id itu bukan rotasi yang sedang berjalan |
+| `POST /family/{id}/rotation/commit` | admin pemulai | `{ rotation_id, public_key, key_version, member_keys: [{ user_id, wrapped_private_key, recipient_public_key }] }` (diri sendiri dan setiap anggota yang memegang key). Family dengan Secret Key juga wajib mengirim `secret_wrapped_private_key`, `secret_kek`, `secret_generation`; `secret_change: true` kalau Secret Key-nya baru (generasi + 1) | `{ key_version }`. `409` + `data.missing` (record belum lengkap, rotasi tetap terbuka), `data.user_id`, atau `data.reason`: `rotation_replaced`, `secret_wrap_required`, `secret_generation_changed`, `no_secret_key` |
 | `DELETE /family/{id}/rotation` | family admin | — | `null`. Tidak ada rotasi → `404` |
 
 `POST /family/{id}/rotate-key` **sudah dihapus**: rotasi tanpa menyegel ulang data membuat data lama
 tidak terbaca. Rotasi untuk admin pemulai yang sudah tidak aktif (di-revoke, keluar, atau kedaluwarsa)
 menjawab `404`.
 
-**Undangan** (`POST /family/{id}/invite`, tanpa body):
-```json
-{ "data": { "id": "<invitation_id>", "family": "<family_id>", "inviter_id": "…",
-            "expired_at_datetime": "2026-11-29 16:35:36", "expired_at_timestamp": 1795970136 } }
-```
-Berlaku **5 menit**. `expired_at_datetime` dalam UTC tanpa zona waktu, jadi pakai
-`expired_at_timestamp` (detik Unix). Bagikan `{ invitation_id, family_id }` lewat QR atau tautan,
-lalu penerima memanggil `POST /family/join`.
+**Undangan** berlaku **5 menit** untuk satu orang, dan undangan baru menggantikan yang lama. Kode 8
+karakternya berganti setiap 30 detik, dan server menerima satu langkah sebelum dan sesudahnya. Lima
+kode salah mengakhiri undangan. QR dibuat di perangkat pengundang dan **tidak pernah** dikirim ke server:
+isinya id undangan, kode, kunci preview, fingerprint key family, dan Family Secret Key yang tersegel.
+`unseal_key` untuk membukanya hanya diberikan ke orang yang berhasil gabung.
+
+`POST /family/join` tidak punya kode error, jadi `data/remote/mappers.ts` memetakan `message` dari `400`
+ke `FamilyInviteError`.
 
 ---
 
@@ -883,7 +912,7 @@ menyertakannya. Jadi "buka kunci" saat ini harus menjalankan **alur login lengka
 Lakukan di dalam lock `uangku-auth`.
 
 ### 5.4 Membaca wallet dan saldo
-1. `GET /wallet?family_id=x` → semua wallet (pribadi + family). Bedakan dengan `type`.
+1. `GET /wallet` → wallet pribadi, dan `GET /wallet?family_id=<id>` → wallet family itu.
 2. Wallet `personal`: pastikan `envelopeSigner(name) === userId`, lalu `openEnvelope(session, name,
    (wallets, id, name, id, revision), session.signPublicKeyBase64)`. Wallet `family` dibuka dengan
    `openFamilyEnvelope(familyKeyring.get(familyId), …)` dan signing key penulis dari `keyPins`. Belum
@@ -908,40 +937,66 @@ Lakukan di dalam lock `uangku-auth`.
 ⚠️ Lihat §7 soal transaksi pertama di wallet baru.
 
 ### 5.6 Family
-Langkah tanpa kripto yang sudah bisa dibuat:
-1. **Undang:** admin `POST /family/{id}/invite` → tampilkan QR `{ invitation_id, family_id }`
-   (berlaku 5 menit).
-2. **Gabung:** penerima `POST /family/join` → `key_status: "pending"`.
-3. **Daftar anggota, role admin, revoke, leave**: lihat tabel §4.12.
 
-Langkah yang butuh kripto memakai `familyKeyUseCases` (`features/family/di.ts`). Kegagalan yang bisa
-ditindaklanjuti user dilempar sebagai `FamilyKeyError` dengan `failure.reason`.
+Semua langkah memakai use case dari `features/family/di.ts`. Kegagalan yang bisa ditindaklanjuti user
+dilempar sebagai `FamilyKeyError` (`failure.reason`) atau `FamilyInviteError` (`reason`). Selama rotasi,
+penulisan family gagal dengan `rotationInProgress` + `expiresAt`.
 
-4. **Buat family:** `createFamily(name)` → id family, dan key-nya langsung terbuka.
+1. **Buat family:** `createFamily(name)` → `{ familyId, secretKey }`, dan key-nya langsung terbuka.
+   Tampilkan `secretKey` di Family Kit. Setelah itu simpan nama sendiri dengan `setDisplayName`.
+   Kalau browser menolak menyimpan data anti-rollback, family tetap jadi dan hasilnya sama, tetapi key-nya
+   belum terbuka: `setDisplayName` gagal dengan `storageUnavailable`. Jangan membuat family lagi.
+2. **Undang:** `createInvite(familyId, { familyName, inviterName, secretKey })` → handle undangan.
+   - Panggil `current()` lagi setiap `validUntil` untuk kode dan QR baru, dan `close()` saat sheet ditutup.
+   - `secretKey` (dari Family Kit) dicek dulu dan masuk ke QR. `wrongSecretKey`: salah ketik atau sudah
+     diganti. `null`: undangan tanpa Secret Key.
+   - `current()` melempar `gone` kalau undangan sudah lewat atau user sudah keluar.
+3. **Gabung dengan QR:** `readInvite(frame)` untuk layar konfirmasi, lalu `joinWithQr(frame)`. Kode di QR
+   hanya berlaku 30–60 detik, jadi pindai ulang kalau user lama mengonfirmasi (`codeInvalid`).
+   **Dengan kode:** `joinWithCode(code)`.
+   - Hasilnya `JoinedFamily`. Kalau `keyOpened: false`, user **sudah** menjadi anggota: jangan gabung lagi.
+   - `failure.reason: "pending"` dan `hasSecretKey`: minta Family Secret Key, lalu panggil
+     `openFamilyKeyWithSecret(familyId, secretKey, fingerprint)`.
+   - `familyKeyMismatch`: family baru dirotasi, atau server memberi key yang salah. Minta QR baru dan coba
+     lagi dengan fingerprint-nya, atau tunggu admin memberi key. Jangan mencoba lagi tanpa fingerprint.
+4. **Daftar anggota:** `getFamily` dan `getMembers`. `name.state` bisa `shown`, `none`, atau `unverified`
+   (bandingkan safety number `writerId` dulu). Panggil `refreshOwnName` saat layar dibuka: nama yang
+   ditandatangani ulang oleh rotasi admin ditandatangani lagi oleh pemiliknya. `nameNeeded`: minta user
+   mengetik namanya.
 5. **Verifikasi anggota:** `memberSafetyNumber(userId)` menampilkan safety number (atau QR). Kedua
    orang membandingkannya langsung, lalu `confirmSafetyNumber(userId, safetyNumber)` dipanggil. Langkah
    ini wajib sebelum key dibungkus untuk anggota itu, dan sebelum data yang mereka tulis dipercaya.
-6. **Beri key:** admin memanggil `grantPendingMembers(familyId)`. Hanya anggota pending yang sudah
-   `verified` yang diberi key, dan sisanya dikembalikan supaya diverifikasi dulu.
+6. **Beri key tanpa Secret Key:** admin memanggil `grantPendingMembers(familyId)`. Hanya anggota pending
+   yang sudah `verified` yang diberi key. Anggota yang lebih dulu membuka key sendiri dilewati.
 7. **Buka key:** anggota memanggil `openFamilyKey(familyId)`.
-   - `pending`: belum diberi key, polling lagi nanti.
+   - `pending`: belum diberi key. Kalau family punya Secret Key, minta itu. Kalau tidak, tunggu admin.
    - `untrustedGranter`: verifikasi admin pemberinya dulu.
-   - `rolledBack`: server menyajikan versi lama. Tampilkan sebagai peringatan keamanan.
-8. **Rotasi** (`rotateFamilyKey(familyId, memberIds, onProgress)`). Untuk mengeluarkan anggota,
-   **revoke dulu, baru rotasi** tanpa dia. `memberIds` adalah anggota lain yang tetap memegang key.
+   - `rolledBack` dan `secretRolledBack`: server menyajikan versi lama. Tampilkan sebagai peringatan
+     keamanan.
+   - **Ganti Family Secret Key** (hilang atau bocor ke orang luar): admin memanggil
+     `changeSecretKey(familyId)` dan menampilkan hasilnya di Family Kit.
+8. **Rotasi** (`rotateFamilyKey(familyId, memberIds, { changeSecretKey, onProgress })`). Untuk
+   mengeluarkan anggota, **revoke dulu, baru rotasi** tanpa dia. `memberIds` adalah anggota lain yang tetap memegang key.
    - `untrustedMember`: verifikasi anggota itu dulu, lalu coba lagi. Kandidat yang sama dipakai lagi.
    - `rotationInProgress`: ada rotasi yang sedang berjalan.
      - Dimulai admin lain, atau oleh user ini dari perangkat lain atau tab yang kehilangan kandidatnya.
-     - Rotasi itu tidak pernah dibatalkan otomatis. Tawarkan `abortRotation` secara eksplisit, karena
-       backend belum mengikat record yang di-stage ke kandidat tertentu.
-   - `storageUnavailable`: browser menolak menyimpan data anti-rollback, jadi versi tidak diterima.
-   - `openFamilyKey` mengembalikan `rotationRequired: true` kalau rotasi lanjutan setelah mengeluarkan
-     anggota belum selesai. Panggil `rotateFamilyKey` lagi. Begitu `my-key` sudah di versi yang lebih
-     baru (misalnya commit lanjutan masuk tapi jawabannya hilang), tanda ini dihapus sendiri.
-   - `unverifiedRecord`: rotasi sudah di-abort. Record itu perlu disegel ulang lewat §7.3 BE.
+     - Rotasi tidak pernah dibatalkan otomatis. Tawarkan `abortRotation` secara eksplisit: `DELETE`
+       tidak menyebut id, jadi yang dibatalkan bisa saja rotasi dari perangkat lain.
+   - `newSecretKey`: tampilkan di Family Kit, karena Secret Key lama tidak berlaku lagi. Kalau tab
+     tertutup sebelum sempat ditampilkan, ganti lagi dengan `changeSecretKey`.
+   - `untrustedGranter`: admin yang terakhir menyegel Secret Key belum diverifikasi di sini. Verifikasi
+     dulu, atau rotasi dengan `changeSecretKey: true`.
+   - `storageUnavailable`: browser menolak menyimpan data anti-rollback, jadi versi tidak diterima. Kalau
+     `failure.newSecretKey` terisi (rotasi atau `changeSecretKey`), server sudah memakai Secret Key baru
+     itu: tetap tampilkan di Family Kit, karena itu satu-satunya salinannya.
+   - `openFamilyKey` mengembalikan `rotationRequired: true` kalau ada pemegang key yang keluar dan belum
+     ada rotasi sesudahnya, atau rotasi lanjutan di perangkat ini belum selesai. Rotasinya opsional,
+     karena server sudah menolak mantan anggota. Tawarkan ke admin, jangan jalankan otomatis.
+   - `unverifiedRecord`: rotasi berhenti, tetapi penulisan family tetap terkunci sampai rotasi kedaluwarsa
+     (15 menit tanpa aktivitas). Verifikasi `writerId` lalu rotasi lagi, atau tawarkan `abortRotation`.
    - `rotationCancelled`: revoke, leave, atau kedaluwarsa membatalkan rotasi. Coba lagi.
-   - `rotatedAgain: true`: kandidat tersimpan masih memuat anggota yang sudah keluar, jadi sudah
-     dirotasi sekali lagi tanpa dia.
+   - `rotatedAgain: true`: kandidat tersimpan masih bisa dibuka anggota yang sudah keluar (lewat wrap
+     atau Secret Key lama), jadi sudah dirotasi sekali lagi tanpa dia.
    - `abortRotation(familyId)` membatalkan dan melepas kunci tulis.
 
 ---
@@ -959,6 +1014,10 @@ Lebih dari batas → `429` dengan header `Retry-After`. Body-nya bukan amplop Ua
 | `POST /auth/change-password`, `/otp/send/change-password`, `/otp/send/pin`, `/otp/send/forgot-pin` | 5/menit per user, kuota per route |
 | `POST /auth/pin`, `POST /auth/pin/reset` | 5/menit, kuota terpisah |
 | `POST /auth/pin/verify` + `DELETE /auth/pin` | 5/menit, **berbagi** kuota |
+| `GET /family/{id}/secret-wrap` | 5/menit dan 30/jam per user |
+| `POST /family/{id}/invite`, `POST /family/join` | 10/menit dan 60/jam per user, kuota per route |
+| `GET /family/invite/{id}/preview` | 30/menit dan 300/jam per user |
+| `member-key`, `POST /family/{id}/my-key`, `PUT /family/{id}/secret` | 30/menit dan 300/jam per user, **berbagi** kuota |
 
 Tombol "kirim ulang OTP" sebaiknya diberi cooldown di UI.
 
@@ -984,15 +1043,14 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
    Transaksi tidak bisa dicatat mundur, padahal form prototipe punya pemilih tanggal.
 4. **`GET /transaction` hanya mengembalikan transaksi buatan user sendiri** (`where users = me`).
    Di wallet family, anggota tidak melihat transaksi anggota lain.
-5. **Daftar member tidak menyertakan nama, dan email-nya ciphertext server** (family dan wallet).
-   UI daftar anggota hanya bisa menampilkan avatar + role.
+5. **Daftar member wallet tidak menyertakan nama, dan email-nya ciphertext server.** Anggota family
+   punya `display_name` tersegel (§5.6), yang kosong sampai anggota itu membuka key dan mengisinya.
 6. **`wrapped_private_key` dan `public_key` hanya ada di response `login`.** Untuk membuka kunci setelah
    reload, FE terpaksa memanggil login lagi (§5.3).
 7. **`search` di `GET /transaction` tidak berfungsi** atas ciphertext. Pencarian harus di klien setelah
    data didekripsi (hanya atas halaman yang sudah dimuat).
-8. ~~`@uangku/core-crypto` belum mendukung kunci family~~ **Selesai** sejak `0.0.1-snapshot.3.1`
-   (§3.4). Core-nya ada di `features/family` (`FamilyKeyRepositoryImpl`). Layar family dan wallet family
-   belum memakainya.
+8. ~~`@uangku/core-crypto` belum mendukung kunci family~~ **Selesai** (§3.4). Lapisan data dan domain-nya
+   ada di `features/family`. Layar family dan wallet family belum memakainya.
 9. **Test vector BE belum di-commit** (`docs/test-vectors/kdf-vectors.json`). Karena web dan mobile
    memakai library yang sama, keduanya konsisten satu sama lain, tapi kecocokan dengan implementasi
    referensi PHP di BE belum dibuktikan dengan vector bersama.
@@ -1005,19 +1063,17 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 
 ### B. Cukup ditangani di FE
 
-13. `body.status` ≠ HTTP status pada `POST /family` dan `/otp/send/*`; `QueryException` dibalas HTTP
+13. `body.status` ≠ HTTP status pada `/otp/send/*`; `QueryException` dibalas HTTP
     200 dengan `body.status: 500`. Pakai aturan di §1.4.
-14. `GET /wallet` → `meta.total_page` salah (berisi `total_data`). Hitung sendiri dengan
-    `ceil(total_data / 10)`.
-15. `GET /wallet?family_id=` tidak memfilter berdasarkan family. Nilai apa pun berarti "semua wallet".
-    Filter sendiri dengan `type`. Karena user hanya bisa ikut satu family, wallet `family` pasti milik
-    family user itu.
+14. ~~`GET /wallet` → `meta.total_page` salah~~ **Diperbaiki** di BE. Pembaca semua halaman tetap memakai
+    `ceil(total_data / 10)`, yang benar untuk semua list.
+15. ~~`GET /wallet?family_id=` tidak memfilter~~ **Diperbaiki** di BE: hanya wallet family itu, dan `403`
+    untuk family yang bukan milik user.
 16. Hampir semua list di-paginate 10/halaman dan tidak bisa diubah (kecuali transaksi). Untuk daftar
     kecil seperti wallet, kategori, dan member, ambil semua halaman.
 17. Login gagal dibalas `400`, bukan `401`.
 18. Error OTP saat register `409`, sedangkan di reset/ganti password `400`.
-19. Dua format timestamp (§1.6), `is_pin_enabled` berupa `0`/`1`, `expired_at_datetime` undangan dalam
-    UTC tanpa zona waktu.
+19. Dua format timestamp (§1.6), `is_pin_enabled` berupa `0`/`1`.
 20. `POST /transaction` mengembalikan `categories`/`transaction_type` berupa ID, sedangkan list
     mengembalikan objek. Setelah create, sebaiknya refetch list atau gabungkan sendiri.
 21. Snapshot terakhir ditentukan dari `created_at` dengan presisi detik. Dua transaksi dalam detik yang

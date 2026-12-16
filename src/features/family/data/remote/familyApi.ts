@@ -1,13 +1,24 @@
 import { apiRequest } from '@/core/network/apiClient'
 import type {
+  ChangeSecretRequest,
   CommitRotationRequest,
   CreateFamilyRequest,
+  FamilyDto,
+  FamilyMemberDto,
   GrantMemberKeyRequest,
+  InviteDto,
+  InvitePreviewDto,
+  InviteRequest,
+  JoinedFamilyDto,
+  JoinFamilyRequest,
   MyFamilyKeyDto,
   PendingMemberKeyDto,
   RotationDto,
   RotationRecordPageDto,
+  SecretWrapDto,
+  SelfGrantRequest,
   StagedRecordDto,
+  UpdateProfileRequest,
   UserKeysDto,
 } from './dto'
 
@@ -17,17 +28,64 @@ const familyPath = (familyId: string) => `/family/${encodeURIComponent(familyId)
 export const ROTATION_BATCH = 200
 
 /**
- * The family key and rotation endpoints, like a Retrofit service interface. The other family
- * endpoints (invite, join, members, roles, revoke, leave) carry no crypto and are added with the
- * screens that use them.
+ * The family endpoints that carry crypto, like a Retrofit service interface. The others (roles,
+ * revoke, leave) are added with the screens that use them.
  */
 export const familyApi = {
   create(body: CreateFamilyRequest) {
     return apiRequest<unknown>('/family', { method: 'POST', body })
   },
 
+  get(familyId: string) {
+    return apiRequest<FamilyDto>(familyPath(familyId))
+  },
+
+  members(familyId: string, page: number) {
+    return apiRequest<FamilyMemberDto[]>(`${familyPath(familyId)}/member?page=${page}`)
+  },
+
+  admins(familyId: string, page: number) {
+    return apiRequest<FamilyMemberDto[]>(`${familyPath(familyId)}/admin?page=${page}`)
+  },
+
+  updateProfile(familyId: string, body: UpdateProfileRequest) {
+    return apiRequest<{ revision: number }>(`${familyPath(familyId)}/profile`, {
+      method: 'PUT',
+      body,
+    })
+  },
+
+  invite(familyId: string, body: InviteRequest) {
+    return apiRequest<InviteDto>(`${familyPath(familyId)}/invite`, { method: 'POST', body })
+  },
+
+  invitePreview(invitationId: string) {
+    return apiRequest<InvitePreviewDto>(
+      `/family/invite/${encodeURIComponent(invitationId)}/preview`,
+    )
+  },
+
+  join(body: JoinFamilyRequest) {
+    return apiRequest<JoinedFamilyDto>('/family/join', { method: 'POST', body })
+  },
+
   myKey(familyId: string) {
     return apiRequest<MyFamilyKeyDto>(`${familyPath(familyId)}/my-key`)
+  },
+
+  selfGrant(familyId: string, body: SelfGrantRequest) {
+    return apiRequest<null>(`${familyPath(familyId)}/my-key`, { method: 'POST', body })
+  },
+
+  secretWrap(familyId: string) {
+    return apiRequest<SecretWrapDto>(`${familyPath(familyId)}/secret-wrap`)
+  },
+
+  changeSecret(familyId: string, body: ChangeSecretRequest) {
+    return apiRequest<{ secret_generation: number }>(`${familyPath(familyId)}/secret`, {
+      method: 'PUT',
+      body,
+    })
   },
 
   pendingKeys(familyId: string) {
@@ -55,10 +113,10 @@ export const familyApi = {
     )
   },
 
-  stageRotationRecords(familyId: string, records: StagedRecordDto[]) {
+  stageRotationRecords(familyId: string, rotationId: string, records: StagedRecordDto[]) {
     return apiRequest<{ staged: number }>(`${familyPath(familyId)}/rotation/records`, {
       method: 'POST',
-      body: { records },
+      body: { rotation_id: rotationId, records },
     })
   },
 
