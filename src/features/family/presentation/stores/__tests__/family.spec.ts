@@ -38,6 +38,51 @@ beforeEach(() => {
   familySecrets.clear()
 })
 
+describe('familyStore, own name and members', () => {
+  it('seals the name, then reads the members again', async () => {
+    const { store } = setup()
+    await store.load()
+    family.familyMemberUseCases.getMembers.mockClear()
+
+    await store.saveOwnName('Orata Baru')
+
+    expect(family.familyMemberUseCases.setDisplayName).toHaveBeenCalledWith('f1', 'Orata Baru')
+    expect(store.ownName).toBe('current')
+    expect(family.familyMemberUseCases.getMembers).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps asking for the name when it cannot be sealed', async () => {
+    family.familyMemberUseCases.refreshOwnName.mockResolvedValue('nameNeeded')
+    const { store } = setup()
+    await store.load()
+    family.familyMemberUseCases.setDisplayName.mockRejectedValue(new Error('offline'))
+
+    await expect(store.saveOwnName('Orata')).rejects.toThrow('offline')
+
+    expect(store.ownName).toBe('nameNeeded')
+  })
+
+  it('gives the key to the pending members and reads them again', async () => {
+    family.familyKeyUseCases.grantPendingMembers.mockResolvedValue(['u2', 'u3'])
+    const { store } = setup()
+    await store.load()
+    family.familyMemberUseCases.getMembers.mockClear()
+
+    await expect(store.grantPending()).resolves.toBe(2)
+
+    expect(family.familyKeyUseCases.grantPendingMembers).toHaveBeenCalledWith('f1')
+    expect(family.familyMemberUseCases.getMembers).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not read members before the family is open', async () => {
+    const { store } = setup()
+
+    await store.refreshMembers()
+
+    expect(family.familyMemberUseCases.getMembers).not.toHaveBeenCalled()
+  })
+})
+
 describe('familyStore', () => {
   it('takes the family and the role from the session', () => {
     const { store, session } = setup()
