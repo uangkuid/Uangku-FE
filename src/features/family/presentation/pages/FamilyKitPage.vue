@@ -5,7 +5,11 @@ import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFl
 import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
-import { familyData } from '@/features/family/data/prototype/family'
+import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import { useFamilyKit } from '@/features/family/presentation/composables/useFamilyKit'
+import { FAMILY_KIT_FILE } from '@/features/family/presentation/familyKitPdf'
+
+const { familyName, secretKey, held, save, print } = useFamilyKit()
 </script>
 
 <template>
@@ -13,6 +17,12 @@ import { familyData } from '@/features/family/data/prototype/family'
     <template #panel><FamilyNetworkPanel :badge="IconKey" light-badge /></template>
 
     <StepProgress :current="2" :total="2" />
+
+    <OraBanner v-if="held" tone="error" role="alert">
+      Save or print your Family Emergency Kit before you leave. We can't recover your Family Secret
+      Key.
+    </OraBanner>
+
     <SecretKeyKit
       title="Your Family Emergency Kit"
       intro="Your Family Secret Key is essential for protecting your family's shared data. Here's what you need to know:"
@@ -20,16 +30,18 @@ import { familyData } from '@/features/family/data/prototype/family'
         'This Secret Key is uniquely generated for your family.',
         'Uangku does not store your Secret Key.',
         'Keep it safe. Losing it may prevent you from accessing your data.',
-        'You can find your Family Secret Key in the Family menu.',
+        'Share it only with the people you invite to your family.',
       ]"
-      :owner="{ label: 'Family Name', value: familyData.name, icon: IconFamily }"
+      :owner="{ label: 'Family Name', value: familyName, icon: IconFamily }"
       key-name="Family Secret Key"
-      :secret-key="familyData.secretKey"
+      :secret-key="secretKey"
       kit-name="Family Emergency Kit"
-      file-name="Uangku-Family-Emergency-Kit.pdf"
+      :file-name="FAMILY_KIT_FILE"
       saved-note="Your family is ready."
       hint="Save your Family Emergency Kit to continue to your Family page."
       :next="{ label: 'Go to Family', to: { name: 'family' } }"
+      :save="save"
+      :print="print"
     />
   </FamilyFlowLayout>
 </template>

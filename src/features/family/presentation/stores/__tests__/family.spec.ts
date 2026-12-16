@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { FamilyInviteError } from '@/features/family/domain/model/familyInvites'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { familySecrets } from '@/features/family/presentation/familySecrets'
 import {
@@ -147,14 +148,12 @@ describe('familyStore', () => {
   it('starts over when the account or its family changes', async () => {
     const { store, session } = setup()
     await store.load()
-    familySecrets.secretKey = 'UANGKU-KIT'
 
     session.setFamily('u1', null)
 
     expect(store.status).toBe('idle')
     expect(store.details).toBeNull()
     expect(store.members).toEqual([])
-    expect(familySecrets.secretKey).toBe('')
 
     session.setFamily('u1', { id: 'f2', role: 'Member' })
     await store.load()
@@ -185,5 +184,55 @@ describe('familyStore', () => {
 
     expect(store.status).toBe('idle')
     expect(store.details).toBeNull()
+  })
+  describe('create', () => {
+    const NO_FAMILY: User = { ...USER, family: null }
+
+    it('makes the family, records it in the session and keeps the key for the kit', async () => {
+      const { store, session } = setup(NO_FAMILY)
+
+      const id = await store.create('  Oratakashi Family ')
+
+      expect(family.familyKeyUseCases.createFamily).toHaveBeenCalledWith('  Oratakashi Family ')
+      expect(id).toBe('f-new')
+      expect(session.user?.family).toEqual({ id: 'f-new', role: 'Owner' })
+      expect(store.isAdmin).toBe(true)
+      expect(familySecrets.secretKey).toBe('UANGKU-F3WN-P8LC-J6Y-2DA')
+      expect(familySecrets.familyName).toBe('Oratakashi Family')
+      // The user's own name is sealed for the others.
+      expect(family.familyMemberUseCases.setDisplayName).toHaveBeenCalledWith('f-new', 'Orata')
+    })
+
+    it('leaves the family made when its member name cannot be sealed', async () => {
+      family.familyMemberUseCases.setDisplayName.mockRejectedValue(new Error('storage'))
+      const { store, session } = setup(NO_FAMILY)
+
+      await expect(store.create('Oratakashi Family')).resolves.toBe('f-new')
+
+      expect(session.user?.family?.id).toBe('f-new')
+      expect(familySecrets.secretKey).not.toBe('')
+    })
+
+    it('does not make a second family, nor record one that was refused', async () => {
+      const { store } = setup()
+      await expect(store.create('Another')).rejects.toBeInstanceOf(FamilyInviteError)
+      expect(family.familyKeyUseCases.createFamily).not.toHaveBeenCalled()
+
+      const refused = new Error('refused')
+      family.familyKeyUseCases.createFamily.mockRejectedValue(refused)
+      const other = setup(NO_FAMILY)
+      await expect(other.store.create('Another')).rejects.toBe(refused)
+      expect(other.session.user?.family).toBeNull()
+      expect(familySecrets.secretKey).toBe('')
+    })
+
+    it('forgets the key when the account changes', async () => {
+      const { store, session } = setup(NO_FAMILY)
+      await store.create('Oratakashi Family')
+
+      session.unlock({ ...NO_FAMILY, id: 'u2' })
+
+      expect(familySecrets.secretKey).toBe('')
+    })
   })
 })

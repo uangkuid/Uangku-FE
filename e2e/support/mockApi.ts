@@ -166,6 +166,8 @@ export interface FakeBackend {
   registrations: Record<string, unknown>[]
   /** The bodies of `POST /wallet`. */
   createdWallets: Record<string, unknown>[]
+  /** The bodies of `POST /family`. */
+  createdFamilies: Record<string, unknown>[]
   /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
@@ -192,6 +194,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     registrations: [],
     createdWallets: [],
     avatarUploads: [],
+    createdFamilies: [],
     family: null,
   }
   // The avatar a `GET /user` answers with: none until one is uploaded.
@@ -316,6 +319,9 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       case 'POST /auth/logout':
         backend.hasSession = false
         return reply(200, null)
+      case 'POST /family':
+        backend.createdFamilies.push(body)
+        return reply(201, { id: body.id }, 'Success to create family')
       case 'POST /user/avatar':
         backend.avatarUploads.push({
           contentType: request.headers()['content-type'] ?? '',

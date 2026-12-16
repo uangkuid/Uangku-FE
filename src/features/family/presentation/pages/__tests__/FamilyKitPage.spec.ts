@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { familySecrets } from '../../familySecrets'
+import FamilyKitPage from '../FamilyKitPage.vue'
+
+const KEY = 'UANGKU-F3WN-P8LC-J6Y-2DA'
+
+const guard = vi.hoisted(() => ({ leave: null as null | (() => boolean) }))
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  onBeforeRouteLeave: (leave: () => boolean) => (guard.leave = leave),
+}))
+
+const files = vi.hoisted(() => ({
+  downloadFile: vi.fn<(blob: Blob, name: string) => void>(),
+  openFile: vi.fn<(blob: Blob) => boolean>(() => true),
+}))
+vi.mock('@/core/platform/files', () => files)
+
+const writer = vi.hoisted(() => vi.fn<(...args: unknown[]) => Blob>(() => new Blob(['pdf'])))
+const load = vi.hoisted(() => vi.fn<() => Promise<typeof writer>>())
+vi.mock('@/features/family/presentation/familyKitPdf', () => ({
+  FAMILY_KIT_FILE: 'Uangku-Family-Emergency-Kit.pdf',
+  loadFamilyKitWriter: load,
+}))
+
+enableAutoUnmount(afterEach)
+
+beforeEach(() => {
+  load.mockResolvedValue(writer)
+  familySecrets.secretKey = KEY
+  familySecrets.familyName = 'Oratakashi Family'
+})
+
+afterEach(() => {
+  vi.clearAllMocks()
+  familySecrets.clear()
+})
+
+async function open() {
+  const wrapper = mount(FamilyKitPage, {
+    global: { plugins: [createPinia()], stubs: { RouterLink: RouterLinkStub } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+type Page = Awaited<ReturnType<typeof open>>
+
+const press = async (wrapper: Page, name: string) => {
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === name || button.attributes('aria-label') === name)!
+    .trigger('click')
+  await flushPromises()
+}
+
+describe('FamilyKitPage', () => {
+  it('shows the family and the key that was made on this device', async () => {
+    const wrapper = await open()
+
+    expect((wrapper.get('input[readonly]').element as HTMLInputElement).value).toBe(
+      'Oratakashi Family',
+    )
+    await press(wrapper, 'Show Family Secret Key')
+    expect(
+      wrapper
+        .findAll('input')
+        .map((input) => input.element.value)
+        .includes(KEY),
+    ).toBe(true)
+  })
+
+  it('saves the kit as a file, then lets the user go on', async () => {
+    const wrapper = await open()
+    expect(wrapper.text()).not.toContain('Go to Family')
+
+    await press(wrapper, 'Save Secret Key')
+
+    expect(writer).toHaveBeenCalledWith(
+      { familyName: 'Oratakashi Family', secretKey: KEY, createdOn: expect.any(Date) },
+      { autoPrint: false },
+    )
+    expect(files.downloadFile).toHaveBeenCalledWith(
+      expect.any(Blob),
+      'Uangku-Family-Emergency-Kit.pdf',
+    )
+    expect(wrapper.text()).toContain('Go to Family')
+  })
+
+  it('opens the kit for printing', async () => {
+    const wrapper = await open()
+
+    await press(wrapper, 'Print Family Emergency Kit')
+
+    expect(writer).toHaveBeenCalledWith(expect.anything(), { autoPrint: true })
+    expect(files.openFile).toHaveBeenCalled()
+  })
+
+  it('holds the user until the kit is saved, then forgets the key as they leave', async () => {
+    const wrapper = await open()
+
+    expect(guard.leave!()).toBe(false)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('before you leave')
+    expect(familySecrets.secretKey).toBe(KEY)
+
+    await press(wrapper, 'Save Secret Key')
+    expect(guard.leave!()).toBe(true)
+    expect(familySecrets.secretKey).toBe('')
+  })
+})

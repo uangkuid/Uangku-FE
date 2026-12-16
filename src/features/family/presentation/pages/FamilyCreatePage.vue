@@ -2,9 +2,11 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
-import { useGeneration } from '@/features/auth/presentation/composables/useGeneration'
+import { useUnloadWarning } from '@/features/auth/presentation/composables/useUnloadWarning'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
 import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
+import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconArrowRight from '@/core/designsystem/icons/IconArrowRight.vue'
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
@@ -21,7 +23,13 @@ const MIN_LENGTH = 3
 
 const name = ref('')
 const tried = ref(false)
-const { phase, start, reset } = useGeneration()
+const family = useFamilyStore()
+/** Idle until the user submits; busy while the keys are made and the family is sent; then done. */
+const phase = ref<'idle' | 'busy' | 'done'>('idle')
+const failure = ref('')
+
+// The Family Secret Key is made here and shown only on the next screen: a reload loses it.
+useUnloadWarning(() => phase.value !== 'idle')
 
 const error = computed(() => {
   const clean = name.value.trim()
@@ -29,10 +37,19 @@ const error = computed(() => {
   return clean ? `Use at least ${MIN_LENGTH} characters` : 'Family name is required'
 })
 
-function submit() {
+async function submit() {
   if (phase.value !== 'idle') return
   tried.value = true
-  if (name.value.trim().length >= MIN_LENGTH) start()
+  if (name.value.trim().length < MIN_LENGTH) return
+  phase.value = 'busy'
+  failure.value = ''
+  try {
+    await family.create(name.value)
+    phase.value = 'done'
+  } catch (error) {
+    phase.value = 'idle'
+    failure.value = familyErrorCopy(error, 'create your family')
+  }
 }
 </script>
 
@@ -72,7 +89,7 @@ function submit() {
           :maxlength="NAME_LIMIT"
           :error="error"
           supporting-text="Everyone you invite will see this name."
-          @input="reset"
+          @input="failure = ''"
         >
           <template #icon><IconFamily /></template>
         </OraTextField>
@@ -84,7 +101,14 @@ function submit() {
         </span>
       </div>
 
-      <OraButton v-if="phase === 'idle'" type="submit" size="m" class="mt-2 max-sm:mt-auto">
+      <OraBanner v-if="failure" tone="error" role="alert" class="mt-2">{{ failure }}</OraBanner>
+      <OraButton
+        v-if="phase === 'idle'"
+        type="submit"
+        size="m"
+        class="mt-2"
+        :class="failure ? '' : 'max-sm:mt-auto'"
+      >
         Create Family
       </OraButton>
       <OraBusyStatus v-else-if="phase === 'busy'" class="mt-2 max-sm:mt-auto">

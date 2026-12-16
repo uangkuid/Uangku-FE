@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { familyKeyUseCases, familyMemberUseCases } from '../../di'
+import { FamilyInviteError } from '../../domain/model/familyInvites'
 import { FamilyKeyError, type FamilyKeyState } from '../../domain/model/familyKeys'
 import type { FamilyDetails, FamilyMember, OwnNameState } from '../../domain/model/familyMembers'
 import { familySecrets } from '../familySecrets'
@@ -52,8 +53,14 @@ export const useFamilyStore = defineStore('family', () => {
     members.value = []
     ownName.value = null
     failure.value = null
-    familySecrets.clear()
   }
+
+  // A Family Secret Key waiting for its kit belongs to the account that made it.
+  watch(
+    () => session.user?.id,
+    () => familySecrets.clear(),
+    { flush: 'sync' },
+  )
 
   // What was read belongs to one user's family: another account, a new or a left family starts over.
   watch(() => `${session.user?.id ?? ''}:${session.user?.family?.id ?? ''}`, reset, {
@@ -144,6 +151,31 @@ export const useFamilyStore = defineStore('family', () => {
     await run((current) => openAndRead(current, () => Promise.resolve(state)))
   }
 
+  /**
+   * Makes the user's family: the keys and the Family Secret Key on this device, then the family and
+   * the user's own name sealed to it. The Family Secret Key waits in `familySecrets` for the Family
+   * Kit, which is the only place it is ever shown. Rejects, with the family not made, when the user has
+   * one already or a step fails; once the family exists it never rejects, since making another would
+   * be refused.
+   */
+  async function create(name: string): Promise<string> {
+    const user = session.user
+    if (!user) throw new Error('Not signed in.')
+    if (user.family) throw new FamilyInviteError('alreadyInFamily')
+
+    const created = await familyKeyUseCases.createFamily(name)
+    // The family exists on the server now: the session says so before anything else can fail.
+    session.setFamily(user.id, { id: created.familyId, role: 'Owner' })
+    if (session.user?.id !== user.id) return created.familyId
+    familySecrets.secretKey = created.secretKey
+    familySecrets.familyName = name.trim()
+
+    // The user's own name is for the others to read. If it cannot be sealed now (the browser would
+    // not record the key version, say) the Family screen asks for it later (`nameNeeded`).
+    await familyMemberUseCases.setDisplayName(created.familyId, user.name).catch(() => undefined)
+    return created.familyId
+  }
+
   return {
     familyId,
     role,
@@ -159,5 +191,6 @@ export const useFamilyStore = defineStore('family', () => {
     load,
     reload,
     unlockWithSecret,
+    create,
   }
 })

@@ -1,9 +1,28 @@
+import { ApiError } from '@/core/network/ApiError'
 import { normalizeSecretKey } from '@/features/auth/domain/secretKey'
 import type { FamilyKeyRepository } from '../FamilyKeyRepository'
+import { FamilyInviteError } from '../model/familyInvites'
 import type { RotationOptions } from '../model/familyKeys'
 
+/** What `POST /family` answers a user who has a family already (it has no error code). */
+const ALREADY_HAS_FAMILY = 'Users cannot create more than one family.'
+
 export function createFamilyUseCase(repository: FamilyKeyRepository) {
-  return (name: string) => repository.createFamily(name.trim())
+  return async (name: string) => {
+    try {
+      return await repository.createFamily(name.trim())
+    } catch (error) {
+      // The session may be stale: the family was made on another device, or a first try's answer was lost.
+      if (
+        error instanceof ApiError &&
+        error.status === 400 &&
+        error.message === ALREADY_HAS_FAMILY
+      ) {
+        throw new FamilyInviteError('alreadyInFamily')
+      }
+      throw error
+    }
+  }
 }
 
 export function openFamilyKeyUseCase(repository: FamilyKeyRepository) {

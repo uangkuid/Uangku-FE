@@ -14,7 +14,6 @@ const SIGNED_IN_SCREENS = [
   '/report',
   '/family/start',
   '/family/create',
-  '/family/create/kit',
   '/family/join',
   '/family/join/invitation',
   '/family/join/kit',
