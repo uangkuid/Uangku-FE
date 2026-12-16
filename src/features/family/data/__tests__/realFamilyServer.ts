@@ -1,0 +1,254 @@
+import { UangkuCrypto, type UnlockedSession } from '@uangku/core-crypto'
+import { createPinia, setActivePinia } from 'pinia'
+import { envelope, stubFetch, type FakeResponse } from '@/core/network/__tests__/fakeFetch'
+import { useSessionStore } from '@/core/session/sessionStore'
+import type {
+  InviteRequest,
+  MemberKeyDto,
+  RotationRecordDto,
+  SecretWrapBody,
+  StagedRecordDto,
+} from '../remote/dto'
+import { installFakeWebLocks } from './fakeWebLocks'
+
+export interface Person {
+  id: string
+  session: UnlockedSession
+  publicKey: string
+  signPublicKey: string
+}
+
+/** Two accounts with real keys. */
+export async function prepareSessions(): Promise<[Person, Person]> {
+  const library = new UangkuCrypto()
+  const make = async (): Promise<Person> => {
+    const account = await library.prepareRegistration(
+      'correct horse',
+      null,
+      library.defaultKdfIterations,
+    )
+    return {
+      id: crypto.randomUUID(),
+      session: account.session,
+      publicKey: account.publicKeyBase64,
+      signPublicKey: account.signPublicKeyBase64,
+    }
+  }
+  return Promise.all([make(), make()])
+}
+
+interface Member {
+  person: Person
+  role: 'Owner' | 'Member'
+  name: string | null
+  nameRevision: number
+}
+
+const people = new Map<string, Person>()
+let me: Person
+
+export function signInAs(person: Person) {
+  me = person
+  people.set(person.id, person)
+  setActivePinia(createPinia())
+  useSessionStore().setAccessToken(person.id)
+}
+
+const ok = (data: unknown): FakeResponse => ({ body: envelope(data) })
+const refuse = (status: number, data: unknown = null, message = 'Refused'): FakeResponse => ({
+  status,
+  body: envelope(data, status, message),
+})
+
+/** The backend's family endpoints, as far as these flows go: it stores envelopes, unread. */
+export const server = {
+  family: { id: '', name: '', revision: 1 },
+  publicKey: '',
+  keyVersion: 1,
+  secret: null as SecretWrapBody | null,
+  wraps: new Map<string, string>(),
+  members: [] as Member[],
+  invitation: null as InviteRequest | null,
+  staged: new Map<string, StagedRecordDto>(),
+
+  install() {
+    installFakeWebLocks()
+    stubFetch((url, init) => server.handle(url.replace(/^\/api/, ''), init))
+  },
+
+  /** Everything a compromised server would have. */
+  everything: () =>
+    JSON.stringify([server.family, server.secret, server.members, server.invitation]),
+
+  remove(person: Person) {
+    server.members = server.members.filter((member) => member.person.id !== person.id)
+    server.wraps.delete(person.id)
+  },
+
+  records(): RotationRecordDto[] {
+    const { id, name, revision } = server.family
+    return [
+      { table: 'families', record_id: id, field: 'name', scope: id, revision, envelope: name },
+      ...server.members.flatMap((member): RotationRecordDto[] =>
+        member.name === null
+          ? []
+          : [
+              {
+                table: 'family_members',
+                record_id: member.person.id,
+                field: 'display_name',
+                scope: id,
+                revision: member.nameRevision,
+                envelope: member.name,
+              },
+            ],
+      ),
+    ]
+  },
+
+  handle(fullPath: string, init: RequestInit): FakeResponse {
+    const [path] = fullPath.split('?')
+    const body = init.body ? JSON.parse(String(init.body)) : null
+    const route = `${init.method ?? 'GET'} ${path!.replace(server.family.id || '-', ':id')}`
+    const key = { public_key: server.publicKey, key_version: server.keyVersion }
+    const secret = {
+      rotation_required_at: null,
+      has_secret_key: server.secret !== null,
+      secret_generation: server.secret?.secret_generation ?? 0,
+    }
+    const keys = path!.match(/^\/user\/(.+)\/keys$/)
+    if (keys) {
+      const person = people.get(keys[1]!)!
+      return ok({
+        id: person.id,
+        public_key: person.publicKey,
+        sign_public_key: person.signPublicKey,
+      })
+    }
+    if (route.startsWith('GET /family/invite/')) {
+      if (!server.invitation || !path!.includes(server.invitation.id)) return refuse(404)
+      return ok({
+        sealed_preview: server.invitation.sealed_preview,
+        member_count: server.members.length,
+        expires_at: '2026-12-16T10:00:00+07:00',
+      })
+    }
+    switch (route) {
+      case 'POST /family':
+        server.family = { id: body.id, name: body.name, revision: 1 }
+        server.publicKey = body.public_key
+        server.secret = {
+          secret_wrapped_private_key: body.secret_wrapped_private_key,
+          secret_kek: body.secret_kek,
+          secret_generation: 1,
+        }
+        server.wraps.set(me.id, body.wrapped_private_key)
+        server.members = [{ person: me, role: 'Owner', name: null, nameRevision: 0 }]
+        return ok({ id: body.id })
+      case 'GET /family/:id':
+        return ok({ ...server.family, ...key, ...secret, member_count: server.members.length })
+      case 'GET /family/:id/my-key': {
+        const wrap = server.wraps.get(me.id) ?? null
+        const status = wrap ? 'granted' : 'pending'
+        return ok({ ...key, ...secret, wrapped_private_key: wrap, key_status: status })
+      }
+      case 'POST /family/:id/my-key':
+        if (body.recipient_public_key !== me.publicKey) return refuse(409, { user_id: me.id })
+        server.wraps.set(me.id, body.wrapped_private_key)
+        return ok(null)
+      case 'GET /family/:id/secret-wrap': {
+        const { secret_kek, ...wrap } = server.secret!
+        const admin = server.members.some((m) => m.person.id === me.id && m.role === 'Owner')
+        return ok({ ...key, ...wrap, ...(admin && { secret_kek }) })
+      }
+      case 'GET /family/:id/member':
+      case 'GET /family/:id/admin': {
+        const list = server.members
+          .filter((member) => route.endsWith('member') || member.role === 'Owner')
+          .map((member) => ({
+            id: member.person.id,
+            avatar: null,
+            role: member.role,
+            key_status: server.wraps.has(member.person.id) ? 'granted' : 'pending',
+            display_name: member.name,
+            display_name_revision: member.nameRevision,
+            created_at: '2026-12-16T10:00:00+07:00',
+          }))
+        return { body: { ...envelope(list), meta: { total_data: list.length } } }
+      }
+      case 'PUT /family/:id/profile': {
+        const member = server.members.find((m) => m.person.id === me.id)!
+        if (body.revision !== member.nameRevision + 1) {
+          return refuse(409, { revision: member.nameRevision })
+        }
+        Object.assign(member, { name: body.display_name, nameRevision: body.revision })
+        return ok({ revision: body.revision })
+      }
+      case 'POST /family/:id/invite':
+        server.invitation = body
+        return ok({
+          id: body.id,
+          family: server.family.id,
+          expired_at_timestamp: Math.floor(Date.now() / 1000) + 300,
+        })
+      case 'POST /family/join': {
+        const { invitation } = server
+        if (!invitation) return refuse(400, null, 'Family invitation not found')
+        server.invitation = null
+        server.members.push({ person: me, role: 'Member', name: null, nameRevision: 0 })
+        return ok({
+          id: invitation.id,
+          family: server.family.id,
+          role: 'Member',
+          ...key,
+          key_status: 'pending',
+          has_secret_key: true,
+          unseal_key: invitation.unseal_key,
+        })
+      }
+      case 'POST /family/:id/rotation':
+        server.staged.clear()
+        return ok({ id: crypto.randomUUID(), key_version: body.key_version, expires_at: 'x' })
+      case 'GET /family/:id/rotation/records': {
+        const data = server.records()
+        return ok({ data, meta: { current_page: 1, last_page: 1, total: data.length } })
+      }
+      case 'POST /family/:id/rotation/records':
+        for (const record of body.records as StagedRecordDto[]) {
+          server.staged.set(`${record.table}|${record.record_id}`, record)
+        }
+        return ok({ staged: body.records.length })
+      case 'POST /family/:id/rotation/commit':
+        return server.commit(body)
+    }
+    return refuse(500, null, `Unexpected ${route}`)
+  },
+
+  commit(body: {
+    public_key: string
+    key_version: number
+    member_keys: MemberKeyDto[]
+    secret_wrapped_private_key: string
+    secret_kek: string
+    secret_generation: number
+    secret_change?: boolean
+  }): FakeResponse {
+    const generation = server.secret!.secret_generation + (body.secret_change ? 1 : 0)
+    if (body.secret_generation !== generation) return refuse(409, { reason: 'secret' })
+    const name = server.staged.get(`families|${server.family.id}`)!
+    Object.assign(server.family, { name: name.envelope, revision: name.revision })
+    for (const member of server.members) {
+      const staged = server.staged.get(`family_members|${member.person.id}`)
+      if (staged) Object.assign(member, { name: staged.envelope, nameRevision: staged.revision })
+    }
+    server.publicKey = body.public_key
+    server.keyVersion = body.key_version
+    server.wraps = new Map(body.member_keys.map((k) => [k.user_id, k.wrapped_private_key]))
+    server.secret = {
+      secret_wrapped_private_key: body.secret_wrapped_private_key,
+      secret_kek: body.secret_kek,
+      secret_generation: body.secret_generation,
+    }
+    return ok({ key_version: body.key_version })
+  },
+}

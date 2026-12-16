@@ -1,20 +1,23 @@
 import {
   EnvelopeContextInput,
   FamilyMemberInput,
-  UangkuCryptoError,
+  FamilySecretInput,
   type FamilyKey,
-  type UnlockedSession,
+  type FamilySecretWrapResult,
+  type RotatedFamilyKeyResult,
 } from '@uangku/core-crypto'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
 import { keyPins, type KeyPinStore } from '@/core/crypto/keyPins'
-import { keyring } from '@/core/crypto/keyring'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
 import { ApiError } from '@/core/network/ApiError'
+import { fetchAllPages } from '@/core/network/pagination'
 import type { FamilyKeyRepository } from '../domain/FamilyKeyRepository'
 import {
   FamilyKeyError,
+  type CreatedFamily,
   type FamilyKeyState,
   type MemberSafetyNumber,
+  type RotationOptions,
   type RotationProgress,
   type RotationResult,
 } from '../domain/model/familyKeys'
@@ -29,26 +32,43 @@ import {
   type RotationCandidateStore,
 } from './local/RotationCandidateStore'
 import type {
-  CommitConflictDto,
+  ConflictDto,
   MemberKeyDto,
   RotationConflictDto,
   RotationRecordDto,
+  SecretWrapBody,
+  SecretWrapDto,
   StagedRecordDto,
 } from './remote/dto'
 import { familyApi } from './remote/familyApi'
+import { toLockedFailure } from './remote/mappers'
+import { checkOwner, codeOf, currentOwner, isCurrentOwner, type Owner } from './owner'
 
-/** The keys of the signed-in user and their id, the `kid` of everything they sign. */
-interface Owner {
-  session: UnlockedSession
-  userId: string
-}
-
-/** How often a commit that found records missing (409 `missing`) re-reads the manifest. */
+/** How often a commit refused for something this client can redo (409) is sent again. */
 const COMMIT_ATTEMPTS = 3
+
+/** One rotation on its way to the commit. */
+interface RotationRun {
+  owner: Owner
+  familyId: string
+  rotationId: string
+  from: FamilyKey
+  to: FamilyKey
+  candidate: RotationCandidate
+  /** The candidate's wraps without those of members who are no longer kept. */
+  memberKeys: MemberKeyDto[]
+  /** The Family Secret Key this run installs; null when it carries the current one, or none. */
+  newSecretKey: string | null
+  /** The family's current admins, read once and only when the manifest holds a member's name. */
+  adminIds: () => Promise<string[]>
+  onProgress?: (progress: RotationProgress) => void
+}
 
 export interface FamilyKeyRepositoryDeps {
   candidates: RotationCandidateStore
   watermark: FamilyKeyWatermark
+  /** The same rule for the Family Secret Key's `secret_generation`. */
+  secretWatermark: FamilyKeyWatermark
   pins: KeyPinStore
   followUps: FollowUpRotationStore
 }
@@ -61,22 +81,33 @@ export interface FamilyKeyRepositoryDeps {
 export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   private readonly candidates: RotationCandidateStore
   private readonly watermark: FamilyKeyWatermark
+  private readonly secretWatermark: FamilyKeyWatermark
   private readonly pins: KeyPinStore
   private readonly followUps: FollowUpRotationStore
 
   constructor(deps: Partial<FamilyKeyRepositoryDeps> = {}) {
     this.candidates = deps.candidates ?? new IndexedDbRotationCandidateStore()
     this.watermark = deps.watermark ?? new LocalFamilyKeyWatermark()
+    this.secretWatermark =
+      deps.secretWatermark ?? new LocalFamilyKeyWatermark('uangku.family-secret-generation')
     this.pins = deps.pins ?? keyPins
     this.followUps = deps.followUps ?? new LocalFollowUpRotationStore()
   }
 
-  async createFamily(name: string): Promise<string> {
+  async createFamily(name: string): Promise<CreatedFamily> {
     const owner = currentOwner()
     const id = crypto.randomUUID()
     const library = uangkuCrypto()
+    const secretKey = await library.generateSecretKey()
     const created = await library.createFamilyKey(owner.session, owner.userId, id)
     try {
+      const secret = await library.sealFamilySecret(
+        owner.session,
+        owner.userId,
+        created.familyKey,
+        secretKey,
+        1,
+      )
       const sealedName = await library.sealEnvelope(
         owner.session,
         owner.userId,
@@ -90,6 +121,8 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         name: sealedName,
         public_key: created.publicKeyBase64,
         wrapped_private_key: created.wrappedPrivateKey,
+        secret_wrapped_private_key: secret.secretWrappedPrivateKey,
+        secret_kek: secret.secretKek,
       })
     } catch (error) {
       created.familyKey.destroy()
@@ -104,15 +137,90 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       !isCurrentOwner(owner)
     ) {
       created.familyKey.destroy()
-      return id
+      return { familyId: id, secretKey }
     }
-    familyKeyring.set(created.familyKey)
-    return id
+    await this.secretWatermark.raise(owner.userId, id, 1)
+    if (isCurrentOwner(owner)) familyKeyring.set(created.familyKey)
+    else created.familyKey.destroy()
+    return { familyId: id, secretKey }
   }
 
   async openFamilyKey(familyId: string): Promise<FamilyKeyState> {
     const owner = currentOwner()
     return this.openCurrent(owner, familyId)
+  }
+
+  async openFamilyKeyWithSecret(
+    familyId: string,
+    secretKey: string,
+    familyKeyFingerprint: string | null,
+  ): Promise<FamilyKeyState> {
+    const owner = currentOwner()
+    const wrap = await this.readSecretWrap(owner, familyId)
+    const granted = await this.openWithSecret(
+      owner,
+      familyId,
+      wrap,
+      secretKey,
+      familyKeyFingerprint,
+    )
+    try {
+      checkOwner(owner)
+      await familyApi.selfGrant(familyId, {
+        wrapped_private_key: granted.ownMemberKey.wrappedPrivateKey,
+        recipient_public_key: granted.ownMemberKey.recipientPublicKeyBase64,
+        key_version: granted.familyKey.keyVersion,
+      })
+    } catch (error) {
+      const conflict = conflictOf(error)
+      // An admin granted the key meanwhile, or an earlier try landed: the key opened all the same.
+      if (conflict?.reason !== 'already_granted') {
+        granted.familyKey.destroy()
+        // The family rotated, or this user's own keys were replaced on another device.
+        if (conflict) throw new FamilyKeyError({ reason: 'keysChanged' })
+        throw toLockedFailure(error)
+      }
+    }
+    await this.install(owner, familyId, granted.familyKey)
+    await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation)
+    return {
+      familyId,
+      keyVersion: wrap.key_version,
+      rotationRequired: false,
+      hasSecretKey: true,
+      secretGeneration: wrap.secret_generation,
+    }
+  }
+
+  async checkSecretKey(familyId: string, secretKey: string): Promise<void> {
+    const owner = currentOwner()
+    const state = await this.openCurrent(owner, familyId)
+    if (!state.hasSecretKey) throw new FamilyKeyError({ reason: 'noSecretKey' })
+    const current = requireKey(familyId)
+    const wrap = await this.readSecretWrap(owner, familyId)
+    const opened = await this.openWithSecret(owner, familyId, wrap, secretKey, null)
+    const same = opened.familyKey.publicKeyBase64 === current.publicKeyBase64
+    opened.familyKey.destroy()
+    if (!same) throw new FamilyKeyError({ reason: 'keysChanged' })
+    await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation)
+  }
+
+  async changeSecretKey(familyId: string): Promise<string> {
+    const owner = currentOwner()
+    const state = await this.openCurrent(owner, familyId)
+    this.checkGeneration(owner, familyId, state.secretGeneration)
+    const key = requireKey(familyId)
+    const secretKey = await uangkuCrypto().generateSecretKey()
+    const wrap = await this.sealSecret(owner, key, secretKey, state.secretGeneration + 1)
+    checkOwner(owner)
+    try {
+      await familyApi.changeSecret(familyId, { ...wrap, key_version: key.keyVersion })
+    } catch (error) {
+      if (conflictOf(error)) throw new FamilyKeyError({ reason: 'keysChanged' })
+      throw toLockedFailure(error)
+    }
+    await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation)
+    return secretKey
   }
 
   async memberSafetyNumber(userId: string): Promise<MemberSafetyNumber> {
@@ -158,12 +266,19 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         ),
       )
       checkOwner(owner)
-      await familyApi.grantMemberKey(familyId, {
-        user_id: wrap.userId,
-        wrapped_private_key: wrap.wrappedPrivateKey,
-        recipient_public_key: wrap.recipientPublicKeyBase64,
-        key_version: key.keyVersion,
-      })
+      try {
+        await familyApi.grantMemberKey(familyId, {
+          user_id: wrap.userId,
+          wrapped_private_key: wrap.wrappedPrivateKey,
+          recipient_public_key: wrap.recipientPublicKeyBase64,
+          key_version: key.keyVersion,
+        })
+      } catch (error) {
+        // They opened the key with the Family Secret Key meanwhile, or replaced their keys: the others
+        // still get theirs, and the next read of the pending members tells which it was.
+        if (conflictOf(error)?.user_id === member.user_id) continue
+        throw toLockedFailure(error)
+      }
       granted.push(member.user_id)
     }
     return granted
@@ -172,24 +287,33 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   async rotateFamilyKey(
     familyId: string,
     memberIds: string[],
-    onProgress?: (progress: RotationProgress) => void,
+    options: RotationOptions = {},
   ): Promise<RotationResult> {
     const owner = currentOwner()
     const kept = memberIds.filter((id) => id !== owner.userId)
     // Two tabs rotating the same family would each stage their own candidate's envelopes.
     return withRotationLock(familyId, async () => {
-      const first = await this.rotateOnce(owner, familyId, kept, onProgress)
-      if (!first.dropped) {
+      const first = await this.rotateOnce(owner, familyId, kept, options)
+      if (!first.owesFollowUp) {
         // Any rotation with a fresh candidate is the follow-up an earlier run may still owe.
         await this.followUps.clear(owner.userId, familyId, first.committed)
-        return { keyVersion: first.keyVersion, rotatedAgain: false }
+        return {
+          keyVersion: first.keyVersion,
+          rotatedAgain: false,
+          newSecretKey: first.newSecretKey,
+        }
       }
-      // The saved candidate still held a wrap for someone who is gone: what was sealed under it may
-      // be readable by them, so rotate once more with a fresh candidate (revoke first, then rotate).
-      // That debt was saved before the commit, so a closed tab still reports it (`rotationRequired`).
-      const second = await this.rotateOnce(owner, familyId, kept, onProgress)
+      // Someone who is gone may open the saved candidate (their wrap, or the former Secret Key): what
+      // was sealed under it may be readable by them, so rotate once more with a fresh candidate (revoke
+      // first, then rotate). That debt was saved before the commit, so a closed tab still reports it
+      // (`rotationRequired`).
+      const second = await this.rotateOnce(owner, familyId, kept, options)
       await this.followUps.clear(owner.userId, familyId, second.committed)
-      return { keyVersion: second.keyVersion, rotatedAgain: true }
+      return {
+        keyVersion: second.keyVersion,
+        rotatedAgain: true,
+        newSecretKey: second.newSecretKey,
+      }
     })
   }
 
@@ -218,35 +342,150 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         dto.public_key,
         dto.wrapped_private_key,
       )
-      try {
-        await this.accept(owner, familyId, dto.key_version)
-      } catch (error) {
-        key.destroy()
-        throw error
-      }
-      // Checked again with no await before the install: an older key never replaces a newer one.
-      const accepted = this.watermark.get(owner.userId, familyId)
-      if (dto.key_version < accepted || !isCurrentOwner(owner)) {
-        key.destroy()
-        throw new FamilyKeyError(
-          isCurrentOwner(owner)
-            ? { reason: 'rolledBack', served: dto.key_version, accepted }
-            : { reason: 'keysChanged' },
-        )
-      }
-      familyKeyring.set(key)
+      await this.install(owner, familyId, key)
     } else {
       await this.accept(owner, familyId, dto.key_version)
     }
     await this.dropCommittedCandidate(owner, familyId, dto.key_version)
+    // The debt was recorded for the version committed with the old candidate; any newer current
+    // version is the follow-up, even one whose commit answer never arrived, so it is settled then.
+    // Read and removal are one locked step: a debt another tab records meanwhile is kept.
+    const owed = await this.followUps.settle(owner.userId, familyId, dto.key_version)
     return {
       familyId,
       keyVersion: dto.key_version,
-      // The debt was recorded for the version committed with the old candidate; any newer current
-      // version is the follow-up, even one whose commit answer never arrived, so it is settled then.
-      // Read and removal are one locked step: a debt another tab records meanwhile is kept.
-      rotationRequired: await this.followUps.settle(owner.userId, familyId, dto.key_version),
+      rotationRequired: owed || dto.rotation_required_at !== null,
+      hasSecretKey: dto.has_secret_key,
+      secretGeneration: dto.secret_generation,
     }
+  }
+
+  /** Accepts an opened key as current and keeps it, or destroys it and rejects. */
+  private async install(owner: Owner, familyId: string, key: FamilyKey) {
+    const keyVersion = key.keyVersion
+    try {
+      await this.accept(owner, familyId, keyVersion)
+    } catch (error) {
+      key.destroy()
+      throw error
+    }
+    // Checked again with no await before the install: an older key never replaces a newer one.
+    const accepted = this.watermark.get(owner.userId, familyId)
+    if (keyVersion < accepted || !isCurrentOwner(owner)) {
+      key.destroy()
+      throw new FamilyKeyError(
+        isCurrentOwner(owner)
+          ? { reason: 'rolledBack', served: keyVersion, accepted }
+          : { reason: 'keysChanged' },
+      )
+    }
+    familyKeyring.set(key)
+  }
+
+  /** The family key sealed under the Family Secret Key, refused when older than one seen before. */
+  private async readSecretWrap(owner: Owner, familyId: string): Promise<SecretWrapDto> {
+    checkOwner(owner)
+    let wrap: SecretWrapDto
+    try {
+      wrap = (await familyApi.secretWrap(familyId)).data
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        throw new FamilyKeyError({ reason: 'noSecretKey' })
+      }
+      throw error
+    }
+    checkOwner(owner)
+    const accepted = this.watermark.get(owner.userId, familyId)
+    if (wrap.key_version < accepted) {
+      throw new FamilyKeyError({ reason: 'rolledBack', served: wrap.key_version, accepted })
+    }
+    this.checkGeneration(owner, familyId, wrap.secret_generation)
+    return wrap
+  }
+
+  /**
+   * The server's `secret_generation` may not fall below one this device opened or wrote. The mark is
+   * raised only by those, never by the number alone, and not being able to store it does not stop
+   * anything: a wrap is bound to its generation, and the key version has its own, strict mark.
+   */
+  private checkGeneration(owner: Owner, familyId: string, served: number) {
+    const accepted = this.secretWatermark.get(owner.userId, familyId)
+    if (served < accepted) {
+      throw new FamilyKeyError({ reason: 'secretRolledBack', served, accepted })
+    }
+  }
+
+  private async openWithSecret(
+    owner: Owner,
+    familyId: string,
+    wrap: SecretWrapDto,
+    secretKey: string,
+    familyKeyFingerprint: string | null,
+  ) {
+    try {
+      return await uangkuCrypto().selfGrantFamilyKey(
+        owner.session,
+        owner.userId,
+        familyId,
+        wrap.key_version,
+        wrap.secret_generation,
+        wrap.public_key,
+        wrap.secret_wrapped_private_key,
+        secretKey,
+        familyKeyFingerprint,
+      )
+    } catch (error) {
+      switch (codeOf(error)) {
+        case 'INTEGRITY_CHECK_FAILURE':
+        case 'INVALID_SECRET_KEY_FORMAT':
+          throw new FamilyKeyError({ reason: 'wrongSecretKey' })
+        case 'UNTRUSTED_KEY':
+        case 'KEY_MISMATCH':
+          throw new FamilyKeyError({ reason: 'familyKeyMismatch' })
+      }
+      throw error
+    }
+  }
+
+  private async sealSecret(
+    owner: Owner,
+    key: FamilyKey,
+    secretKey: string,
+    generation: number,
+  ): Promise<SecretWrapBody> {
+    return toSecretWrapBody(
+      await uangkuCrypto().sealFamilySecret(
+        owner.session,
+        owner.userId,
+        key,
+        secretKey,
+        generation,
+      ),
+    )
+  }
+
+  /**
+   * The family's current secret for a rotation, from `secret_kek`, so no one types it. Its signer must
+   * be trusted here like the signer of any wrap.
+   */
+  private async currentSecret(owner: Owner, from: FamilyKey): Promise<FamilySecretInput> {
+    const wrap = await this.readSecretWrap(owner, from.familyId)
+    // `secret_kek` is missing once this user is no longer an admin.
+    if (wrap.key_version !== from.keyVersion || !wrap.secret_kek) {
+      throw new FamilyKeyError({ reason: 'keysChanged' })
+    }
+    const signer = await uangkuCrypto().envelopeSigner(wrap.secret_kek)
+    const signKeys = this.signKeysOf(owner, signer)
+    if (signKeys.length === 0) {
+      throw new FamilyKeyError({ reason: 'untrustedGranter', userId: signer })
+    }
+    return new FamilySecretInput(
+      wrap.secret_generation,
+      wrap.secret_wrapped_private_key,
+      wrap.secret_kek,
+      signKeys,
+      null,
+    )
   }
 
   /**
@@ -343,17 +582,27 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   /**
    * One rotation from the current version N to N + 1: start (or resume), take the saved candidate
    * for N + 1 or make and save a new one, re-seal every live record, then commit.
+   *
+   * Nothing here aborts a rotation: `DELETE …/rotation` names none, so it could cancel another
+   * device's. One that cannot go on is left to expire, or to the user (`abortRotation`).
    */
   private async rotateOnce(
     owner: Owner,
     familyId: string,
     memberIds: string[],
-    onProgress?: (progress: RotationProgress) => void,
-  ): Promise<{ committed: number; keyVersion: number; dropped: boolean }> {
-    await this.openCurrent(owner, familyId)
+    { changeSecretKey = false, onProgress }: RotationOptions,
+  ): Promise<{
+    committed: number
+    keyVersion: number
+    owesFollowUp: boolean
+    newSecretKey: string | null
+  }> {
+    const state = await this.openCurrent(owner, familyId)
+    this.checkGeneration(owner, familyId, state.secretGeneration)
     const from = requireKey(familyId)
     const target = from.keyVersion + 1
     const members = await Promise.all(memberIds.map((id) => this.keptMember(owner, id)))
+    const kept = new Set([owner.userId, ...memberIds])
 
     let saved = await this.candidates.get(owner.userId, familyId)
     if (saved && saved.keyVersion !== target) {
@@ -366,76 +615,167 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       await this.candidates.delete(owner.userId, familyId)
       saved = null
     }
-    try {
-      await this.start(owner, familyId, target, opened !== null)
-    } catch (error) {
-      opened?.destroy()
-      throw error
-    }
 
-    let candidate: RotationCandidate
-    let to: FamilyKey
-    if (saved && opened) {
-      candidate = saved
-      to = opened
-    } else {
-      const rotated = await uangkuCrypto().rotateFamilyKey(
-        owner.session,
-        owner.userId,
-        from,
-        members,
-      )
-      to = rotated.familyKey
-      candidate = {
-        familyId,
-        keyVersion: rotated.keyVersion,
-        publicKey: rotated.publicKeyBase64,
-        memberKeys: rotated.memberKeys.map(toMemberKeyDto),
-      }
-      try {
-        // Saved before anything is uploaded: every later try at this version reuses it.
-        await this.candidates.put(owner.userId, candidate)
-      } catch (error) {
-        to.destroy()
-        await abortIfOwner(owner, familyId)
-        throw error
-      }
-    }
+    // Whoever left still knows the Secret Key: a rotation that carried it over would let them in again.
+    const needsNewSecret = changeSecretKey || (state.hasSecretKey && state.rotationRequired)
+    const dropped = saved?.memberKeys.some((key) => !kept.has(key.user_id)) ?? false
+    // A saved candidate may have been sent sealed under the current secret, or wrapped for someone who
+    // is gone: it is committed with the current secret, and the new one waits for the rotation after
+    // it, whose key they never saw (backend `docs/encryption.md` §9.2).
+    const changesSecret = needsNewSecret && (!saved || (saved.changesSecret === true && !dropped))
+    const owesFollowUp = dropped || (needsNewSecret && !changesSecret)
 
+    let to: FamilyKey | null = opened
     try {
-      candidate = await this.coverMembers(owner, to, candidate, members)
-      const kept = new Set([owner.userId, ...memberIds])
-      const memberKeys = candidate.memberKeys.filter((key) => kept.has(key.user_id))
-      const dropped = candidate.memberKeys.some((key) => !kept.has(key.user_id))
+      // Read before the start: a secret that cannot be opened must not leave the family locked.
+      const secret =
+        state.hasSecretKey && !changesSecret && !carriesSecret(saved, state)
+          ? await this.currentSecret(owner, from)
+          : null
+      const rotationId = await this.start(owner, familyId, target, saved?.rotationId)
+
+      let candidate: RotationCandidate
+      let newSecretKey: string | null = null
+      if (saved && opened) {
+        candidate = { ...saved, rotationId }
+        if (changesSecret) {
+          // The Secret Key made with it was never saved: another one, on the same candidate.
+          newSecretKey = await uangkuCrypto().generateSecretKey()
+          const generation = state.secretGeneration + 1
+          candidate.secretWrap = await this.sealSecret(owner, opened, newSecretKey, generation)
+        } else {
+          candidate.changesSecret = false
+          if (secret) candidate.secretWrap = await this.resealSecret(owner, from, opened, secret)
+          else if (!state.hasSecretKey) delete candidate.secretWrap
+        }
+      } else {
+        const rotated = await this.makeCandidate(owner, from, members, state, changesSecret, secret)
+        to = rotated.familyKey
+        newSecretKey = rotated.newSecretKey ?? null
+        candidate = {
+          familyId,
+          keyVersion: rotated.keyVersion,
+          publicKey: rotated.publicKeyBase64,
+          memberKeys: rotated.memberKeys.map(toMemberKeyDto),
+          rotationId,
+          ...(rotated.secretWrap && { secretWrap: toSecretWrapBody(rotated.secretWrap) }),
+          changesSecret,
+        }
+      }
+      const key = to as FamilyKey
+      // Saved before anything is uploaded: every later try at this version reuses it.
+      await this.candidates.put(owner.userId, candidate)
+      candidate = await this.coverMembers(owner, key, candidate, members)
+
       // Saved before the commit is sent: once it lands, the follow-up is owed even if this tab closes.
-      if (dropped && !(await this.followUps.mark(owner.userId, familyId, target))) {
+      if (owesFollowUp && !(await this.followUps.mark(owner.userId, familyId, target))) {
         throw new FamilyKeyError({ reason: 'storageUnavailable' })
       }
-      await this.commit(owner, familyId, from, to, candidate, memberKeys, onProgress)
+      let adminIds: Promise<string[]> | null = null
+      const run: RotationRun = {
+        owner,
+        familyId,
+        rotationId,
+        from,
+        to: key,
+        candidate,
+        memberKeys: candidate.memberKeys.filter((wrap) => kept.has(wrap.user_id)),
+        newSecretKey,
+        adminIds: () => (adminIds ??= this.readAdminIds(owner, familyId)),
+        onProgress,
+      }
+      await this.commit(run)
 
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
       // The commit landed, but without the mark an older `my-key` would pass the check later: the
       // new key is not kept, and the failure is reported (the next open refuses it the same way).
       const stored = await this.watermark.raise(owner.userId, familyId, target)
+      if (run.candidate.secretWrap) {
+        const generation = run.candidate.secretWrap.secret_generation
+        await this.secretWatermark.raise(owner.userId, familyId, generation)
+      }
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
       if (!stored) throw new FamilyKeyError({ reason: 'storageUnavailable' })
       // Checked with no await before the install, as in `openCurrent`: when a newer version was
       // accepted while this commit was answered (another device rotated again), that key stays.
-      if (target >= this.watermark.get(owner.userId, familyId)) familyKeyring.set(to)
-      else to.destroy()
+      if (target >= this.watermark.get(owner.userId, familyId)) familyKeyring.set(key)
+      else key.destroy()
       await this.dropCommittedCandidate(owner, familyId, target)
       // `committed` is what this run published; `keyVersion` is the version current here now.
       const current = familyKeyring.get(familyId)?.keyVersion ?? target
-      return { committed: target, keyVersion: Math.max(current, target), dropped }
+      return {
+        committed: target,
+        keyVersion: Math.max(current, target),
+        owesFollowUp,
+        newSecretKey,
+      }
     } catch (error) {
-      if (familyKeyring.get(familyId) !== to) to.destroy()
-      if (error instanceof FamilyKeyError && error.failure.reason === 'unverifiedRecord') {
-        await abortIfOwner(owner, familyId)
+      if (to && familyKeyring.get(familyId) !== to) to.destroy()
+      if (conflictOf(error)?.reason === 'rotation_replaced') {
+        // This user started another one elsewhere. Its id is not this run's: never send these
+        // envelopes under it, and do not offer the old id again.
+        await this.forgetRotation(owner, familyId)
+        throw new FamilyKeyError({
+          reason: 'rotationInProgress',
+          startedBy: owner.userId,
+          expiresAt: null,
+        })
       }
       if (error instanceof ApiError && error.status === 404) {
         throw new FamilyKeyError({ reason: 'rotationCancelled' })
       }
       throw error
+    }
+  }
+
+  /** A fresh key pair for the next version, with the Family Secret Key it needs. */
+  private async makeCandidate(
+    owner: Owner,
+    from: FamilyKey,
+    members: FamilyMemberInput[],
+    state: FamilyKeyState,
+    changesSecret: boolean,
+    secret: FamilySecretInput | null,
+  ): Promise<RotatedFamilyKeyResult> {
+    const library = uangkuCrypto()
+    const { session, userId } = owner
+    if (changesSecret) {
+      const generation = state.secretGeneration
+      return library.rotateFamilyKeyWithNewSecret(session, userId, from, members, generation)
+    }
+    if (secret) return library.rotateFamilyKeyWithSecret(session, userId, from, members, secret)
+    return library.rotateFamilyKey(session, userId, from, members)
+  }
+
+  /** The current Family Secret Key's wrap of a candidate that already exists. */
+  private async resealSecret(
+    owner: Owner,
+    from: FamilyKey,
+    to: FamilyKey,
+    secret: FamilySecretInput,
+  ): Promise<SecretWrapBody> {
+    return toSecretWrapBody(
+      await uangkuCrypto().resealFamilySecret(owner.session, owner.userId, from, to, secret),
+    )
+  }
+
+  /** The users who may sign another member's name (backend `docs/encryption.md` §9.4). */
+  private async readAdminIds(owner: Owner, familyId: string): Promise<string[]> {
+    const admins = await fetchAllPages((page) => {
+      checkOwner(owner)
+      return familyApi.admins(familyId, page)
+    })
+    return admins.map((admin) => admin.id)
+  }
+
+  private async forgetRotation(owner: Owner, familyId: string) {
+    try {
+      const saved = await this.candidates.get(owner.userId, familyId)
+      if (!saved) return
+      delete saved.rotationId
+      await this.candidates.put(owner.userId, saved)
+    } catch {
+      // Still saved with the old id: the server refuses it the same way next time.
     }
   }
 
@@ -459,16 +799,21 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   }
 
   /**
-   * Starts the rotation to `target`, or resumes one this user started when its candidate is saved
-   * here. Without the candidate, the running rotation may belong to this user's other device or a
-   * tab that lost it: it is reported, never aborted on its own, since a commit from that run would
-   * apply whatever a new run staged (the backend does not bind staged records to a candidate).
+   * Starts the rotation to `target` and returns its id, or resumes the one `savedId` names when this
+   * user's rotation is still running. The 409 does not tell its id, so without a saved one (another
+   * device, or an answer that was lost) it is reported, never aborted. Should `savedId` be a former
+   * one, the first batch is refused (`rotation_replaced`).
    */
-  private async start(owner: Owner, familyId: string, target: number, hasCandidate: boolean) {
+  private async start(
+    owner: Owner,
+    familyId: string,
+    target: number,
+    savedId: string | undefined,
+  ): Promise<string> {
     // `apiRequest` takes the token of whoever is signed in when it starts: check right before it.
     checkOwner(owner)
     try {
-      await familyApi.startRotation(familyId, target)
+      return (await familyApi.startRotation(familyId, target)).data.id
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error
       const conflict = (error.data ?? {}) as RotationConflictDto
@@ -476,7 +821,7 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         // `key_version` is not the stored one + 1: someone rotated since `my-key` was read.
         throw new FamilyKeyError({ reason: 'keysChanged' })
       }
-      if (conflict.started_by === owner.userId && hasCandidate) return
+      if (conflict.started_by === owner.userId && savedId) return savedId
       throw new FamilyKeyError({
         reason: 'rotationInProgress',
         startedBy: conflict.started_by ?? null,
@@ -512,55 +857,90 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     return updated
   }
 
-  /** Re-seals the manifest and commits; a commit that finds records missing re-reads it. */
-  private async commit(
-    owner: Owner,
-    familyId: string,
-    from: FamilyKey,
-    to: FamilyKey,
-    candidate: RotationCandidate,
-    memberKeys: MemberKeyDto[],
-    onProgress?: (progress: RotationProgress) => void,
-  ) {
+  /**
+   * Re-seals the manifest and commits. A commit that finds records missing re-reads it, and one that
+   * finds the Family Secret Key changed seals the same candidate again; neither makes a new candidate.
+   */
+  private async commit(run: RotationRun) {
+    const { owner, familyId } = run
+    let staged = false
     for (let attempt = 1; ; attempt++) {
-      await this.reseal(owner, familyId, from, to, onProgress)
+      if (!staged) await this.reseal(run)
+      staged = true
       checkOwner(owner)
+      const { candidate } = run
       try {
         await familyApi.commitRotation(familyId, {
+          rotation_id: run.rotationId,
           public_key: candidate.publicKey,
           key_version: candidate.keyVersion,
-          member_keys: memberKeys,
+          member_keys: run.memberKeys,
+          ...candidate.secretWrap,
+          ...(candidate.changesSecret && { secret_change: true as const }),
         })
         return
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409) throw error
-        const conflict = (error.data ?? {}) as CommitConflictDto
+        const conflict = conflictOf(error)
+        if (!conflict) {
+          // Only this run knows the new Secret Key: when the answer was lost, ask whether it landed.
+          if (run.newSecretKey && isAmbiguous(error) && (await this.landed(run))) return
+          throw error
+        }
         if (conflict.user_id !== undefined) {
           // Their keys changed after they were read: compare the new safety number first.
           await this.observeMember(owner, conflict.user_id)
           throw new FamilyKeyError({ reason: 'untrustedMember', userId: conflict.user_id })
         }
-        if (conflict.missing === undefined || attempt >= COMMIT_ATTEMPTS) throw error
+        if (attempt >= COMMIT_ATTEMPTS) throw error
+        if (conflict.missing !== undefined) staged = false
+        else if (isSecretConflict(conflict)) await this.refreshSecret(run)
+        else throw error
       }
     }
   }
 
+  /** Whether the server's current family key is this run's candidate. */
+  private async landed({ owner, familyId, candidate }: RotationRun): Promise<boolean> {
+    if (!isCurrentOwner(owner)) return false
+    try {
+      const { data } = await familyApi.myKey(familyId)
+      return data.key_version === candidate.keyVersion && data.public_key === candidate.publicKey
+    } catch {
+      return false
+    }
+  }
+
+  /** Seals the candidate under the secret that is current now (or the next one), and saves that. */
+  private async refreshSecret(run: RotationRun) {
+    const { owner, familyId, from, to } = run
+    const { data } = await familyApi.myKey(familyId)
+    checkOwner(owner)
+    this.checkGeneration(owner, familyId, data.secret_generation)
+    const candidate = { ...run.candidate }
+    if (run.newSecretKey) {
+      const generation = data.secret_generation + 1
+      candidate.secretWrap = await this.sealSecret(owner, to, run.newSecretKey, generation)
+    } else if (data.has_secret_key) {
+      const secret = await this.currentSecret(owner, from)
+      candidate.secretWrap = await this.resealSecret(owner, from, to, secret)
+    } else {
+      delete candidate.secretWrap
+    }
+    await this.candidates.put(owner.userId, candidate)
+    run.candidate = candidate
+  }
+
   /** Re-seals every page of the manifest to the candidate and stages it, page by page. */
-  private async reseal(
-    owner: Owner,
-    familyId: string,
-    from: FamilyKey,
-    to: FamilyKey,
-    onProgress?: (progress: RotationProgress) => void,
-  ) {
+  private async reseal(run: RotationRun) {
+    const { owner, familyId, rotationId, onProgress } = run
     let page = 1
     let lastPage = 1
     let done = 0
     do {
       const { data: records, meta } = (await familyApi.rotationRecords(familyId, page)).data
-      const staged = await Promise.all(records.map((record) => this.rekey(owner, from, to, record)))
+      const staged = await Promise.all(records.map((record) => this.rekey(run, record)))
       checkOwner(owner)
-      if (staged.length > 0) await familyApi.stageRotationRecords(familyId, staged)
+      if (staged.length > 0) await familyApi.stageRotationRecords(familyId, rotationId, staged)
       done += staged.length
       onProgress?.({ done, total: meta.total })
       lastPage = meta.last_page
@@ -570,12 +950,11 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
 
   /**
    * Moves one record to the candidate, for its next revision. Its writer must verify with the keys
-   * this device trusts; otherwise the rotation stops, and nothing is signed for it.
+   * this device trusts; otherwise the rotation stops, and nothing is signed for it. The one exception
+   * is a member's name signed by someone who may not: the library seals an empty name in its place.
    */
   private async rekey(
-    owner: Owner,
-    from: FamilyKey,
-    to: FamilyKey,
+    { owner, from, to, adminIds }: RotationRun,
     record: RotationRecordDto,
   ): Promise<StagedRecordDto> {
     const library = uangkuCrypto()
@@ -585,20 +964,34 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       record: { table: record.table, recordId: record.record_id, field: record.field, writerId },
     })
     const writerKeys = this.signKeysOf(owner, writerId)
-    if (writerKeys.length === 0) throw unverified
+    const admins = record.table === 'family_members' ? await adminIds() : null
+    const maySign = !admins || writerId === record.record_id || admins.includes(writerId)
+    if (maySign && writerKeys.length === 0) throw unverified
     const context = (revision: number) =>
       new EnvelopeContextInput(record.table, record.record_id, record.field, record.scope, revision)
     try {
-      const envelope = await library.rekeyFamilyEnvelope(
-        owner.session,
-        owner.userId,
-        from,
-        to,
-        record.envelope,
-        context(record.revision),
-        writerKeys,
-        context(record.revision + 1),
-      )
+      const envelope = admins
+        ? await library.rekeyFamilyMemberName(
+            owner.session,
+            owner.userId,
+            from,
+            to,
+            record.record_id,
+            record.revision,
+            record.envelope,
+            admins,
+            writerKeys,
+          )
+        : await library.rekeyFamilyEnvelope(
+            owner.session,
+            owner.userId,
+            from,
+            to,
+            record.envelope,
+            context(record.revision),
+            writerKeys,
+            context(record.revision + 1),
+          )
       return {
         table: record.table,
         record_id: record.record_id,
@@ -610,6 +1003,42 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       if (codeOf(error) === 'SIGNATURE_INVALID') throw unverified
       throw error
     }
+  }
+}
+
+/** Whether a saved candidate already holds the wrap of the Family Secret Key that is current. */
+function carriesSecret(saved: RotationCandidate | null, state: FamilyKeyState): boolean {
+  return (
+    saved !== null &&
+    !saved.changesSecret &&
+    saved.secretWrap?.secret_generation === state.secretGeneration
+  )
+}
+
+function isSecretConflict({ reason }: ConflictDto): boolean {
+  return (
+    reason === 'secret_wrap_required' ||
+    reason === 'secret_generation_changed' ||
+    reason === 'no_secret_key'
+  )
+}
+
+/** No answer, or one that does not say whether the request took effect. */
+function isAmbiguous(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500)
+}
+
+/** The `data` of a 409, or null for any other error. */
+function conflictOf(error: unknown): ConflictDto | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  return (error.data ?? {}) as ConflictDto
+}
+
+function toSecretWrapBody(wrap: FamilySecretWrapResult): SecretWrapBody {
+  return {
+    secret_wrapped_private_key: wrap.secretWrappedPrivateKey,
+    secret_kek: wrap.secretKek,
+    secret_generation: wrap.secretGeneration,
   }
 }
 
@@ -625,35 +1054,10 @@ function toMemberKeyDto(key: {
   }
 }
 
-function currentOwner(): Owner {
-  const session = keyring.session
-  const userId = keyring.userId
-  if (!session || !userId || !keyring.isUnlocked) throw new Error('The keys are locked')
-  return { session, userId }
-}
-
-function isCurrentOwner(owner: Owner): boolean {
-  return keyring.session === owner.session && keyring.isUnlocked
-}
-
-/** A sign-out or another account changes the keys: nothing more is sent for what was started. */
-function checkOwner(owner: Owner) {
-  if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
-}
-
 function requireKey(familyId: string): FamilyKey {
   const key = familyKeyring.get(familyId)
   if (!key) throw new FamilyKeyError({ reason: 'keysChanged' })
   return key
-}
-
-function codeOf(error: unknown): string | null {
-  return error instanceof UangkuCryptoError ? error.code : null
-}
-
-/** Aborts with the token of the user who ran the rotation, and never with another account's. */
-async function abortIfOwner(owner: Owner, familyId: string) {
-  if (isCurrentOwner(owner)) await abortQuietly(familyId)
 }
 
 /** Drops the rotation in progress; none at all (404) is fine. */
