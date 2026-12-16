@@ -273,9 +273,8 @@ menghitung konteksnya sendiri dari record yang ia minta, tidak pernah dari isi e
 - PBKDF2 600k iterasi butuh waktu beberapa ratus milidetik sampai beberapa detik. Tampilkan indikator
   loading. Kalau UI tetap patah-patah, jalankan library di Web Worker.
 - Library masih snapshot, jadi API-nya bisa berubah. Pin versinya dan cek changelog setiap upgrade.
-  Kode family butuh rilis yang sudah memuat Family Secret Key, undangan, dan nama anggota
-  (`rotateFamilyKeyWithNewSecret`, `createFamilyInvite`, `rekeyFamilyMemberName`). `0.0.1-snapshot.3.1`
-  dan `0.0.1-snapshot.4.1` belum memuat semuanya.
+  Kode family butuh `0.0.1-snapshot.5.1` atau lebih baru: Family Secret Key, undangan, dan nama anggota
+  (`rotateFamilyKeyWithNewSecret`, `createFamilyInvite`, `rekeyFamilyMemberName`).
 
 ### 3.2 Yang dikerjakan library di balik layar (untuk referensi)
 
