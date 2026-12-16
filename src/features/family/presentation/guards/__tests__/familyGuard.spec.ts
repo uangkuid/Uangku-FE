@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { RouteLocationNormalized } from 'vue-router'
 import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { familySecrets } from '../../familySecrets'
 import { familyGuard } from '../familyGuard'
 
 const USER: User = {
@@ -16,7 +17,10 @@ const USER: User = {
 
 const to = (name: string) => ({ name }) as RouteLocationNormalized
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  familySecrets.clear()
+})
 
 describe('familyGuard', () => {
   it('sends a user without a family from /family to the start screen', () => {
@@ -42,11 +46,18 @@ describe('familyGuard', () => {
     expect(familyGuard(to('family'))).toBe(true)
   })
 
-  it('leaves the Family Kit screens and every other route alone', () => {
-    const session = useSessionStore()
-    session.unlock({ ...USER, family: { id: 'f1', role: 'Owner' } })
+  it('opens the kit of a new family only while its Secret Key waits to be saved', () => {
+    useSessionStore().unlock({ ...USER, family: { id: 'f1', role: 'Owner' } })
 
+    expect(familyGuard(to('family-kit'))).toEqual({ name: 'family' })
+
+    familySecrets.secretKey = 'UANGKU-KEY'
     expect(familyGuard(to('family-kit'))).toBe(true)
+  })
+
+  it('leaves the join kit and every other route alone', () => {
+    useSessionStore().unlock({ ...USER, family: { id: 'f1', role: 'Owner' } })
+
     expect(familyGuard(to('family-join-kit'))).toBe(true)
     expect(familyGuard(to('wallets'))).toBe(true)
   })

@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { FamilyKeyState } from '../../domain/model/familyKeys'
+import type { CreatedFamily, FamilyKeyState } from '../../domain/model/familyKeys'
 import type { FamilyDetails, FamilyMember } from '../../domain/model/familyMembers'
 
 export const KEY_STATE: FamilyKeyState = {
@@ -44,6 +44,9 @@ export const MEMBERS: FamilyMember[] = [
 export function fakeFamilyUseCases() {
   return {
     familyKeyUseCases: {
+      createFamily: vi
+        .fn<(name: string) => Promise<CreatedFamily>>()
+        .mockResolvedValue({ familyId: 'f-new', secretKey: 'UANGKU-F3WN-P8LC-J6Y-2DA' }),
       openFamilyKey: vi
         .fn<(familyId: string) => Promise<FamilyKeyState>>()
         .mockResolvedValue(KEY_STATE),
@@ -52,6 +55,9 @@ export function fakeFamilyUseCases() {
         .mockResolvedValue(KEY_STATE),
     },
     familyMemberUseCases: {
+      setDisplayName: vi
+        .fn<(familyId: string, name: string) => Promise<void>>()
+        .mockResolvedValue(undefined),
       getFamily: vi.fn<(familyId: string) => Promise<FamilyDetails>>().mockResolvedValue(DETAILS),
       getMembers: vi.fn<(familyId: string) => Promise<FamilyMember[]>>().mockResolvedValue(MEMBERS),
       refreshOwnName: vi

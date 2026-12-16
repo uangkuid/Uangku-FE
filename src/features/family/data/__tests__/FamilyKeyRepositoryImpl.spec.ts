@@ -799,6 +799,61 @@ describe('createFamily', () => {
     expect(watermark.get(ME, id)).toBe(1)
   })
 
+  describe('when the answer to the create does not come', () => {
+    /** Lets the create through to the server, which commits it, but loses the answer. */
+    function loseAnswer(lookup: () => FakeResponse | Error) {
+      let created = ''
+      const fetchMock = stubFetch((url, init) => {
+        if (url === '/api/family' && init.method === 'POST') {
+          created = JSON.parse(String(init.body)).id
+          return new Error('offline')
+        }
+        if (url === `/api/family/${created}` && (init.method ?? 'GET') === 'GET') return lookup()
+        return handle(url, init)
+      })
+      return { fetchMock, created: () => created }
+    }
+
+    it('keeps the Secret Key when the family is there after all', async () => {
+      const { created } = loseAnswer(() => ({ body: envelope({ id: created() }) }))
+
+      const made = await repository.createFamily('Keluarga')
+
+      expect(made.familyId).toBe(created())
+      expect(made.secretKey).not.toBe('')
+      expect(familyKeyring.get(made.familyId)?.keyVersion).toBe(1)
+    })
+
+    it('fails, and keeps nothing, when the server has no such family', async () => {
+      loseAnswer(() => ({ status: 404, body: envelope(null, 404, 'Not found') }))
+
+      await expect(repository.createFamily('Keluarga')).rejects.toMatchObject({ status: 0 })
+
+      expect(familyKeyring.get(FAMILY)).toBeNull()
+    })
+
+    it('fails when it cannot be told either', async () => {
+      const { fetchMock } = loseAnswer(() => new Error('offline'))
+
+      await expect(repository.createFamily('Keluarga')).rejects.toMatchObject({ status: 0 })
+
+      // The create, then two looks.
+      expect(fetchMock.mock.calls.filter(([url]) => String(url) !== '/api/user')).toHaveLength(3)
+    })
+
+    it('does not look after a refusal', async () => {
+      const fetchMock = stubFetch((url, init) =>
+        url === '/api/family' && init.method === 'POST'
+          ? { status: 400, body: envelope(null, 400, 'Users cannot create more than one family.') }
+          : handle(url, init),
+      )
+
+      await expect(repository.createFamily('Keluarga')).rejects.toMatchObject({ status: 400 })
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('keeps the new key out of the keyring when the user signed out meanwhile', async () => {
     stubFetch((url, init) => {
       keys.unlocked = false

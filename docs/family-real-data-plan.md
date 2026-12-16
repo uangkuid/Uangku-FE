@@ -1,6 +1,6 @@
 # Plan: fitur Family dengan data real
 
-Status: plan disetujui (16 Des 2026). **Fase 1 selesai** (branch `feat/family-real-data`, dasar `feat/family-secret-invite`); fase 2 dan seterusnya belum. Keputusan scope ada di §2. Dasar: `docs/api-contract.md` §3.4, §4.12, §5.6, §7; kode `features/family`; backend `Uangku-BE` (`routes/api.php`, `docs/family-membership.md`); `@uangku/core-crypto`.
+Status: plan disetujui (16 Des 2026). **Fase 1 selesai** (PR #19, `feat/family-real-data`); **fase 2 selesai** (branch `feat/family-create`, bertumpuk di atas fase 1); fase 3 dan seterusnya belum. Keputusan scope ada di §2. Dasar: `docs/api-contract.md` §3.4, §4.12, §5.6, §7; kode `features/family`; backend `Uangku-BE` (`routes/api.php`, `docs/family-membership.md`); `@uangku/core-crypto`.
 
 ## 1. Kondisi sekarang
 
@@ -48,10 +48,11 @@ Alasan dan detail masing-masing:
 - Guard router: tanpa family, `/family` → `family-start`; dengan family, `family-start/create/join` → `/family`. Flow create/join dijaga urutannya seperti `registrationGuard`.
 - Hapus `familyAccess`; `HomePage` dan banner memakai `familyStore`.
 
-### Fase 2: buat family
+### Fase 2: buat family, SELESAI
 - `FamilyCreatePage`: `createFamily(name)` (RSA-4096, beberapa detik; ganti `useGeneration` tiruan dengan status nyata), lalu `setDisplayName`. Secret key ke `familySecrets`.
 - `FamilyKitPage`: `SecretKeyKit` dengan key dan nama asli, PDF Emergency Kit, tidak boleh lanjut sebelum disimpan. Kasus `storageUnavailable`: family sudah jadi, jangan buat lagi (§5.6).
 - Test: unit halaman (mock `family/di`), e2e dengan `mockApi` diperluas (endpoint family).
+- Catatan hasil: `familyStore.create` mencatat family ke session sebagai `Owner` sebelum langkah lain, lalu menyimpan nama sendiri dari `user.name` (kegagalannya tidak menggagalkan pembuatan; `nameNeeded` ditanyakan di fase 3). Guard `family-kit` hanya membuka Kit selama `familySecrets` berisi key. PDF Kit memakai `kitPainter` bersama Emergency Kit akun. Nama anggota sendiri tidak diuji di e2e (butuh seluruh backend family; ada di `familyFlow.spec.ts`). Review PR #20: Kit meminta konfirmasi pengguna (browser tidak tahu apakah file tersimpan), sign-out paksa tidak pernah ditahan, nama anggota disegel di latar belakang, dan create yang tidak terjawab dicek lewat `GET /family/{id}` (sisa risiko: server baru meng-commit setelah pengecekan). Setelah Kit ditinggalkan tanpa disimpan, key hilang: `changeSecretKey` (fase 6) adalah jalan keluarnya.
 
 ### Fase 3: halaman Family (baca)
 - `FamilyPage`: nama family, jumlah anggota, avatar anggota, `name.state` (`shown`/`none`/`unverified`), loading dan Retry.
