@@ -78,6 +78,9 @@ export interface FamilyKeyRepositoryDeps {
  * `docs/core_crypto.md`). Opened keys live in `familyKeyring`; trust in other members comes from
  * `keyPins`, never from the response that carries their keys or their envelopes.
  */
+/** How often a create that did not answer asks whether the family exists. */
+const CREATE_CHECKS = 2
+
 export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
   private readonly candidates: RotationCandidateStore
   private readonly watermark: FamilyKeyWatermark
@@ -116,14 +119,20 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         name,
       )
       checkOwner(owner)
-      await familyApi.create({
-        id,
-        name: sealedName,
-        public_key: created.publicKeyBase64,
-        wrapped_private_key: created.wrappedPrivateKey,
-        secret_wrapped_private_key: secret.secretWrappedPrivateKey,
-        secret_kek: secret.secretKek,
-      })
+      try {
+        await familyApi.create({
+          id,
+          name: sealedName,
+          public_key: created.publicKeyBase64,
+          wrapped_private_key: created.wrappedPrivateKey,
+          secret_wrapped_private_key: secret.secretWrappedPrivateKey,
+          secret_kek: secret.secretKek,
+        })
+      } catch (error) {
+        // The answer may have been lost after the server committed: the key made here is then the
+        // only copy of the Secret Key, so it is kept when the family is there.
+        if (!(await this.committedDespite(error, id))) throw error
+      }
     } catch (error) {
       created.familyKey.destroy()
       throw error
@@ -142,6 +151,26 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     }
     familyKeyring.set(created.familyKey)
     return { familyId: id, secretKey }
+  }
+
+  /**
+   * Whether `POST /family` made the family although it did not answer (offline, a timeout, a 5xx).
+   * A refusal (4xx) made nothing. Asks the server for the family by the id this attempt chose: a member
+   * can read it, anyone else gets 403 or 404. When that cannot be told either, the attempt counts as
+   * failed: nothing more can be known here.
+   */
+  private async committedDespite(error: unknown, familyId: string): Promise<boolean> {
+    if (!(error instanceof ApiError) || (error.status !== 0 && error.status < 500)) return false
+    for (let attempt = 0; attempt < CREATE_CHECKS; attempt++) {
+      try {
+        await familyApi.get(familyId)
+        return true
+      } catch (check) {
+        if (check instanceof ApiError && (check.status === 403 || check.status === 404))
+          return false
+      }
+    }
+    return false
   }
 
   async openFamilyKey(familyId: string): Promise<FamilyKeyState> {

@@ -156,7 +156,7 @@ export const useFamilyStore = defineStore('family', () => {
    * the user's own name sealed to it. The Family Secret Key waits in `familySecrets` for the Family
    * Kit, which is the only place it is ever shown. Rejects, with the family not made, when the user has
    * one already or a step fails; once the family exists it never rejects, since making another would
-   * be refused.
+   * be refused. The user's own name is sealed in the background.
    */
   async function create(name: string): Promise<string> {
     const user = session.user
@@ -170,9 +170,10 @@ export const useFamilyStore = defineStore('family', () => {
     familySecrets.secretKey = created.secretKey
     familySecrets.familyName = name.trim()
 
-    // The user's own name is for the others to read. If it cannot be sealed now (the browser would
-    // not record the key version, say) the Family screen asks for it later (`nameNeeded`).
-    await familyMemberUseCases.setDisplayName(created.familyId, user.name).catch(() => undefined)
+    // The user's own name is for the others to read, and it can wait: the kit must not hang on a
+    // request that stalls. If it cannot be sealed (the browser would not record the key version, say)
+    // the Family screen asks for it later (`nameNeeded`).
+    void familyMemberUseCases.setDisplayName(created.familyId, user.name).catch(() => undefined)
     return created.familyId
   }
 

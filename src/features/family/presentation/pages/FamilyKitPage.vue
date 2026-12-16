@@ -9,7 +9,7 @@ import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import { useFamilyKit } from '@/features/family/presentation/composables/useFamilyKit'
 import { FAMILY_KIT_FILE } from '@/features/family/presentation/familyKitPdf'
 
-const { familyName, secretKey, held, save, print } = useFamilyKit()
+const { familyName, secretKey, confirmed, held, save, print } = useFamilyKit()
 </script>
 
 <template>
@@ -38,10 +38,12 @@ const { familyName, secretKey, held, save, print } = useFamilyKit()
       kit-name="Family Emergency Kit"
       :file-name="FAMILY_KIT_FILE"
       saved-note="Your family is ready."
-      hint="Save your Family Emergency Kit to continue to your Family page."
+      hint="Save your Family Emergency Kit to continue to your Family page. We can't recover this key for you."
       :next="{ label: 'Go to Family', to: { name: 'family' } }"
       :save="save"
       :print="print"
+      v-model:confirmed="confirmed"
+      confirm="I stored my Family Secret Key somewhere safe"
     />
   </FamilyFlowLayout>
 </template>

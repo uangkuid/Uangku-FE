@@ -24,9 +24,12 @@ test('creates a family, saves its kit and lands on the Family screen', async ({ 
   expect(secretKey).toMatch(/^UANGKU-/)
   expect(JSON.stringify(sent)).not.toContain(secretKey)
 
-  // The kit holds the user until it is saved.
+  // The kit holds the user until they confirm it is stored.
   await page.getByRole('button', { name: 'Save Secret Key' }).click()
   await expect(page.getByText('Saved as Uangku-Family-Emergency-Kit.pdf.')).toBeVisible()
+  // A download may never be kept, so the way on opens only when the user says it is stored.
+  await expect(page.getByRole('button', { name: 'Go to Family' })).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'I stored my Family Secret Key somewhere safe' }).check()
   await page.getByRole('link', { name: 'Go to Family' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/family')
 

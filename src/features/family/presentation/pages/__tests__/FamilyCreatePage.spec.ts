@@ -10,6 +10,14 @@ import FamilyCreatePage from '../FamilyCreatePage.vue'
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
 
+const guard = vi.hoisted(() => ({
+  leave: null as null | ((to: { name: string }) => boolean),
+}))
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  onBeforeRouteLeave: (leave: (to: { name: string }) => boolean) => (guard.leave = leave),
+}))
+
 enableAutoUnmount(afterEach)
 
 let pinia: Pinia
@@ -83,5 +91,30 @@ describe('FamilyCreatePage', () => {
     await submit(wrapper, 'Oratakashi Family')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(family.familyKeyUseCases.createFamily).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the user on the page while the key is only here, except on the way to the kit', async () => {
+    const wrapper = open()
+    expect(guard.leave!({ name: 'family-start' })).toBe(true)
+
+    await submit(wrapper, 'Oratakashi Family')
+
+    expect(guard.leave!({ name: 'family-kit' })).toBe(true)
+    expect(guard.leave!({ name: 'family-start' })).toBe(false)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('only shown in the Family Emergency Kit')
+
+    // The key is gone (the kit was left): nothing is held, and nor is a session that ended.
+    familySecrets.clear()
+    expect(guard.leave!({ name: 'family-start' })).toBe(true)
+  })
+
+  it('lets a session that ended leave', async () => {
+    const wrapper = open()
+    await submit(wrapper, 'Oratakashi Family')
+
+    useSessionStore().clear()
+
+    expect(guard.leave!({ name: 'login' })).toBe(true)
   })
 })

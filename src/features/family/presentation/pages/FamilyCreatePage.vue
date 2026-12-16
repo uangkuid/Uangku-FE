@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { onBeforeRouteLeave, RouterLink } from 'vue-router'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { familySecrets } from '@/features/family/presentation/familySecrets'
 import { useUnloadWarning } from '@/features/auth/presentation/composables/useUnloadWarning'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
 import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
@@ -28,8 +30,24 @@ const family = useFamilyStore()
 const phase = ref<'idle' | 'busy' | 'done'>('idle')
 const failure = ref('')
 
-// The Family Secret Key is made here and shown only on the next screen: a reload loses it.
-useUnloadWarning(() => phase.value !== 'idle')
+/**
+ * The Family Secret Key is made here and shown only on the next screen: a reload, or leaving by
+ * another way, loses it. So it is at stake from the moment it is being made until the kit opens.
+ */
+const keyAtStake = () =>
+  phase.value === 'busy' || (phase.value === 'done' && familySecrets.secretKey !== '')
+useUnloadWarning(() => keyAtStake() && useSessionStore().status === 'unlocked')
+
+/** The user tried to leave through the page while the key is only here. */
+const held = ref(false)
+onBeforeRouteLeave((to) => {
+  // The session ended, or the kit is where this goes: nothing to hold back.
+  if (useSessionStore().status !== 'unlocked' || to.name === 'family-kit' || !keyAtStake()) {
+    return true
+  }
+  held.value = true
+  return false
+})
 
 const error = computed(() => {
   const clean = name.value.trim()
@@ -102,6 +120,10 @@ async function submit() {
       </div>
 
       <OraBanner v-if="failure" tone="error" role="alert" class="mt-2">{{ failure }}</OraBanner>
+      <OraBanner v-if="held" tone="error" role="alert" class="mt-2">
+        Your Family Secret Key is only shown in the Family Emergency Kit, and we can't recover it.
+        Stay until your family is ready, then open the kit.
+      </OraBanner>
       <OraButton
         v-if="phase === 'idle'"
         type="submit"

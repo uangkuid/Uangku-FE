@@ -203,6 +203,15 @@ describe('familyStore', () => {
       expect(family.familyMemberUseCases.setDisplayName).toHaveBeenCalledWith('f-new', 'Orata')
     })
 
+    it('does not wait for the member name, which may stall', async () => {
+      family.familyMemberUseCases.setDisplayName.mockReturnValue(new Promise(() => {}))
+      const { store } = setup(NO_FAMILY)
+
+      await expect(store.create('Oratakashi Family')).resolves.toBe('f-new')
+
+      expect(familySecrets.secretKey).not.toBe('')
+    })
+
     it('leaves the family made when its member name cannot be sealed', async () => {
       family.familyMemberUseCases.setDisplayName.mockRejectedValue(new Error('storage'))
       const { store, session } = setup(NO_FAMILY)
