@@ -99,9 +99,11 @@ export type FamilyKeyFailure =
   | { reason: 'rotationInProgress'; startedBy: string | null; expiresAt: string | null }
   /**
    * The browser would not store what keeps the family safe on this device (the accepted key version
-   * or an owed rotation), e.g. site data blocked: the version is not accepted rather than unchecked.
+   * or Secret Key generation, or an owed rotation), e.g. site data blocked: it is not accepted rather
+   * than unchecked. `newSecretKey` is set when the server had already taken a new Family Secret Key:
+   * show it in the Family Kit all the same, this is its only copy.
    */
-  | { reason: 'storageUnavailable' }
+  | { reason: 'storageUnavailable'; newSecretKey?: string }
   /**
    * The rotation stopped: a record's writer could not be verified. Verify them and rotate again, which
    * goes on with the same rotation. Until then family writes stay locked: it expires after 15 minutes

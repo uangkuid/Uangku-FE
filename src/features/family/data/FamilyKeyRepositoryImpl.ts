@@ -134,14 +134,13 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     if (
       !isCurrentOwner(owner) ||
       !(await this.watermark.raise(owner.userId, id, created.keyVersion)) ||
+      !(await this.secretWatermark.raise(owner.userId, id, 1)) ||
       !isCurrentOwner(owner)
     ) {
       created.familyKey.destroy()
       return { familyId: id, secretKey }
     }
-    await this.secretWatermark.raise(owner.userId, id, 1)
-    if (isCurrentOwner(owner)) familyKeyring.set(created.familyKey)
-    else created.familyKey.destroy()
+    familyKeyring.set(created.familyKey)
     return { familyId: id, secretKey }
   }
 
@@ -156,6 +155,8 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     familyKeyFingerprint: string | null,
   ): Promise<FamilyKeyState> {
     const owner = currentOwner()
+    // The wrap does not say whether a rotation is owed: an admin opening the key this way is told.
+    const { rotation_required_at } = (await familyApi.myKey(familyId)).data
     const wrap = await this.readSecretWrap(owner, familyId)
     const granted = await this.openWithSecret(
       owner,
@@ -181,12 +182,20 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
         throw toLockedFailure(error)
       }
     }
+    try {
+      await this.acceptGeneration(owner, familyId, wrap.secret_generation)
+    } catch (error) {
+      granted.familyKey.destroy()
+      throw error
+    }
     await this.install(owner, familyId, granted.familyKey)
-    await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation)
+    const owed = await this.followUps.settle(owner.userId, familyId, wrap.key_version)
+    // A sign-out during that wait wiped the key that was just installed.
+    checkOwner(owner)
     return {
       familyId,
       keyVersion: wrap.key_version,
-      rotationRequired: false,
+      rotationRequired: owed || rotation_required_at !== null,
       hasSecretKey: true,
       secretGeneration: wrap.secret_generation,
     }
@@ -202,7 +211,7 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
     const same = opened.familyKey.publicKeyBase64 === current.publicKeyBase64
     opened.familyKey.destroy()
     if (!same) throw new FamilyKeyError({ reason: 'keysChanged' })
-    await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation)
+    await this.acceptGeneration(owner, familyId, wrap.secret_generation)
   }
 
   async changeSecretKey(familyId: string): Promise<string> {
@@ -217,10 +226,29 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       await familyApi.changeSecret(familyId, { ...wrap, key_version: key.keyVersion })
     } catch (error) {
       if (conflictOf(error)) throw new FamilyKeyError({ reason: 'keysChanged' })
-      throw toLockedFailure(error)
+      // Only this call knows the new Secret Key: when the answer was lost, ask whether it landed.
+      if (!isAmbiguous(error) || !(await this.isStored(owner, familyId, wrap))) {
+        throw toLockedFailure(error)
+      }
     }
-    await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation)
+    if (!(await this.secretWatermark.raise(owner.userId, familyId, wrap.secret_generation))) {
+      throw new FamilyKeyError({ reason: 'storageUnavailable', newSecretKey: secretKey })
+    }
     return secretKey
+  }
+
+  /** Whether the server's current wrap is this one: a wrap is never the same twice. */
+  private async isStored(owner: Owner, familyId: string, wrap: SecretWrapBody): Promise<boolean> {
+    if (!isCurrentOwner(owner)) return false
+    try {
+      const { data } = await familyApi.secretWrap(familyId)
+      return (
+        data.secret_generation === wrap.secret_generation &&
+        data.secret_wrapped_private_key === wrap.secret_wrapped_private_key
+      )
+    } catch {
+      return false
+    }
   }
 
   async memberSafetyNumber(userId: string): Promise<MemberSafetyNumber> {
@@ -405,14 +433,23 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
 
   /**
    * The server's `secret_generation` may not fall below one this device opened or wrote. The mark is
-   * raised only by those, never by the number alone, and not being able to store it does not stop
-   * anything: a wrap is bound to its generation, and the key version has its own, strict mark.
+   * raised only by those, never by the number alone. The key version's mark does not cover it: a new
+   * Secret Key without a rotation leaves the version as it is.
    */
   private checkGeneration(owner: Owner, familyId: string, served: number) {
     const accepted = this.secretWatermark.get(owner.userId, familyId)
     if (served < accepted) {
       throw new FamilyKeyError({ reason: 'secretRolledBack', served, accepted })
     }
+  }
+
+  /** Records a generation that was opened, refused when it cannot be stored or a newer one came. */
+  private async acceptGeneration(owner: Owner, familyId: string, generation: number) {
+    checkOwner(owner)
+    const stored = await this.secretWatermark.raise(owner.userId, familyId, generation)
+    checkOwner(owner)
+    if (!stored) throw new FamilyKeyError({ reason: 'storageUnavailable' })
+    this.checkGeneration(owner, familyId, generation)
   }
 
   private async openWithSecret(
@@ -616,14 +653,18 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       saved = null
     }
 
-    // Whoever left still knows the Secret Key: a rotation that carried it over would let them in again.
-    const needsNewSecret = changeSecretKey || (state.hasSecretKey && state.rotationRequired)
     const dropped = saved?.memberKeys.some((key) => !kept.has(key.user_id)) ?? false
     // A saved candidate may have been sent sealed under the current secret, or wrapped for someone who
     // is gone: it is committed with the current secret, and the new one waits for the rotation after
     // it, whose key they never saw (backend `docs/encryption.md` §9.2).
-    const changesSecret = needsNewSecret && (!saved || (saved.changesSecret === true && !dropped))
-    const owesFollowUp = dropped || (needsNewSecret && !changesSecret)
+    const mayChange = !saved || (saved.changesSecret === true && !dropped)
+    // Whoever left still knows the Secret Key: a rotation that carried it over would let them in again.
+    const plan = (someoneLeft: boolean) => {
+      const needsNewSecret = changeSecretKey || (state.hasSecretKey && someoneLeft)
+      const changesSecret = needsNewSecret && mayChange
+      return { changesSecret, owesFollowUp: dropped || (needsNewSecret && !changesSecret) }
+    }
+    let { changesSecret, owesFollowUp } = plan(state.rotationRequired)
 
     let to: FamilyKey | null = opened
     try {
@@ -633,6 +674,13 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
           ? await this.currentSecret(owner, from)
           : null
       const rotationId = await this.start(owner, familyId, target, saved?.rotationId)
+      if (state.hasSecretKey && !changesSecret && !owesFollowUp) {
+        // Someone may have left between the first read and the start. After the start they cannot
+        // without cancelling this rotation, so this answer holds until the commit.
+        const { data } = await familyApi.myKey(familyId)
+        checkOwner(owner)
+        if (data.rotation_required_at !== null) ({ changesSecret, owesFollowUp } = plan(true))
+      }
 
       let candidate: RotationCandidate
       let newSecretKey: string | null = null
@@ -689,13 +737,17 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
       // The commit landed, but without the mark an older `my-key` would pass the check later: the
       // new key is not kept, and the failure is reported (the next open refuses it the same way).
-      const stored = await this.watermark.raise(owner.userId, familyId, target)
-      if (run.candidate.secretWrap) {
-        const generation = run.candidate.secretWrap.secret_generation
-        await this.secretWatermark.raise(owner.userId, familyId, generation)
-      }
+      const generation = run.candidate.secretWrap?.secret_generation ?? 0
+      const stored =
+        (await this.watermark.raise(owner.userId, familyId, target)) &&
+        (generation === 0 || (await this.secretWatermark.raise(owner.userId, familyId, generation)))
       if (!isCurrentOwner(owner)) throw new FamilyKeyError({ reason: 'keysChanged' })
-      if (!stored) throw new FamilyKeyError({ reason: 'storageUnavailable' })
+      if (!stored) {
+        throw new FamilyKeyError({
+          reason: 'storageUnavailable',
+          ...(newSecretKey !== null && { newSecretKey }),
+        })
+      }
       // Checked with no await before the install, as in `openCurrent`: when a newer version was
       // accepted while this commit was answered (another device rotated again), that key stays.
       if (target >= this.watermark.get(owner.userId, familyId)) familyKeyring.set(key)

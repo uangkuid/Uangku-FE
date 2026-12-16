@@ -173,17 +173,31 @@ class OpenInvitation implements FamilyInvitation {
     this.id = invite.id
   }
 
-  async current(now = Date.now()): Promise<InviteCode> {
+  async current(at?: number): Promise<InviteCode> {
+    const now = at ?? Date.now()
+    this.checkOpen(now)
+    const seconds = Math.floor(now / 1000)
+    let code: string
+    let qrFrame: string
+    try {
+      ;[code, qrFrame] = await Promise.all([
+        uangkuCrypto().familyInviteCode(this.invite, seconds),
+        uangkuCrypto().familyInviteQrFrame(this.invite, seconds),
+      ])
+    } catch (error) {
+      this.checkOpen(now)
+      throw error
+    }
+    // Closed, signed out or expired while they were made.
+    this.checkOpen(at ?? Date.now())
+    const validUntil = (Math.floor(now / STEP_MS) + 1) * STEP_MS
+    return { code, qrFrame, validUntil: Math.min(validUntil, this.expiresAt) }
+  }
+
+  private checkOpen(now: number) {
     // A sign-out ends it here too: the QR would hand out the family of someone no longer signed in.
     if (now >= this.expiresAt || !isCurrentOwner(this.owner)) this.close()
     if (this.invite.isDestroyed) throw new FamilyInviteError('gone')
-    const seconds = Math.floor(now / 1000)
-    const [code, qrFrame] = await Promise.all([
-      uangkuCrypto().familyInviteCode(this.invite, seconds),
-      uangkuCrypto().familyInviteQrFrame(this.invite, seconds),
-    ])
-    const validUntil = (Math.floor(now / STEP_MS) + 1) * STEP_MS
-    return { code, qrFrame, validUntil: Math.min(validUntil, this.expiresAt) }
   }
 
   close() {

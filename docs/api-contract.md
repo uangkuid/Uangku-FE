@@ -944,6 +944,8 @@ penulisan family gagal dengan `rotationInProgress` + `expiresAt`.
 
 1. **Buat family:** `createFamily(name)` → `{ familyId, secretKey }`, dan key-nya langsung terbuka.
    Tampilkan `secretKey` di Family Kit. Setelah itu simpan nama sendiri dengan `setDisplayName`.
+   Kalau browser menolak menyimpan data anti-rollback, family tetap jadi dan hasilnya sama, tetapi key-nya
+   belum terbuka: `setDisplayName` gagal dengan `storageUnavailable`. Jangan membuat family lagi.
 2. **Undang:** `createInvite(familyId, { familyName, inviterName, secretKey })` → handle undangan.
    - Panggil `current()` lagi setiap `validUntil` untuk kode dan QR baru, dan `close()` saat sheet ditutup.
    - `secretKey` (dari Family Kit) dicek dulu dan masuk ke QR. `wrongSecretKey`: salah ketik atau sudah
@@ -984,7 +986,9 @@ penulisan family gagal dengan `rotationInProgress` + `expiresAt`.
      tertutup sebelum sempat ditampilkan, ganti lagi dengan `changeSecretKey`.
    - `untrustedGranter`: admin yang terakhir menyegel Secret Key belum diverifikasi di sini. Verifikasi
      dulu, atau rotasi dengan `changeSecretKey: true`.
-   - `storageUnavailable`: browser menolak menyimpan data anti-rollback, jadi versi tidak diterima.
+   - `storageUnavailable`: browser menolak menyimpan data anti-rollback, jadi versi tidak diterima. Kalau
+     `failure.newSecretKey` terisi (rotasi atau `changeSecretKey`), server sudah memakai Secret Key baru
+     itu: tetap tampilkan di Family Kit, karena itu satu-satunya salinannya.
    - `openFamilyKey` mengembalikan `rotationRequired: true` kalau ada pemegang key yang keluar dan belum
      ada rotasi sesudahnya, atau rotasi lanjutan di perangkat ini belum selesai. Rotasinya opsional,
      karena server sudah menolak mantan anggota. Tawarkan ke admin, jangan jalankan otomatis.

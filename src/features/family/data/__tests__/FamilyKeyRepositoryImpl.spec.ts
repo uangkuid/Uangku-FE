@@ -1,5 +1,6 @@
 import type { FamilyKey } from '@uangku/core-crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/core/network/ApiError'
 import { installFakeWebLocks } from './fakeWebLocks'
 import { createPinia, setActivePinia } from 'pinia'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
@@ -1388,5 +1389,138 @@ describe('the Family Secret Key', () => {
       repository.rotateFamilyKey(FAMILY, [], { changeSecretKey: true }),
     ).resolves.toMatchObject({ keyVersion: 2, newSecretKey: 'SECRET_NEW_1' })
     expect(currentSecret()).toBe('SECRET_NEW_1')
+  })
+
+  it('still returns the new secret when the answer to the change was lost', async () => {
+    stubFetch((url, init) => {
+      const answer = handle(url, init)
+      return url.endsWith('/secret') ? new Error('offline') : answer
+    })
+
+    await expect(repository.changeSecretKey(FAMILY)).resolves.toBe('SECRET_NEW_1')
+    expect(currentSecret()).toBe('SECRET_NEW_1')
+  })
+
+  it('reports a change that never reached the server', async () => {
+    stubFetch((url, init) => (url.endsWith('/secret') ? new Error('offline') : handle(url, init)))
+
+    await expect(repository.changeSecretKey(FAMILY)).rejects.toBeInstanceOf(ApiError)
+    expect(currentSecret()).toBe('SECRET_1')
+  })
+
+  it('is replaced when someone left just before the rotation started', async () => {
+    stubFetch((url, init) => {
+      if (url.endsWith('/rotation') && init.method === 'POST') {
+        server.rotationRequiredAt = '2026-12-15T10:00:00+07:00'
+      }
+      return handle(url, init)
+    })
+
+    await expect(repository.rotateFamilyKey(FAMILY, [])).resolves.toMatchObject({
+      rotatedAgain: false,
+      newSecretKey: 'SECRET_NEW_1',
+    })
+    expect(currentSecret()).toBe('SECRET_NEW_1')
+  })
+
+  it('refuses a check that a newer Secret Key overtook', async () => {
+    const marks = new LocalFamilyKeyWatermark('test')
+    const racing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      watermark,
+      secretWatermark: {
+        get: (...args) => marks.get(...args),
+        raise: async (owner, family, generation) => {
+          // Another tab records generation 2 while this check is being recorded.
+          await marks.raise(owner, family, 2)
+          return marks.raise(owner, family, generation)
+        },
+      },
+    })
+
+    expect(failureOf(await racing.checkSecretKey(FAMILY, 'SECRET_1').catch((e) => e))).toEqual({
+      reason: 'secretRolledBack',
+      served: 1,
+      accepted: 2,
+    })
+  })
+
+  it('tells an admin who opens the key with it that a rotation is owed', async () => {
+    server.rotationRequiredAt = '2026-12-15T10:00:00+07:00'
+
+    await expect(
+      repository.openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null),
+    ).resolves.toMatchObject({ rotationRequired: true })
+  })
+
+  it('does not report the key open after a sign-out meanwhile', async () => {
+    const racing = new FamilyKeyRepositoryImpl({
+      candidates,
+      pins,
+      watermark,
+      followUps: {
+        get: () => null,
+        mark: async () => true,
+        clear: async () => undefined,
+        settle: async () => {
+          keys.unlocked = false
+          return false
+        },
+      },
+    })
+
+    const result = await racing.openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null).catch((e) => e)
+    expect(failureOf(result)).toEqual({ reason: 'keysChanged' })
+  })
+
+  describe('when the browser refuses to mark its generation', () => {
+    const refusing = () =>
+      new FamilyKeyRepositoryImpl({
+        candidates,
+        pins,
+        watermark,
+        secretWatermark: { get: () => 0, raise: async () => false },
+      })
+
+    it('opens nothing with it', async () => {
+      server.wraps.delete(ME)
+
+      const result = await refusing()
+        .openFamilyKeyWithSecret(FAMILY, 'SECRET_1', null)
+        .catch((e) => e)
+
+      expect(failureOf(result)).toEqual({ reason: 'storageUnavailable' })
+      expect(familyKeyring.get(FAMILY)).toBeNull()
+    })
+
+    it('refuses a check', async () => {
+      const result = await refusing()
+        .checkSecretKey(FAMILY, 'SECRET_1')
+        .catch((e) => e)
+      expect(failureOf(result)).toEqual({ reason: 'storageUnavailable' })
+    })
+
+    it('creates the family without keeping its key open', async () => {
+      const { familyId, secretKey } = await refusing().createFamily('Keluarga')
+      expect(secretKey).toBe('SECRET_NEW_1')
+      expect(familyKeyring.get(familyId)).toBeNull()
+    })
+
+    it.each([
+      ['a change', (it: FamilyKeyRepositoryImpl) => it.changeSecretKey(FAMILY)],
+      [
+        'a rotation',
+        (it: FamilyKeyRepositoryImpl) => it.rotateFamilyKey(FAMILY, [], { changeSecretKey: true }),
+      ],
+    ])('hands over the new secret %s already installed', async (_name, run) => {
+      const result = await run(refusing()).catch((e: unknown) => e)
+
+      expect(failureOf(result)).toEqual({
+        reason: 'storageUnavailable',
+        newSecretKey: 'SECRET_NEW_1',
+      })
+      expect(currentSecret()).toBe('SECRET_NEW_1')
+    })
   })
 })

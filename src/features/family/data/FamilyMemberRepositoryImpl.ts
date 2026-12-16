@@ -170,8 +170,10 @@ export class FamilyMemberRepositoryImpl implements FamilyMemberRepository {
           : this.pins.signKeysOf(owner.userId, writerId)
       const text = await open(signKeys)
       if (!text) return { state: 'none' }
+      // Another read may have opened a newer one meanwhile.
+      if (revision < (this.highest.get(mark) ?? 0)) return { state: 'unverified', writerId }
       // Only what opened moves the mark, so a forged revision cannot hide the real name later.
-      this.highest.set(mark, Math.max(revision, this.highest.get(mark) ?? 0))
+      this.highest.set(mark, revision)
       return { state: 'shown', text }
     } catch (error) {
       if (codeOf(error) || error instanceof UntrustedWriter)

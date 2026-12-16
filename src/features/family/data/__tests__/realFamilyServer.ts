@@ -69,9 +69,15 @@ export const server = {
   wraps: new Map<string, string>(),
   members: [] as Member[],
   invitation: null as InviteRequest | null,
+  /** The code the invitation takes now: the inviter's, which the real backend works out itself. */
+  code: '',
   staged: new Map<string, StagedRecordDto>(),
 
   install() {
+    Object.assign(server, { family: { id: '', name: '', revision: 1 }, keyVersion: 1 })
+    Object.assign(server, { secret: null, members: [], invitation: null, code: '' })
+    server.wraps.clear()
+    server.staged.clear()
     installFakeWebLocks()
     stubFetch((url, init) => server.handle(url.replace(/^\/api/, ''), init))
   },
@@ -193,7 +199,10 @@ export const server = {
         })
       case 'POST /family/join': {
         const { invitation } = server
-        if (!invitation) return refuse(400, null, 'Family invitation not found')
+        if (!invitation || (body.invitation_id && body.invitation_id !== invitation.id)) {
+          return refuse(400, null, 'Family invitation not found')
+        }
+        if (body.code !== server.code) return refuse(400, null, 'Join code not valid')
         server.invitation = null
         server.members.push({ person: me, role: 'Member', name: null, nameRevision: 0 })
         return ok({
