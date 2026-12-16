@@ -1,0 +1,62 @@
+import { vi } from 'vitest'
+import type { FamilyKeyState } from '../../domain/model/familyKeys'
+import type { FamilyDetails, FamilyMember } from '../../domain/model/familyMembers'
+
+export const KEY_STATE: FamilyKeyState = {
+  familyId: 'f1',
+  keyVersion: 1,
+  rotationRequired: false,
+  hasSecretKey: true,
+  secretGeneration: 1,
+}
+
+export const DETAILS: FamilyDetails = {
+  id: 'f1',
+  name: { state: 'shown', text: 'Oratakashi Family' },
+  memberCount: 2,
+  hasSecretKey: true,
+  rotationRequired: false,
+}
+
+export const MEMBERS: FamilyMember[] = [
+  {
+    userId: 'u1',
+    name: { state: 'shown', text: 'Orata' },
+    avatar: null,
+    role: 'Owner',
+    keyStatus: 'granted',
+    joinedAt: '2026-12-01T00:00:00Z',
+  },
+  {
+    userId: 'u2',
+    name: { state: 'shown', text: 'Utami' },
+    avatar: null,
+    role: 'Member',
+    keyStatus: 'granted',
+    joinedAt: '2026-12-02T00:00:00Z',
+  },
+]
+
+/**
+ * Stand-ins for `features/family/di`, with a family that opens: a test mocks that module with them
+ * (`vi.mock('@/features/family/di', () => …)`) and overrides what it needs.
+ */
+export function fakeFamilyUseCases() {
+  return {
+    familyKeyUseCases: {
+      openFamilyKey: vi
+        .fn<(familyId: string) => Promise<FamilyKeyState>>()
+        .mockResolvedValue(KEY_STATE),
+      openFamilyKeyWithSecret: vi
+        .fn<(familyId: string, secretKey: string) => Promise<FamilyKeyState>>()
+        .mockResolvedValue(KEY_STATE),
+    },
+    familyMemberUseCases: {
+      getFamily: vi.fn<(familyId: string) => Promise<FamilyDetails>>().mockResolvedValue(DETAILS),
+      getMembers: vi.fn<(familyId: string) => Promise<FamilyMember[]>>().mockResolvedValue(MEMBERS),
+      refreshOwnName: vi
+        .fn<(familyId: string) => Promise<'current' | 'resealed' | 'nameNeeded'>>()
+        .mockResolvedValue('current'),
+    },
+  }
+}

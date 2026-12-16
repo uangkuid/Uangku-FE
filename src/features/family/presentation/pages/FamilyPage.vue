@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
-import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
+import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { homeScenario } from '@/features/home/data/prototype/scenario'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import InviteMemberSheet from '@/features/family/presentation/components/InviteMemberSheet.vue'
@@ -36,20 +37,16 @@ void wallets.load()
 const invite = useOverlay()
 const familyKey = useOverlay()
 
+const family = useFamilyStore()
+void family.load()
+
 /*
- * Prototype: `?scenario=family-key` opens the screen locked, as on Home (see `scenario.ts`). It
- * follows the query, since the page stays mounted when only that changes; it never watches the
- * lock itself, so an entered key keeps the family open.
+ * Prototype: `?scenario=family-key` draws the screen locked, as on Home (see `scenario.ts`), whatever
+ * the family's real state is.
  */
 const route = useRoute()
-const access = useFamilyAccessStore()
-watch(
-  () => homeScenario(route.query.scenario),
-  (scenario) => {
-    if (scenario === 'family-key') access.lock()
-  },
-  { immediate: true },
-)
+const locked = computed(() => family.locked || homeScenario(route.query.scenario) === 'family-key')
+const opening = computed(() => !locked.value && ['idle', 'loading'].includes(family.status))
 /** Takes focus after a key is entered, when the panel's button that opened the sheet is gone. */
 const heading = useTemplateRef('heading')
 
@@ -93,11 +90,11 @@ const avatarColors = [
             tabindex="-1"
             class="font-display text-display-small font-bold outline-none max-sm:text-title-large max-sm:font-bold"
           >
-            {{ access.locked ? 'Family' : familyData.name }}
+            {{ locked ? 'Family' : familyData.name }}
           </h1>
         </div>
         <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
-          <div v-if="!access.locked" class="flex gap-2 max-sm:order-last max-sm:basis-full">
+          <div v-if="!locked && !opening" class="flex gap-2 max-sm:order-last max-sm:basis-full">
             <OraButton
               variant="tonal"
               class="max-sm:flex-1!"
@@ -120,7 +117,21 @@ const avatarColors = [
         </div>
       </header>
 
-      <FamilyLockedPanel v-if="access.locked" @enter="familyKey.open()" />
+      <FamilyLockedPanel v-if="locked" @enter="familyKey.open()" />
+
+      <p v-else-if="opening" role="status" class="text-body-large text-on-surface-variant">
+        Opening your family…
+      </p>
+
+      <div
+        v-else-if="family.status === 'error'"
+        class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
+      >
+        <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
+          {{ familyErrorCopy(family.failure, 'open your family') }}
+        </span>
+        <OraButton variant="tonal" size="s" @click="family.reload()">Retry</OraButton>
+      </div>
 
       <template v-else>
         <section

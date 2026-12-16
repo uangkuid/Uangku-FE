@@ -1,4 +1,4 @@
-import { JAGO_ID, signIn } from './support/mockApi'
+import { FAMILY, JAGO_ID, signIn } from './support/mockApi'
 import { test, expect } from './support/test'
 
 test('filters transactions from a sheet over the list', async ({ page }) => {
@@ -28,7 +28,7 @@ test('filters transactions from a sheet over the list', async ({ page }) => {
 })
 
 test('goes to login when the session ends while a sheet is open', async ({ page }) => {
-  await signIn(page, '/family?scenario=family-key')
+  await signIn(page, '/family', { family: FAMILY })
   await page.getByRole('button', { name: 'Enter Family Key' }).click()
   await expect(page.getByRole('dialog', { name: 'Family Key' })).toBeVisible()
 

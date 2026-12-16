@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
-import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
-import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
+import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 
 defineProps<{
   /** Takes focus once a key is entered, since the control that opened the sheet goes with the lock. */
@@ -14,23 +14,33 @@ defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
-const access = useFamilyAccessStore()
+const family = useFamilyStore()
 const fieldId = useId()
 const key = ref('')
 const error = ref('')
+const busy = ref(false)
 
-function save() {
-  if (!access.unlock(key.value)) {
+async function save() {
+  if (busy.value) return
+  if (!key.value.trim()) {
     error.value = 'Enter your Family Secret Key.'
     return
   }
-  emit('close')
+  busy.value = true
+  try {
+    await family.unlockWithSecret(key.value)
+    emit('close')
+  } catch (failure) {
+    error.value = familyErrorCopy(failure, 'open the family')
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
 <!--
   Asks for the Family Secret Key that opens the family on this device (`Side Sheet/Family Key`,
-  `Bottom Sheet/Family Key`). Prototype: any key opens it; see `familyAccess`.
+  `Bottom Sheet/Family Key`). The key is checked against the family's own wrap and never stored.
 -->
 <template>
   <OraModalSheet
@@ -50,11 +60,6 @@ function save() {
         wallets. Without it, this information cannot be displayed. Please enter your Family Key to
         unlock this feature.
       </p>
-      <!-- Until there are family keys, nothing checks the key: no one should type a real one. -->
-      <OraBanner tone="warning" data-testid="prototype-notice">
-        Prototype: the key isn't checked or saved yet, and any text opens the family. Don't enter
-        your real Family Secret Key.
-      </OraBanner>
       <OraTextField
         :id="fieldId"
         v-model="key"
@@ -73,7 +78,9 @@ function save() {
 
     <template #footer>
       <footer class="bg-surface-container px-6 pt-4 pb-6">
-        <OraButton type="submit" form="family-key-form" size="m" class="w-full">Save</OraButton>
+        <OraButton type="submit" form="family-key-form" size="m" class="w-full" :disabled="busy">
+          {{ busy ? 'Opening…' : 'Save' }}
+        </OraButton>
       </footer>
     </template>
   </OraModalSheet>
