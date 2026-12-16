@@ -14,6 +14,29 @@ const USER: User = {
 
 beforeEach(() => setActivePinia(createPinia()))
 
+describe('sessionStore.setFamily', () => {
+  it('records the family the user made or joined, and its removal', () => {
+    const session = useSessionStore()
+    session.unlock(USER)
+
+    session.setFamily('u1', { id: 'f1', role: 'Owner' })
+    expect(session.user?.family).toEqual({ id: 'f1', role: 'Owner' })
+
+    session.setFamily('u1', null)
+    expect(session.user?.family).toBeNull()
+    expect(session.status).toBe('unlocked')
+  })
+
+  it('ignores a family for a user who is no longer signed in', () => {
+    const session = useSessionStore()
+    session.unlock({ ...USER, id: 'u2' })
+
+    session.setFamily('u1', { id: 'f1', role: 'Member' })
+
+    expect(session.user?.family).toBeNull()
+  })
+})
+
 describe('sessionStore.setAvatar', () => {
   it('shows the new picture without changing the rest of the session', () => {
     const session = useSessionStore()

@@ -1,4 +1,4 @@
-import { signIn } from './support/mockApi'
+import { FAMILY, signIn } from './support/mockApi'
 import { test, expect, type Page } from './support/test'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -7,7 +7,7 @@ const scrollsSideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
 
 test('moves between the screens with the bottom navigation', async ({ page }) => {
-  await signIn(page, '/')
+  await signIn(page, '/', { family: FAMILY })
   const navigation = page.getByRole('navigation', { name: 'Main' })
   await expect(page.getByRole('button', { name: 'Expand navigation' })).toHaveCount(0)
 
