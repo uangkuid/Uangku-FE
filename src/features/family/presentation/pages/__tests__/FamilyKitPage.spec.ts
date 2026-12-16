@@ -90,7 +90,7 @@ describe('FamilyKitPage', () => {
 
   it('saves the kit as a file, but goes on only once the user says it is stored', async () => {
     const wrapper = await open()
-    expect(wrapper.text()).not.toContain('Go to Family')
+    expect(goOn(wrapper)).toBeUndefined()
 
     await press(wrapper, 'Save Secret Key')
 
@@ -109,6 +109,30 @@ describe('FamilyKitPage', () => {
     await wrapper.get('input[type="checkbox"]').setValue(true)
 
     expect(goOn(wrapper)).toBeDefined()
+  })
+
+  it('lets the user confirm a key they copied by hand, without saving or printing', async () => {
+    const wrapper = await open()
+    expect(goOn(wrapper)).toBeUndefined()
+
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+
+    expect(goOn(wrapper)).toBeDefined()
+    expect(files.downloadFile).not.toHaveBeenCalled()
+  })
+
+  it('makes no kit once the session ended while the writer loaded', async () => {
+    let release!: (w: typeof writer) => void
+    load.mockReturnValue(new Promise((resolve) => (release = resolve)))
+    const wrapper = await open()
+
+    const saving = press(wrapper, 'Save Secret Key')
+    useSessionStore().clear()
+    release(writer)
+    await saving
+
+    expect(writer).not.toHaveBeenCalled()
+    expect(files.downloadFile).not.toHaveBeenCalled()
   })
 
   it('opens the kit for printing', async () => {

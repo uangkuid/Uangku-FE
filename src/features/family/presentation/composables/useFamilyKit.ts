@@ -49,6 +49,9 @@ export function useFamilyKit() {
 
   async function makeKit(autoPrint: boolean) {
     const write = writer ?? (await loadFamilyKitWriter())
+    // The session may have ended while the writer loaded: nothing is made without the key.
+    if (session.status !== 'unlocked' || !secretKey.value)
+      throw new Error('The kit is no longer available.')
     return write(
       { familyName: familyName.value, secretKey: secretKey.value, createdOn: new Date() },
       { autoPrint },
