@@ -19,6 +19,19 @@ export default defineConfig({
     proxy: { '/api': { target: 'http://localhost:8000', changeOrigin: true } },
   },
   plugins: [tailwindcss(), vue(), vueJsx(), vueDevTools(), contentSecurityPolicyPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            // The Kotlin/JS crypto library (~1.6 MB of source) rarely changes, so its own chunk
+            // stays in the browser cache across deploys and keeps the entry chunk small.
+            { name: 'core-crypto', test: /node_modules[\\/]@uangku[\\/]core-crypto/ },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
