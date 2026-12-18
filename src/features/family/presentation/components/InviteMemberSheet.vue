@@ -89,7 +89,11 @@ async function refresh() {
   refreshing = true
   try {
     const next = await open.current()
-    if (invitation === open) current.value = next
+    if (invitation === open) {
+      // "Code copied." is about the code that was copied, not about the one that replaces it.
+      if (next.code !== current.value?.code) copied.value = false
+      current.value = next
+    }
   } catch {
     // Ended (`gone`), or the session did: the invitation is no more.
     if (invitation === open) expire()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
 import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
@@ -23,6 +23,8 @@ const family = useFamilyStore()
 const code = ref('')
 const failure = ref('')
 const busy = ref(false)
+let active = true
+onUnmounted(() => (active = false))
 
 /** Keeps letters and digits only, grouped as `XXXX-XXXX`. */
 function onInput(event: Event) {
@@ -47,7 +49,8 @@ async function join() {
     await family.join(code.value)
     // Whether the family key opened or not, the Family screen takes it from here: it shows the
     // family, or asks for the Family Secret Key, or says an admin has to give the key.
-    await router.replace({ name: 'family' })
+    // The membership is recorded either way; the user goes on only if they did not leave meanwhile.
+    if (active) await router.replace({ name: 'family' })
   } catch (error) {
     failure.value = familyErrorCopy(error, 'join the family')
   } finally {

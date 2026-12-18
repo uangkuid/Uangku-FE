@@ -113,6 +113,24 @@ describe('InviteMemberSheet', () => {
     expect(wrapper.get('[data-testid="invite-code"]').text()).not.toBe(first)
   })
 
+  it('does not say the new code was copied when the code changes after a copy', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined) },
+    })
+    const wrapper = await mountSheet()
+    await create(wrapper)
+
+    await wrapper.get('[aria-label="Copy invite code"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Code copied.')
+
+    await vi.advanceTimersByTimeAsync(21_000)
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Code copied.')
+  })
+
   it('ends the invitation when its five minutes are over', async () => {
     const wrapper = await mountSheet()
     await create(wrapper)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
@@ -49,11 +49,16 @@ const ownNumber = useOverlay()
 const family = useFamilyStore()
 void family.load()
 
-/** Someone may have joined with the invitation: read the members again once the sheet is closed. */
-function closeInvite() {
-  invite.close()
-  void family.refreshMembers().catch(() => undefined)
-}
+/*
+ * Someone may have joined with the invitation: read the members again once the sheet is closed, by
+ * whatever way (Done, the close button, Escape or the Back action).
+ */
+watch(
+  () => invite.isOpen,
+  (open, wasOpen) => {
+    if (wasOpen && !open) void family.refreshMembers().catch(() => undefined)
+  },
+)
 
 /*
  * Prototype: `?scenario=family-key` draws the screen locked, as on Home (see `scenario.ts`), whatever
@@ -391,6 +396,6 @@ const avatarColors = [
     />
   </OraOverlay>
   <OraOverlay>
-    <InviteMemberSheet v-if="invite.isOpen" @close="closeInvite" />
+    <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />
   </OraOverlay>
 </template>

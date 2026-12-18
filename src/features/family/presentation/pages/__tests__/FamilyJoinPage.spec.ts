@@ -116,6 +116,23 @@ describe('FamilyJoinPage', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('keeps the membership but does not move the user who left the page meanwhile', async () => {
+    let resolve!: (value: typeof JOINED) => void
+    family.familyInviteUseCases.joinWithCode.mockReturnValueOnce(
+      new Promise<typeof JOINED>((done) => (resolve = done)),
+    )
+    const wrapper = open()
+
+    await type(wrapper, 'K7QP2MXD')
+    await wrapper.get('form').trigger('submit')
+    wrapper.unmount()
+    resolve({ ...JOINED })
+    await flushPromises()
+
+    expect(useSessionStore().user?.family).toEqual({ id: 'f1', role: 'Member' })
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
   it('says so when the invitation has ended', async () => {
     family.familyInviteUseCases.joinWithCode.mockRejectedValueOnce(new FamilyInviteError('gone'))
     const wrapper = open()
