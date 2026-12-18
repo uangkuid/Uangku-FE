@@ -151,6 +151,55 @@ export const useFamilyStore = defineStore('family', () => {
     await run((current) => openAndRead(current, () => Promise.resolve(state)))
   }
 
+  /** Counts the member reads, so that a slow older one never replaces a newer one. */
+  let membersReads = 0
+
+  /** Reads the members again, e.g. after a safety number was confirmed or a key was given. */
+  async function refreshMembers(): Promise<void> {
+    const id = familyId.value
+    if (!id || status.value !== 'ready') return
+    const asked = generation
+    const read = ++membersReads
+    const [family, list] = await Promise.all([
+      familyMemberUseCases.getFamily(id),
+      familyMemberUseCases.getMembers(id),
+    ])
+    if (asked !== generation || read !== membersReads) return
+    details.value = family
+    members.value = list
+  }
+
+  /**
+   * Seals the user's own name for the family (`nameNeeded` asks for it). Rejects when it cannot; the
+   * name shows once the members are read again.
+   */
+  async function saveOwnName(name: string): Promise<void> {
+    const id = familyId.value
+    if (!id) throw new Error('The user has no family.')
+    const asked = generation
+    await familyMemberUseCases.setDisplayName(id, name)
+    // The user or the family changed meanwhile: that one's prompt is not answered by this write.
+    if (asked !== generation) return
+    ownName.value = 'current'
+    await refreshMembers().catch(() => undefined)
+  }
+
+  /**
+   * Wraps the family key for the pending members whose keys are verified here, then reads the members
+   * again. Returns how many were given it. Admins only; the server refuses anyone else.
+   */
+  async function grantPending(): Promise<number> {
+    const id = familyId.value
+    if (!id) throw new Error('The user has no family.')
+    try {
+      const granted = await familyKeyUseCases.grantPendingMembers(id)
+      return granted.length
+    } finally {
+      // Also after a failure partway: earlier members may have been given the key already.
+      await refreshMembers().catch(() => undefined)
+    }
+  }
+
   /**
    * Makes the user's family: the keys and the Family Secret Key on this device, then the family and
    * the user's own name sealed to it. The Family Secret Key waits in `familySecrets` for the Family
@@ -192,6 +241,9 @@ export const useFamilyStore = defineStore('family', () => {
     load,
     reload,
     unlockWithSecret,
+    refreshMembers,
+    saveOwnName,
+    grantPending,
     create,
   }
 })
