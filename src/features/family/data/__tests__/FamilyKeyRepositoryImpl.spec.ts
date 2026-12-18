@@ -867,6 +867,23 @@ describe('createFamily', () => {
   })
 })
 
+describe('ownSafetyNumber', () => {
+  it('is made from the keys of the unlocked session, without asking the server', async () => {
+    const fetchMock = stubFetch(handle)
+
+    const own = await repository.ownSafetyNumber()
+
+    expect(own).toEqual({ safetyNumber: '11111 11111', qrPayload: 'QR' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the keys are locked', async () => {
+    keys.unlocked = false
+
+    await expect(repository.ownSafetyNumber()).rejects.toThrow('The keys are locked')
+  })
+})
+
 describe('grantPendingMembers', () => {
   it('wraps the family key only for pending members whose keys are verified', async () => {
     const fetchMock = stubFetch((url, init) => {

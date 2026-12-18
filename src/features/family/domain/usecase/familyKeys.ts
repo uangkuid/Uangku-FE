@@ -46,6 +46,10 @@ export function memberSafetyNumberUseCase(repository: FamilyKeyRepository) {
   return (userId: string) => repository.memberSafetyNumber(userId)
 }
 
+export function ownSafetyNumberUseCase(repository: FamilyKeyRepository) {
+  return () => repository.ownSafetyNumber()
+}
+
 export function confirmSafetyNumberUseCase(repository: FamilyKeyRepository) {
   return (userId: string, safetyNumber: string) =>
     repository.confirmSafetyNumber(userId, safetyNumber)

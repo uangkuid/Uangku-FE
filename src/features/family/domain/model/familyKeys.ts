@@ -44,6 +44,14 @@ export interface MemberSafetyNumber {
   status: 'unverified' | 'verified' | 'changed'
 }
 
+/** The signed-in user's own safety number, for others to compare against. */
+export interface OwnSafetyNumber {
+  /** 12 groups of 5 digits, like `MemberSafetyNumber.safetyNumber`. */
+  safetyNumber: string
+  /** The same fingerprint as a QR payload. */
+  qrPayload: string
+}
+
 /** One family record whose writer could not be verified: the rotation stopped on it. */
 export interface UnverifiedRecord {
   table: string

@@ -196,6 +196,21 @@ describe('FamilyPage, members', () => {
     expect(wrapper.text().match(/sample data/gi)).toHaveLength(3)
   })
 
+  it('shows the user’s own safety number even while the family is locked', async () => {
+    family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
+      new FamilyKeyError({ reason: 'pending' }),
+    )
+    const wrapper = await mountPage('Member')
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'My safety number')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(family.familyKeyUseCases.ownSafetyNumber).toHaveBeenCalled()
+  })
+
   it('opens the family again once an admin gave the key', async () => {
     family.familyKeyUseCases.openFamilyKey.mockRejectedValueOnce(
       new FamilyKeyError({ reason: 'pending' }),
