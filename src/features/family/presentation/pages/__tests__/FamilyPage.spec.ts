@@ -180,13 +180,71 @@ describe('FamilyPage, members', () => {
     expect(wrapper.text()).not.toContain('Give key to')
   })
 
+  it('lets the user verify any other member, whatever their name says', async () => {
+    family.familyMemberUseCases.getMembers.mockResolvedValue([
+      MEMBERS[0]!,
+      { ...MEMBERS[1]!, name: { state: 'none' } },
+    ])
+    const wrapper = await mountPage('Member')
+
+    expect(wrapper.findAll('button').filter((b) => b.text() === 'Verify')).toHaveLength(1)
+  })
+
+  it('labels the weekly figures, the chart and the top transactions as sample data', async () => {
+    const wrapper = await mountPage()
+
+    expect(wrapper.text().match(/sample data/gi)).toHaveLength(3)
+  })
+
+  it('opens the family again once an admin gave the key', async () => {
+    family.familyKeyUseCases.openFamilyKey.mockRejectedValueOnce(
+      new FamilyKeyError({ reason: 'pending' }),
+    )
+    const wrapper = await mountPage()
+    expect(wrapper.find('[aria-label="Family balance"]').exists()).toBe(false)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'An admin gave me the key')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="Family balance"]').exists()).toBe(true)
+  })
+
+  it('lets the user verify the admin who gave the key when that admin is not trusted', async () => {
+    family.familyKeyUseCases.openFamilyKey.mockRejectedValueOnce(
+      new FamilyKeyError({ reason: 'untrustedGranter', userId: 'u7' }),
+    )
+    const wrapper = await mountPage('Member')
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Verify admin')!
+      .trigger('click')
+    await flushPromises()
+    expect(family.familyKeyUseCases.memberSafetyNumber).toHaveBeenCalledWith('u7')
+
+    // The sheet is teleported to the body.
+    const confirm = [...document.body.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'The numbers match',
+    )!
+    confirm.click()
+    await flushPromises()
+
+    expect(family.familyKeyUseCases.openFamilyKey).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[aria-label="Family balance"]').exists()).toBe(true)
+  })
+
   it('opens the safety number of a member to verify', async () => {
     family.familyMemberUseCases.getMembers.mockResolvedValue([...MEMBERS, WAITING])
     const wrapper = await mountPage('Owner')
 
+    // Everyone else can be verified; the member who waits is the last row.
     await wrapper
       .findAll('button')
-      .find((b) => b.text() === 'Verify')!
+      .filter((b) => b.text() === 'Verify')
+      .reverse()[0]!
       .trigger('click')
     await flushPromises()
 

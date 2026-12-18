@@ -10,6 +10,8 @@ import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import FamilyMemberList from '@/features/family/presentation/components/FamilyMemberList.vue'
 import OwnNameBanner from '@/features/family/presentation/components/OwnNameBanner.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import MemberVerifySheet from '@/features/family/presentation/components/MemberVerifySheet.vue'
+import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { sealedNameText } from '@/features/family/presentation/memberName'
 import InviteMemberSheet from '@/features/family/presentation/components/InviteMemberSheet.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
@@ -40,6 +42,7 @@ const wallets = useWalletsStore()
 void wallets.load()
 const invite = useOverlay()
 const familyKey = useOverlay()
+const verifyGranter = useOverlay()
 
 const family = useFamilyStore()
 void family.load()
@@ -68,6 +71,13 @@ const familyName = computed(() => {
   const name = family.details?.name
   if (!name) return 'Your family'
   return sealedNameText(name, name.state === 'none' ? 'Your family' : 'Family')
+})
+/** The admin whose key grant this device does not trust yet: verify them, then open the family. */
+const granter = computed(() => {
+  const failure = family.failure
+  return failure instanceof FamilyKeyError && failure.failure.reason === 'untrustedGranter'
+    ? failure.failure.userId
+    : null
 })
 const nameUnverified = computed(() => family.details?.name.state === 'unverified')
 const memberCount = computed(() => family.details?.memberCount ?? family.members.length)
@@ -141,7 +151,7 @@ const avatarColors = [
         </div>
       </header>
 
-      <FamilyLockedPanel v-if="locked" @enter="familyKey.open()" />
+      <FamilyLockedPanel v-if="locked" @enter="familyKey.open()" @recheck="family.reload()" />
 
       <p v-else-if="opening" role="status" class="text-body-large text-on-surface-variant">
         Opening your family…
@@ -154,6 +164,9 @@ const avatarColors = [
         <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
           {{ familyErrorCopy(family.failure, 'open your family') }}
         </span>
+        <OraButton v-if="granter" variant="tonal" size="s" @click="verifyGranter.open()">
+          Verify admin
+        </OraButton>
         <OraButton variant="tonal" size="s" @click="family.reload()">Retry</OraButton>
       </div>
 
@@ -196,7 +209,7 @@ const avatarColors = [
             <span class="flex flex-wrap items-center gap-3 text-body-medium opacity-90">
               <span><span aria-hidden="true">↑</span> In {{ amount(weekIncome) }}</span>
               <span><span aria-hidden="true">↓</span> Out {{ amount(weekSpending) }}</span>
-              <span>this week</span>
+              <span>this week · sample data</span>
             </span>
           </div>
           <div class="relative flex flex-col items-end gap-3 max-sm:items-stretch">
@@ -289,7 +302,7 @@ const avatarColors = [
                   Family asset summary
                 </h2>
                 <span class="text-body-medium text-on-surface-variant">
-                  Income and expenses this week, added up day by day.
+                  Sample data: income and expenses this week, added up day by day.
                 </span>
               </div>
               <span
@@ -316,7 +329,7 @@ const avatarColors = [
               <div class="flex flex-col gap-0.5">
                 <h2 id="top-title" class="text-title-large font-semibold">Top transactions</h2>
                 <span class="text-body-medium text-on-surface-variant">
-                  The biggest moves across family wallets.
+                  Sample data: the biggest moves across family wallets.
                 </span>
               </div>
               <OraButton :as="RouterLink" :to="{ name: 'transactions' }" variant="text">
@@ -342,6 +355,15 @@ const avatarColors = [
 
   <OraOverlay>
     <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
+  </OraOverlay>
+  <OraOverlay>
+    <MemberVerifySheet
+      v-if="verifyGranter.isOpen && granter"
+      :user-id="granter"
+      name="the admin who gave you the key"
+      @close="verifyGranter.close()"
+      @verified="family.reload()"
+    />
   </OraOverlay>
   <OraOverlay>
     <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />

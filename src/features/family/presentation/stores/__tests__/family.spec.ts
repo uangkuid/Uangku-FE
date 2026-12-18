@@ -74,6 +74,52 @@ describe('familyStore, own name and members', () => {
     expect(family.familyMemberUseCases.getMembers).toHaveBeenCalledTimes(1)
   })
 
+  it('re-reads the members after a grant that failed partway', async () => {
+    family.familyKeyUseCases.grantPendingMembers.mockRejectedValue(new Error('offline'))
+    const { store } = setup()
+    await store.load()
+    family.familyMemberUseCases.getMembers.mockClear()
+
+    await expect(store.grantPending()).rejects.toThrow('offline')
+
+    expect(family.familyMemberUseCases.getMembers).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the newest read of the members when an older one answers last', async () => {
+    const { store } = setup()
+    await store.load()
+    const later = [{ ...MEMBERS[0]!, userId: 'u9' }]
+    let answerOlder!: (list: typeof MEMBERS) => void
+    family.familyMemberUseCases.getMembers
+      .mockReturnValueOnce(new Promise((resolve) => (answerOlder = resolve)))
+      .mockResolvedValueOnce(later)
+
+    const older = store.refreshMembers()
+    await store.refreshMembers()
+    answerOlder(MEMBERS)
+    await older
+
+    expect(store.members).toEqual(later)
+  })
+
+  it('does not let a name saved for one family answer the prompt of the next', async () => {
+    family.familyMemberUseCases.refreshOwnName.mockResolvedValue('nameNeeded')
+    const { store, session } = setup()
+    await store.load()
+    let sealed!: () => void
+    family.familyMemberUseCases.setDisplayName.mockReturnValue(
+      new Promise<void>((resolve) => (sealed = resolve)),
+    )
+
+    const saving = store.saveOwnName('Orata')
+    session.setFamily('u1', { id: 'f2', role: 'Owner' })
+    await store.load()
+    sealed()
+    await saving
+
+    expect(store.ownName).toBe('nameNeeded')
+  })
+
   it('does not read members before the family is open', async () => {
     const { store } = setup()
 

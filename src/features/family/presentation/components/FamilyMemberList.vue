@@ -21,9 +21,11 @@ const failed = ref(false)
 
 const label = (member: FamilyMember) => sealedNameText(member.name, 'Family member')
 const isMe = (member: FamilyMember) => member.userId === session.user?.id
-/** Someone else whose name cannot be trusted yet, or who waits for the key: their keys need verifying. */
+/** Anyone else can be verified, whatever their name says: it is their keys that are compared. */
+const canVerify = (member: FamilyMember) => !isMe(member)
+/** Someone whose keys matter right now: they wait for the key, or their name could not be trusted. */
 const needsVerifying = (member: FamilyMember) =>
-  !isMe(member) && (member.name.state === 'unverified' || member.keyStatus === 'pending')
+  member.keyStatus === 'pending' || member.name.state === 'unverified'
 const waiting = computed(() => family.members.filter((member) => member.keyStatus === 'pending'))
 
 function open(member: FamilyMember) {
@@ -95,7 +97,12 @@ async function grant() {
             <template v-else-if="member.name.state === 'unverified'"> · Name not verified</template>
           </span>
         </span>
-        <OraButton v-if="needsVerifying(member)" variant="tonal" size="s" @click="open(member)">
+        <OraButton
+          v-if="canVerify(member)"
+          :variant="needsVerifying(member) ? 'tonal' : 'text'"
+          size="s"
+          @click="open(member)"
+        >
           Verify
         </OraButton>
       </li>
