@@ -8,6 +8,7 @@ import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { familySecrets } from '@/features/family/presentation/familySecrets'
 import {
   DETAILS,
+  JOINED,
   KEY_STATE,
   MEMBERS,
   fakeFamilyUseCases,
@@ -333,6 +334,60 @@ describe('familyStore', () => {
       session.unlock({ ...NO_FAMILY, id: 'u2' })
 
       expect(familySecrets.secretKey).toBe('')
+    })
+  })
+
+  describe('join', () => {
+    const NO_FAMILY: User = { ...USER, family: null }
+
+    it('records the family and the role in the session, and seals the account name', async () => {
+      const { store, session } = setup(NO_FAMILY)
+
+      const joined = await store.join('K7QP-2MXD')
+
+      expect(family.familyInviteUseCases.joinWithCode).toHaveBeenCalledWith('K7QP-2MXD')
+      expect(joined.keyOpened).toBe(true)
+      expect(session.user?.family).toEqual({ id: 'f1', role: 'Member' })
+      expect(store.hasFamily).toBe(true)
+      expect(family.familyMemberUseCases.setDisplayName).toHaveBeenCalledWith('f1', 'Orata')
+    })
+
+    it('does not seal a name while the key is not open, but still records the family', async () => {
+      family.familyInviteUseCases.joinWithCode.mockResolvedValue({
+        ...JOINED,
+        keyOpened: false,
+        failure: { reason: 'pending' },
+      })
+      const { store, session } = setup(NO_FAMILY)
+
+      await store.join('K7QP-2MXD')
+
+      expect(session.user?.family).toEqual({ id: 'f1', role: 'Member' })
+      expect(family.familyMemberUseCases.setDisplayName).not.toHaveBeenCalled()
+    })
+
+    it('leaves the session alone when the server refuses the code', async () => {
+      family.familyInviteUseCases.joinWithCode.mockRejectedValue(new FamilyInviteError('gone'))
+      const { store, session } = setup(NO_FAMILY)
+
+      await expect(store.join('K7QP-2MXD')).rejects.toBeInstanceOf(FamilyInviteError)
+
+      expect(session.user?.family).toBeNull()
+    })
+
+    it('never joins a second family', async () => {
+      const { store } = setup()
+
+      await expect(store.join('K7QP-2MXD')).rejects.toMatchObject({ reason: 'alreadyInFamily' })
+
+      expect(family.familyInviteUseCases.joinWithCode).not.toHaveBeenCalled()
+    })
+
+    it('does not fail the join when the name cannot be sealed', async () => {
+      family.familyMemberUseCases.setDisplayName.mockRejectedValue(new Error('offline'))
+      const { store } = setup(NO_FAMILY)
+
+      await expect(store.join('K7QP-2MXD')).resolves.toMatchObject({ familyId: 'f1' })
     })
   })
 })

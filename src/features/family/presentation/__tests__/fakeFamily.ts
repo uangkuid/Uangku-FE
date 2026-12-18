@@ -5,6 +5,13 @@ import type {
   MemberSafetyNumber,
   OwnSafetyNumber,
 } from '../../domain/model/familyKeys'
+import type {
+  FamilyInvitation,
+  InviteCode,
+  InvitePreview,
+  JoinedFamily,
+  NewInvite,
+} from '../../domain/model/familyInvites'
 import type { FamilyDetails, FamilyMember } from '../../domain/model/familyMembers'
 
 export const KEY_STATE: FamilyKeyState = {
@@ -42,6 +49,37 @@ export const MEMBERS: FamilyMember[] = [
   },
 ]
 
+/** A join that the server accepted and that opened the family key. */
+export const JOINED: JoinedFamily = {
+  familyId: 'f1',
+  role: 'Member',
+  keyOpened: true,
+  failure: null,
+  hasSecretKey: true,
+  secretKey: null,
+  familyKeyFingerprint: null,
+}
+
+/** An open invitation whose code changes with the half minute, as the real one does. */
+export function fakeInvitation(familyId: string, lasts = 300_000): FamilyInvitation {
+  const expiresAt = Date.now() + lasts
+  const invitation = {
+    id: 'invite-1',
+    familyId,
+    expiresAt,
+    current: vi.fn<(now?: number) => Promise<InviteCode>>((now = Date.now()) => {
+      const step = Math.floor(now / 30_000)
+      return Promise.resolve({
+        code: `ABCD${String(step % 10000).padStart(4, '0')}`,
+        qrFrame: `uangku-invite:${step}`,
+        validUntil: Math.min((step + 1) * 30_000, expiresAt),
+      })
+    }),
+    close: vi.fn<() => void>(),
+  }
+  return invitation
+}
+
 /**
  * Stand-ins for `features/family/di`, with a family that opens: a test mocks that module with them
  * (`vi.mock('@/features/family/di', () => …)`) and overrides what it needs.
@@ -76,6 +114,16 @@ export function fakeFamilyUseCases() {
       openFamilyKeyWithSecret: vi
         .fn<(familyId: string, secretKey: string) => Promise<FamilyKeyState>>()
         .mockResolvedValue(KEY_STATE),
+    },
+    familyInviteUseCases: {
+      createInvite: vi
+        .fn<(familyId: string, invite: NewInvite) => Promise<FamilyInvitation>>()
+        .mockImplementation((familyId) => Promise.resolve(fakeInvitation(familyId))),
+      readInvite: vi.fn<(qrFrame: string) => Promise<InvitePreview>>(),
+      joinWithQr: vi.fn<(qrFrame: string) => Promise<JoinedFamily>>(),
+      joinWithCode: vi
+        .fn<(code: string) => Promise<JoinedFamily>>()
+        .mockResolvedValue({ ...JOINED }),
     },
     familyMemberUseCases: {
       setDisplayName: vi

@@ -1,8 +1,8 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { familyKeyUseCases, familyMemberUseCases } from '../../di'
-import { FamilyInviteError } from '../../domain/model/familyInvites'
+import { familyInviteUseCases, familyKeyUseCases, familyMemberUseCases } from '../../di'
+import { FamilyInviteError, type JoinedFamily } from '../../domain/model/familyInvites'
 import { FamilyKeyError, type FamilyKeyState } from '../../domain/model/familyKeys'
 import type { FamilyDetails, FamilyMember, OwnNameState } from '../../domain/model/familyMembers'
 import { familySecrets } from '../familySecrets'
@@ -226,6 +226,28 @@ export const useFamilyStore = defineStore('family', () => {
     return created.familyId
   }
 
+  /**
+   * Joins the family that an invite code belongs to. Rejects, with nothing joined, when the user has a
+   * family already or the server refuses the code (`FamilyInviteError`). Once the server accepts, the
+   * user is a member and the session says so; whether the family key opened is in the answer, and
+   * when it did not, the Family screen asks for the Family Secret Key or waits for an admin's grant.
+   */
+  async function join(code: string): Promise<JoinedFamily> {
+    const user = session.user
+    if (!user) throw new Error('Not signed in.')
+    if (user.family) throw new FamilyInviteError('alreadyInFamily')
+
+    const joined = await familyInviteUseCases.joinWithCode(code)
+    // Joining again would be refused: the session records it before anything else can fail.
+    session.setFamily(user.id, { id: joined.familyId, role: joined.role })
+    // The user's own name is for the others to read; it defaults to the account's (the Family screen
+    // asks for it later when this cannot be sealed, or while the key is not open yet).
+    if (joined.keyOpened) {
+      void familyMemberUseCases.setDisplayName(joined.familyId, user.name).catch(() => undefined)
+    }
+    return joined
+  }
+
   return {
     familyId,
     role,
@@ -245,5 +267,6 @@ export const useFamilyStore = defineStore('family', () => {
     saveOwnName,
     grantPending,
     create,
+    join,
   }
 })
