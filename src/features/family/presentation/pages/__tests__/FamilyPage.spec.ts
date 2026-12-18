@@ -131,6 +131,44 @@ describe('FamilyPage, real data', () => {
 
     expect(wrapper.get('h1').text()).toBe('Family')
     expect(wrapper.find('[aria-label="Family balance"]').exists()).toBe(false)
+    // The member count is not known before the family is read.
+    expect(wrapper.text()).not.toContain('0 members')
+  })
+
+  it('offers the invitation to admins only', async () => {
+    const buttons = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
+      wrapper.findAll('button').filter((button) => button.text() === 'Invite member')
+
+    expect(buttons(await mountPage('Owner'))).toHaveLength(1)
+    expect(buttons(await mountPage('Admin'))).toHaveLength(1)
+    expect(buttons(await mountPage('Member'))).toHaveLength(0)
+  })
+
+  it('does not offer the invitation while the family could not be read', async () => {
+    family.familyKeyUseCases.openFamilyKey.mockRejectedValue(new Error('offline'))
+    const wrapper = await mountPage('Owner')
+
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Invite member')).toBe(
+      false,
+    )
+  })
+
+  it('reads the members again when the invitation is closed, for those who joined meanwhile', async () => {
+    const wrapper = await mountPage('Owner')
+    family.familyMemberUseCases.getMembers.mockClear()
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Invite member')!
+      .trigger('click')
+    await flushPromises()
+    const done = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Done',
+    )
+    done!.click()
+    await flushPromises()
+
+    expect(family.familyMemberUseCases.getMembers).toHaveBeenCalledTimes(1)
   })
 })
 
