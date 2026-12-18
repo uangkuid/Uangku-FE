@@ -10,6 +10,7 @@ import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import FamilyMemberList from '@/features/family/presentation/components/FamilyMemberList.vue'
 import OwnNameBanner from '@/features/family/presentation/components/OwnNameBanner.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnSafetyNumberSheet.vue'
 import MemberVerifySheet from '@/features/family/presentation/components/MemberVerifySheet.vue'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { sealedNameText } from '@/features/family/presentation/memberName'
@@ -43,6 +44,7 @@ void wallets.load()
 const invite = useOverlay()
 const familyKey = useOverlay()
 const verifyGranter = useOverlay()
+const ownNumber = useOverlay()
 
 const family = useFamilyStore()
 void family.load()
@@ -150,6 +152,12 @@ const avatarColors = [
           <OraHeaderActions />
         </div>
       </header>
+
+      <div v-if="!opening" class="-mt-2">
+        <OraButton variant="text" size="s" aria-haspopup="dialog" @click="ownNumber.open()">
+          My safety number
+        </OraButton>
+      </div>
 
       <FamilyLockedPanel v-if="locked" @enter="familyKey.open()" @recheck="family.reload()" />
 
@@ -355,6 +363,9 @@ const avatarColors = [
 
   <OraOverlay>
     <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
+  </OraOverlay>
+  <OraOverlay>
+    <OwnSafetyNumberSheet v-if="ownNumber.isOpen" @close="ownNumber.close()" />
   </OraOverlay>
   <OraOverlay>
     <MemberVerifySheet

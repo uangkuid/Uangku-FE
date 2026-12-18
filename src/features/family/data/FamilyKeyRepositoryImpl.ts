@@ -17,6 +17,7 @@ import {
   type CreatedFamily,
   type FamilyKeyState,
   type MemberSafetyNumber,
+  type OwnSafetyNumber,
   type RotationOptions,
   type RotationProgress,
   type RotationResult,
@@ -289,6 +290,16 @@ export class FamilyKeyRepositoryImpl implements FamilyKeyRepository {
       qrPayload: keys.qrPayload,
       status: keys.status,
     }
+  }
+
+  async ownSafetyNumber(): Promise<OwnSafetyNumber> {
+    const owner = currentOwner()
+    const fingerprint = await uangkuCrypto().keyFingerprint(
+      owner.session.publicKeyBase64,
+      owner.session.signPublicKeyBase64,
+    )
+    checkOwner(owner)
+    return { safetyNumber: fingerprint.safetyNumber, qrPayload: fingerprint.qrPayload }
   }
 
   confirmSafetyNumber(userId: string, safetyNumber: string): boolean {

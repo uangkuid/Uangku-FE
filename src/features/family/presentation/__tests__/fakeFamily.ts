@@ -3,6 +3,7 @@ import type {
   CreatedFamily,
   FamilyKeyState,
   MemberSafetyNumber,
+  OwnSafetyNumber,
 } from '../../domain/model/familyKeys'
 import type { FamilyDetails, FamilyMember } from '../../domain/model/familyMembers'
 
@@ -64,6 +65,10 @@ export function fakeFamilyUseCases() {
             status: 'unverified',
           }),
         ),
+      ownSafetyNumber: vi.fn<() => Promise<OwnSafetyNumber>>().mockResolvedValue({
+        safetyNumber: '54321 09876 87654 76543 65432 54321 43210 32109 21098 10987 09876 98765',
+        qrPayload: 'own-qr',
+      }),
       confirmSafetyNumber: vi
         .fn<(userId: string, safetyNumber: string) => boolean>()
         .mockReturnValue(true),
