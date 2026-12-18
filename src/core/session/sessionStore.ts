@@ -45,6 +45,15 @@ export const useSessionStore = defineStore('session', () => {
     user.value = { ...user.value, avatar }
   }
 
+  /**
+   * Records that the user made, joined or left a family, so every screen sees it without another
+   * `GET /user`. Ignored when the session belongs to another user by now.
+   */
+  function setFamily(userId: string, family: User['family']) {
+    if (user.value?.id !== userId) return
+    user.value = { ...user.value, family }
+  }
+
   /** Ends the session in this tab: drops the token, the profile and the keys. */
   function clear(reason: string | null = null) {
     keyring.clear()
@@ -69,6 +78,7 @@ export const useSessionStore = defineStore('session', () => {
     lock,
     unlock,
     setAvatar,
+    setFamily,
     clear,
     reset,
   }

@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { CASH_ID, signIn } from './support/mockApi'
+import { CASH_ID, FAMILY, signIn } from './support/mockApi'
 import { expect, test, type Page } from './support/test'
 
 // The policy comes with the built app only; the dev server sends none.
@@ -12,10 +12,8 @@ const SIGNED_IN_SCREENS = [
   `/wallets/${CASH_ID}`,
   `/wallets/${CASH_ID}?tab=member`,
   '/report',
-  '/family',
   '/family/start',
   '/family/create',
-  '/family/create/kit',
   '/family/join',
   '/family/join/invitation',
   '/family/join/kit',
@@ -53,6 +51,7 @@ test('is sent as a header and written in the page', async ({ page, cspViolations
 })
 
 test('lets every screen load its styles and fonts', async ({ page }) => {
+  // Without a family: it is the one that may open the screens that start one.
   await signIn(page, '/')
 
   for (const path of SIGNED_IN_SCREENS) {
@@ -61,5 +60,12 @@ test('lets every screen load its styles and fonts', async ({ page }) => {
     await expect(page.getByRole('heading').first()).toBeVisible()
   }
   // Fonts load once text uses them.
+  await page.evaluate(() => document.fonts.ready)
+})
+
+test('lets the Family screen of a member load its styles', async ({ page }) => {
+  await signIn(page, '/family', { family: FAMILY })
+
+  await expect(page.getByRole('heading').first()).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
 })

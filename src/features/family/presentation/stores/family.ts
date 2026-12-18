@@ -1,0 +1,249 @@
+import { computed, ref, shallowRef, watch } from 'vue'
+import { defineStore } from 'pinia'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { familyKeyUseCases, familyMemberUseCases } from '../../di'
+import { FamilyInviteError } from '../../domain/model/familyInvites'
+import { FamilyKeyError, type FamilyKeyState } from '../../domain/model/familyKeys'
+import type { FamilyDetails, FamilyMember, OwnNameState } from '../../domain/model/familyMembers'
+import { familySecrets } from '../familySecrets'
+
+/**
+ * - `idle`: nothing asked yet, or the user has no family.
+ * - `loading`: opening the family key and reading the family.
+ * - `locked`: the user is a member but holds no family key yet (`pending`): they enter the Family
+ *   Secret Key, or wait for an admin to give them the key.
+ * - `ready`: the key is open and the family and its members are read.
+ * - `error`: it failed; `failure` says why and `load` tries again.
+ */
+export type FamilyStatus = 'idle' | 'loading' | 'locked' | 'ready' | 'error'
+
+/**
+ * The user's family from the backend, for every screen that shows it (each calls `load`), like the
+ * `wallets` store does for wallets. Whether the user has a family, and their role in it, come from
+ * the session (`GET /user`); this store opens the family key on this device and reads the family and
+ * its members. Signing in does not open the key: the Family Secret Key, or an admin's grant, does.
+ */
+export const useFamilyStore = defineStore('family', () => {
+  const session = useSessionStore()
+
+  const familyId = computed(() => session.user?.family?.id ?? null)
+  const role = computed(() => session.user?.family?.role ?? null)
+  const hasFamily = computed(() => familyId.value !== null)
+  const isAdmin = computed(() => role.value === 'Owner' || role.value === 'Admin')
+
+  const status = ref<FamilyStatus>('idle')
+  const keyState = shallowRef<FamilyKeyState | null>(null)
+  const details = shallowRef<FamilyDetails | null>(null)
+  const members = shallowRef<FamilyMember[]>([])
+  const ownName = ref<OwnNameState | null>(null)
+  /** What stopped the load, for `familyErrorCopy`. */
+  const failure = shallowRef<unknown>(null)
+  const locked = computed(() => status.value === 'locked')
+
+  let pending: Promise<void> | null = null
+  /** Counts the families seen, so that an answer for the previous one is dropped. */
+  let generation = 0
+
+  function reset() {
+    generation++
+    pending = null
+    status.value = 'idle'
+    keyState.value = null
+    details.value = null
+    members.value = []
+    ownName.value = null
+    failure.value = null
+  }
+
+  // A Family Secret Key waiting for its kit belongs to the account that made it.
+  watch(
+    () => session.user?.id,
+    () => familySecrets.clear(),
+    { flush: 'sync' },
+  )
+
+  // What was read belongs to one user's family: another account, a new or a left family starts over.
+  watch(() => `${session.user?.id ?? ''}:${session.user?.family?.id ?? ''}`, reset, {
+    flush: 'sync',
+  })
+
+  /** The family and its members, once the key is open. */
+  async function read(id: string) {
+    const [family, list] = await Promise.all([
+      familyMemberUseCases.getFamily(id),
+      familyMemberUseCases.getMembers(id),
+    ])
+    // Signing the user's own name again is housekeeping: it must not hide the family when it fails.
+    const own = await familyMemberUseCases.refreshOwnName(id).catch(() => null)
+    return { family, list, own }
+  }
+
+  /** Runs `task` as this family's load, and settles `status`. Never rejects. */
+  function run(task: (id: string) => Promise<void>): Promise<void> {
+    const id = familyId.value
+    if (!id) return Promise.resolve()
+    const asked = generation
+    status.value = 'loading'
+    failure.value = null
+    const request: Promise<void> = task(id)
+      .then(
+        () => {
+          if (asked === generation) status.value = 'ready'
+        },
+        (error: unknown) => {
+          if (asked !== generation) return
+          if (error instanceof FamilyKeyError && error.failure.reason === 'pending') {
+            status.value = 'locked'
+            return
+          }
+          failure.value = error
+          status.value = 'error'
+        },
+      )
+      .finally(() => {
+        if (pending === request) pending = null
+      })
+    pending = request
+    return request
+  }
+
+  async function openAndRead(id: string, open: () => Promise<FamilyKeyState>) {
+    const asked = generation
+    const state = await open()
+    const { family, list, own } = await read(id)
+    if (asked !== generation) return
+    keyState.value = state
+    details.value = family
+    members.value = list
+    ownName.value = own
+  }
+
+  /**
+   * Opens the family key and reads the family, unless that is done or on its way. After an error it
+   * tries again; a locked family stays locked until `unlockWithSecret` (or `reload`, once an admin
+   * has given the key).
+   */
+  function load(): Promise<void> {
+    if (pending) return pending
+    if (status.value === 'ready' || status.value === 'locked') return Promise.resolve()
+    return run((id) => openAndRead(id, () => familyKeyUseCases.openFamilyKey(id)))
+  }
+
+  /** Reads everything again, e.g. after an admin gave the key or the user pressed Retry. */
+  function reload(): Promise<void> {
+    if (pending) return pending
+    status.value = 'idle'
+    return load()
+  }
+
+  /**
+   * Opens the family key with the Family Secret Key. A wrong key (`FamilyKeyError`, `wrongSecretKey`)
+   * and every other refusal reject, for the sheet to show with `familyErrorCopy`; once the key is open
+   * the family is read, and a failure there only sets `error`.
+   */
+  async function unlockWithSecret(secretKey: string): Promise<void> {
+    const id = familyId.value
+    if (!id) throw new Error('The user has no family.')
+    const asked = generation
+    const state = await familyKeyUseCases.openFamilyKeyWithSecret(id, secretKey)
+    if (asked !== generation) return
+    keyState.value = state
+    await run((current) => openAndRead(current, () => Promise.resolve(state)))
+  }
+
+  /** Counts the member reads, so that a slow older one never replaces a newer one. */
+  let membersReads = 0
+
+  /** Reads the members again, e.g. after a safety number was confirmed or a key was given. */
+  async function refreshMembers(): Promise<void> {
+    const id = familyId.value
+    if (!id || status.value !== 'ready') return
+    const asked = generation
+    const read = ++membersReads
+    const [family, list] = await Promise.all([
+      familyMemberUseCases.getFamily(id),
+      familyMemberUseCases.getMembers(id),
+    ])
+    if (asked !== generation || read !== membersReads) return
+    details.value = family
+    members.value = list
+  }
+
+  /**
+   * Seals the user's own name for the family (`nameNeeded` asks for it). Rejects when it cannot; the
+   * name shows once the members are read again.
+   */
+  async function saveOwnName(name: string): Promise<void> {
+    const id = familyId.value
+    if (!id) throw new Error('The user has no family.')
+    const asked = generation
+    await familyMemberUseCases.setDisplayName(id, name)
+    // The user or the family changed meanwhile: that one's prompt is not answered by this write.
+    if (asked !== generation) return
+    ownName.value = 'current'
+    await refreshMembers().catch(() => undefined)
+  }
+
+  /**
+   * Wraps the family key for the pending members whose keys are verified here, then reads the members
+   * again. Returns how many were given it. Admins only; the server refuses anyone else.
+   */
+  async function grantPending(): Promise<number> {
+    const id = familyId.value
+    if (!id) throw new Error('The user has no family.')
+    try {
+      const granted = await familyKeyUseCases.grantPendingMembers(id)
+      return granted.length
+    } finally {
+      // Also after a failure partway: earlier members may have been given the key already.
+      await refreshMembers().catch(() => undefined)
+    }
+  }
+
+  /**
+   * Makes the user's family: the keys and the Family Secret Key on this device, then the family and
+   * the user's own name sealed to it. The Family Secret Key waits in `familySecrets` for the Family
+   * Kit, which is the only place it is ever shown. Rejects, with the family not made, when the user has
+   * one already or a step fails; once the family exists it never rejects, since making another would
+   * be refused. The user's own name is sealed in the background.
+   */
+  async function create(name: string): Promise<string> {
+    const user = session.user
+    if (!user) throw new Error('Not signed in.')
+    if (user.family) throw new FamilyInviteError('alreadyInFamily')
+
+    const created = await familyKeyUseCases.createFamily(name)
+    // The family exists on the server now: the session says so before anything else can fail.
+    session.setFamily(user.id, { id: created.familyId, role: 'Owner' })
+    if (session.user?.id !== user.id) return created.familyId
+    familySecrets.secretKey = created.secretKey
+    familySecrets.familyName = name.trim()
+
+    // The user's own name is for the others to read, and it can wait: the kit must not hang on a
+    // request that stalls. If it cannot be sealed (the browser would not record the key version, say)
+    // the Family screen asks for it later (`nameNeeded`).
+    void familyMemberUseCases.setDisplayName(created.familyId, user.name).catch(() => undefined)
+    return created.familyId
+  }
+
+  return {
+    familyId,
+    role,
+    hasFamily,
+    isAdmin,
+    status,
+    locked,
+    keyState,
+    details,
+    members,
+    ownName,
+    failure,
+    load,
+    reload,
+    unlockWithSecret,
+    refreshMembers,
+    saveOwnName,
+    grantPending,
+    create,
+  }
+})

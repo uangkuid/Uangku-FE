@@ -7,9 +7,18 @@ import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
+import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
+import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
+import type { User } from '@/core/model'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
+
+const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => family)
+
+/** A member of a family whose key opens, unless a test says otherwise. */
+const IN_FAMILY: User['family'] = { id: 'f1', role: 'Owner' }
 
 /** The query of the page, which picks the prototype's account state. */
 const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
@@ -20,8 +29,19 @@ vi.mock('vue-router', async (importOriginal) => ({
 }))
 
 /** `firstRead` answers the read made on mount; every later read finds the wallets. */
-function mountHome(query: Record<string, string> = {}, firstRead?: () => Promise<UserWallet[]>) {
+function mountHome(
+  query: Record<string, string> = {},
+  firstRead?: () => Promise<UserWallet[]>,
+  userFamily: User['family'] = IN_FAMILY,
+  keyPending = false,
+) {
   route.query = query
+  Object.assign(family, fakeFamilyUseCases())
+  if (keyPending) {
+    family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
+      new FamilyKeyError({ reason: 'pending' }),
+    )
+  }
   getWallets.mockReset().mockResolvedValue(WALLETS)
   if (firstRead) getWallets.mockImplementationOnce(firstRead)
   const pinia = createPinia()
@@ -32,7 +52,7 @@ function mountHome(query: Record<string, string> = {}, firstRead?: () => Promise
     email: 'orata@uangku.id',
     avatar: null,
     isPinEnabled: false,
-    family: null,
+    family: userFamily,
   })
   return mount(HomePage, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } })
 }
@@ -63,6 +83,25 @@ describe('HomePage', () => {
     expect(wrapper.text()).toContain('Nothing recorded this month yet.')
     // There is nothing to compare with yet, so the monthly change tag is left out.
     expect(wrapper.text()).not.toMatch(/\+Rp [\d.]+ this month/)
+  })
+
+  it('keeps the family out while the member holds no key yet', async () => {
+    const wrapper = mountHome({}, undefined, IN_FAMILY, true)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Family data unavailable')
+    expect(wrapper.text()).toContain('Enter Family Key')
+    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
+  })
+
+  it('shows personal data only for a user who has no family', async () => {
+    const wrapper = mountHome({}, undefined, null)
+    await flushPromises()
+
+    expect(family.familyKeyUseCases.openFamilyKey).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Family data unavailable')
+    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 6.000.000')
   })
 
   it('keeps the family out until its key is entered', async () => {

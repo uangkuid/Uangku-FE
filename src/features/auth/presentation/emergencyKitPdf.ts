@@ -14,25 +14,22 @@ export interface EmergencyKit {
 export type EmergencyKitWriter = (kit: EmergencyKit, options?: { autoPrint?: boolean }) => Blob
 
 // A4 in millimetres.
-const LEFT = 20
-const WIDTH = 170
+export const LEFT = 20
+export const WIDTH = 170
 
 type Rgb = [number, number, number]
 // The light theme's primary, on-surface and on-surface-variant roles (`assets/tokens.css`), and
 // white: paper has no dark mode.
-const PRIMARY: Rgb = [39, 99, 137]
+export const PRIMARY: Rgb = [39, 99, 137]
 const TEXT: Rgb = [24, 28, 32]
-const MUTED: Rgb = [65, 71, 77]
-const WHITE: Rgb = [255, 255, 255]
+export const MUTED: Rgb = [65, 71, 77]
+export const WHITE: Rgb = [255, 255, 255]
 
 /** The PDF's built-in fonts only draw Latin-1; anything else would come out as noise. */
-const isPrintable = (text: string) => /^[\x20-\x7e\xa0-\xff]+$/.test(text)
+export const isPrintable = (text: string) => /^[\x20-\x7e\xa0-\xff]+$/.test(text)
 
-/**
- * Draws the Emergency Kit on one page: everything needed to sign in on a new device, with the
- * password left blank to be written by hand.
- */
-export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
+/** The drawing tools the kits share: text, a labelled box, and where text sits inside a box. */
+export function kitPainter(pdf: jsPDF) {
   const write = (
     text: string,
     y: number,
@@ -58,6 +55,24 @@ export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
     pdf.text(pdf.splitTextToSize(text, width) as string[], x, y)
   }
 
+  const field = (label: string, top: number, height: number) => {
+    write(label, top, { size: 9, weight: 'bold', color: MUTED })
+    pdf.setDrawColor(...PRIMARY)
+    pdf.setLineWidth(0.4)
+    pdf.roundedRect(LEFT, top + 3, WIDTH, height, 3, 3, 'S')
+  }
+  const inside = { x: LEFT + 5, width: WIDTH - 10 }
+
+  return { write, field, inside }
+}
+
+/**
+ * Draws the Emergency Kit on one page: everything needed to sign in on a new device, with the
+ * password left blank to be written by hand.
+ */
+export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
+  const { write, field, inside } = kitPainter(pdf)
+
   pdf.setFillColor(...PRIMARY)
   pdf.rect(0, 0, 210, 44, 'F')
   write('Uangku', 18, { size: 14, weight: 'bold', color: WHITE })
@@ -75,14 +90,6 @@ export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
       'store your Secret Key and cannot recover it for you.',
     66,
   )
-
-  const field = (label: string, top: number, height: number) => {
-    write(label, top, { size: 9, weight: 'bold', color: MUTED })
-    pdf.setDrawColor(...PRIMARY)
-    pdf.setLineWidth(0.4)
-    pdf.roundedRect(LEFT, top + 3, WIDTH, height, 3, 3, 'S')
-  }
-  const inside = { x: LEFT + 5, width: WIDTH - 10 }
 
   field('SIGN-IN ADDRESS', 86, 13)
   write(kit.signInUrl, 97.5, { size: 12, ...inside })

@@ -1,0 +1,91 @@
+import { vi } from 'vitest'
+import type {
+  CreatedFamily,
+  FamilyKeyState,
+  MemberSafetyNumber,
+  OwnSafetyNumber,
+} from '../../domain/model/familyKeys'
+import type { FamilyDetails, FamilyMember } from '../../domain/model/familyMembers'
+
+export const KEY_STATE: FamilyKeyState = {
+  familyId: 'f1',
+  keyVersion: 1,
+  rotationRequired: false,
+  hasSecretKey: true,
+  secretGeneration: 1,
+}
+
+export const DETAILS: FamilyDetails = {
+  id: 'f1',
+  name: { state: 'shown', text: 'Oratakashi Family' },
+  memberCount: 2,
+  hasSecretKey: true,
+  rotationRequired: false,
+}
+
+export const MEMBERS: FamilyMember[] = [
+  {
+    userId: 'u1',
+    name: { state: 'shown', text: 'Orata' },
+    avatar: null,
+    role: 'Owner',
+    keyStatus: 'granted',
+    joinedAt: '2026-12-01T00:00:00Z',
+  },
+  {
+    userId: 'u2',
+    name: { state: 'shown', text: 'Utami' },
+    avatar: null,
+    role: 'Member',
+    keyStatus: 'granted',
+    joinedAt: '2026-12-02T00:00:00Z',
+  },
+]
+
+/**
+ * Stand-ins for `features/family/di`, with a family that opens: a test mocks that module with them
+ * (`vi.mock('@/features/family/di', () => …)`) and overrides what it needs.
+ */
+export function fakeFamilyUseCases() {
+  return {
+    familyKeyUseCases: {
+      createFamily: vi
+        .fn<(name: string) => Promise<CreatedFamily>>()
+        .mockResolvedValue({ familyId: 'f-new', secretKey: 'UANGKU-F3WN-P8LC-J6Y-2DA' }),
+      openFamilyKey: vi
+        .fn<(familyId: string) => Promise<FamilyKeyState>>()
+        .mockResolvedValue(KEY_STATE),
+      memberSafetyNumber: vi
+        .fn<(userId: string) => Promise<MemberSafetyNumber>>()
+        .mockImplementation((userId) =>
+          Promise.resolve({
+            userId,
+            safetyNumber: '11111 22222 33333 44444 55555 66666 77777 88888 99999 00000 12345 67890',
+            qrPayload: 'qr',
+            status: 'unverified',
+          }),
+        ),
+      ownSafetyNumber: vi.fn<() => Promise<OwnSafetyNumber>>().mockResolvedValue({
+        safetyNumber: '54321 09876 87654 76543 65432 54321 43210 32109 21098 10987 09876 98765',
+        qrPayload: 'own-qr',
+      }),
+      confirmSafetyNumber: vi
+        .fn<(userId: string, safetyNumber: string) => boolean>()
+        .mockReturnValue(true),
+      grantPendingMembers: vi.fn<(familyId: string) => Promise<string[]>>().mockResolvedValue([]),
+      openFamilyKeyWithSecret: vi
+        .fn<(familyId: string, secretKey: string) => Promise<FamilyKeyState>>()
+        .mockResolvedValue(KEY_STATE),
+    },
+    familyMemberUseCases: {
+      setDisplayName: vi
+        .fn<(familyId: string, name: string) => Promise<void>>()
+        .mockResolvedValue(undefined),
+      getFamily: vi.fn<(familyId: string) => Promise<FamilyDetails>>().mockResolvedValue(DETAILS),
+      getMembers: vi.fn<(familyId: string) => Promise<FamilyMember[]>>().mockResolvedValue(MEMBERS),
+      refreshOwnName: vi
+        .fn<(familyId: string) => Promise<'current' | 'resealed' | 'nameNeeded'>>()
+        .mockResolvedValue('current'),
+    },
+  }
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watchEffect } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BalanceCard from '@/features/home/presentation/components/BalanceCard.vue'
 import FamilyKeyBanner from '@/features/home/presentation/components/FamilyKeyBanner.vue'
@@ -7,7 +7,7 @@ import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeyS
 import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
-import { useFamilyAccessStore } from '@/features/family/presentation/stores/familyAccess'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { homeScenario } from '@/features/home/data/prototype/scenario'
 import MonthSummaryCard from '@/features/home/presentation/components/MonthSummaryCard.vue'
 import RecentTransactions from '@/features/home/presentation/components/RecentTransactions.vue'
@@ -30,10 +30,10 @@ void wallets.load()
 const route = useRoute()
 const scenario = computed(() => homeScenario(route.query.scenario))
 const router = useRouter()
-const access = useFamilyAccessStore()
-watchEffect(() => {
-  if (scenario.value === 'family-key') access.lock()
-})
+const family = useFamilyStore()
+void family.load()
+/* Prototype: `?scenario=family-key` draws the locked state, whatever the family's real state is. */
+const familyLocked = computed(() => family.locked || scenario.value === 'family-key')
 const familyKey = useOverlay()
 const create = useOverlay()
 const bannerDismissed = ref(false)
@@ -42,7 +42,9 @@ const heading = useTemplateRef('heading')
 
 const isNewAccount = computed(() => scenario.value === 'new-account')
 /** Without the family's data: no family, or its key not entered yet. */
-const personalOnly = computed(() => scenario.value === 'no-family' || access.locked)
+const personalOnly = computed(
+  () => scenario.value === 'no-family' || familyLocked.value || family.status !== 'ready',
+)
 const month = computed(() => {
   if (isNewAccount.value) return { ...homeData.month, income: 0, spending: 0, spentPercent: 0 }
   return personalOnly.value ? { ...homeData.month, ...homeData.personal.month } : homeData.month
@@ -103,7 +105,7 @@ const previewed = computed(() =>
         </header>
 
         <FamilyKeyBanner
-          v-if="access.locked && !bannerDismissed && !isPhone"
+          v-if="familyLocked && !bannerDismissed && !isPhone"
           @enter="familyKey.open()"
           @dismiss="bannerDismissed = true"
         />
@@ -122,7 +124,7 @@ const previewed = computed(() =>
             <template v-if="isPhone" #actions>
               <OraHeaderActions compact />
             </template>
-            <template v-if="isPhone && access.locked && !bannerDismissed" #banner>
+            <template v-if="isPhone && familyLocked && !bannerDismissed" #banner>
               <FamilyKeyBanner @enter="familyKey.open()" @dismiss="bannerDismissed = true" />
             </template>
           </BalanceCard>

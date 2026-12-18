@@ -21,9 +21,6 @@ export interface FamilyKeyWatermark {
   raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean>
 }
 
-const storageKey = (ownerId: string, familyId: string) =>
-  `uangku.family-key-version.${ownerId}.${familyId}`
-
 /**
  * One `localStorage` entry per account and family, so raising one family never rewrites another's.
  * Read, compare and write run inside a Web Lock shared by the origin's tabs, so two tabs raising the
@@ -37,13 +34,19 @@ const storageKey = (ownerId: string, familyId: string) =>
 export class LocalFamilyKeyWatermark implements FamilyKeyWatermark {
   private readonly inMemory = new Map<string, number>()
 
+  /**
+   * `name` separates the numbers kept this way: the family `key_version`, and the Family Secret Key's
+   * `secret_generation` (`uangku.family-secret-generation`), which follows the same rule.
+   */
+  constructor(private readonly name = 'uangku.family-key-version') {}
+
   get(ownerId: string, familyId: string): number {
-    const key = storageKey(ownerId, familyId)
+    const key = this.storageKey(ownerId, familyId)
     return Math.max(this.stored(key), this.inMemory.get(key) ?? 0)
   }
 
   async raise(ownerId: string, familyId: string, keyVersion: number): Promise<boolean> {
-    const key = storageKey(ownerId, familyId)
+    const key = this.storageKey(ownerId, familyId)
     if ((this.inMemory.get(key) ?? 0) < keyVersion) this.inMemory.set(key, keyVersion)
     const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
     if (!locks?.request) return false
@@ -53,6 +56,10 @@ export class LocalFamilyKeyWatermark implements FamilyKeyWatermark {
       // `safeStorage` drops a refused write: read it back to know.
       return this.stored(key) >= keyVersion
     }) as Promise<boolean>
+  }
+
+  private storageKey(ownerId: string, familyId: string) {
+    return `${this.name}.${ownerId}.${familyId}`
   }
 
   private stored(key: string): number {

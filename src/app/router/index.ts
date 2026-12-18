@@ -6,6 +6,7 @@ import {
   dropAbandonedRegistration,
   registrationGuard,
 } from '@/features/auth/presentation/guards/registrationGuard'
+import { familyGuard } from '@/features/family/presentation/guards/familyGuard'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -139,6 +140,9 @@ router.beforeEach(authGuard)
 
 // The sign-up steps open in order, and leaving them before the account exists drops the draft.
 router.beforeEach(registrationGuard)
+
+// `/family` needs a family; the screens that make or join one need none.
+router.beforeEach(familyGuard)
 router.afterEach((to, _from, failure) => {
   if (!failure) dropAbandonedRegistration(to)
 })

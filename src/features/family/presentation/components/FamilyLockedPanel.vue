@@ -7,7 +7,7 @@ import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import ShapeBlob from '@/core/designsystem/shapes/ShapeBlob.vue'
 
-defineEmits<{ enter: [] }>()
+defineEmits<{ enter: []; recheck: [] }>()
 
 // What the key opens, named but never shown: a gate leaks no family data, not even the name.
 const LOCKED = [
@@ -44,18 +44,16 @@ const LOCKED = [
         Your family is locked
       </h2>
       <p class="max-w-[52ch] text-body-large text-on-surface-variant">
-        Signing in doesn't unlock your family. For now, enter any placeholder text as the key to see
-        what you share.
+        Signing in doesn't unlock your family. Enter your Family Secret Key, or ask an admin to give
+        you the family key.
       </p>
       <OraButton class="max-sm:w-full" @click="$emit('enter')">
         <IconKey />
         Enter Family Key
       </OraButton>
-      <!-- Until there are family keys nothing checks the key, so the panel doesn't send anyone to
-        fetch a real one. -->
-      <p class="text-body-small text-on-surface-variant" data-testid="prototype-notice">
-        Prototype: any key opens the family for now. Don't enter your real Family Secret Key.
-      </p>
+      <OraButton variant="text" class="max-sm:w-full" @click="$emit('recheck')">
+        An admin gave me the key
+      </OraButton>
     </div>
 
     <ul class="grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] gap-3">

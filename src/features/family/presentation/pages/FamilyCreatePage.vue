@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { onBeforeRouteLeave, RouterLink } from 'vue-router'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
-import { useGeneration } from '@/features/auth/presentation/composables/useGeneration'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { familySecrets } from '@/features/family/presentation/familySecrets'
+import { useUnloadWarning } from '@/features/auth/presentation/composables/useUnloadWarning'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
 import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
+import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconArrowRight from '@/core/designsystem/icons/IconArrowRight.vue'
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
@@ -21,7 +25,29 @@ const MIN_LENGTH = 3
 
 const name = ref('')
 const tried = ref(false)
-const { phase, start, reset } = useGeneration()
+const family = useFamilyStore()
+/** Idle until the user submits; busy while the keys are made and the family is sent; then done. */
+const phase = ref<'idle' | 'busy' | 'done'>('idle')
+const failure = ref('')
+
+/**
+ * The Family Secret Key is made here and shown only on the next screen: a reload, or leaving by
+ * another way, loses it. So it is at stake from the moment it is being made until the kit opens.
+ */
+const keyAtStake = () =>
+  phase.value === 'busy' || (phase.value === 'done' && familySecrets.secretKey !== '')
+useUnloadWarning(() => keyAtStake() && useSessionStore().status === 'unlocked')
+
+/** The user tried to leave through the page while the key is only here. */
+const held = ref(false)
+onBeforeRouteLeave((to) => {
+  // The session ended, or the kit is where this goes: nothing to hold back.
+  if (useSessionStore().status !== 'unlocked' || to.name === 'family-kit' || !keyAtStake()) {
+    return true
+  }
+  held.value = true
+  return false
+})
 
 const error = computed(() => {
   const clean = name.value.trim()
@@ -29,10 +55,19 @@ const error = computed(() => {
   return clean ? `Use at least ${MIN_LENGTH} characters` : 'Family name is required'
 })
 
-function submit() {
+async function submit() {
   if (phase.value !== 'idle') return
   tried.value = true
-  if (name.value.trim().length >= MIN_LENGTH) start()
+  if (name.value.trim().length < MIN_LENGTH) return
+  phase.value = 'busy'
+  failure.value = ''
+  try {
+    await family.create(name.value)
+    phase.value = 'done'
+  } catch (error) {
+    phase.value = 'idle'
+    failure.value = familyErrorCopy(error, 'create your family')
+  }
 }
 </script>
 
@@ -72,7 +107,7 @@ function submit() {
           :maxlength="NAME_LIMIT"
           :error="error"
           supporting-text="Everyone you invite will see this name."
-          @input="reset"
+          @input="failure = ''"
         >
           <template #icon><IconFamily /></template>
         </OraTextField>
@@ -84,7 +119,18 @@ function submit() {
         </span>
       </div>
 
-      <OraButton v-if="phase === 'idle'" type="submit" size="m" class="mt-2 max-sm:mt-auto">
+      <OraBanner v-if="failure" tone="error" role="alert" class="mt-2">{{ failure }}</OraBanner>
+      <OraBanner v-if="held" tone="error" role="alert" class="mt-2">
+        Your Family Secret Key is only shown in the Family Emergency Kit, and we can't recover it.
+        Stay until your family is ready, then open the kit.
+      </OraBanner>
+      <OraButton
+        v-if="phase === 'idle'"
+        type="submit"
+        size="m"
+        class="mt-2"
+        :class="failure ? '' : 'max-sm:mt-auto'"
+      >
         Create Family
       </OraButton>
       <OraBusyStatus v-else-if="phase === 'busy'" class="mt-2 max-sm:mt-auto">

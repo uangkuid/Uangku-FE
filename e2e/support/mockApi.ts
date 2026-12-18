@@ -153,6 +153,9 @@ function walletRecords() {
 }
 
 /** The code the fake backend "emails" during sign-up. */
+/** The family a signed-in test account belongs to, when a test asks for one. */
+export const FAMILY = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', role: 'Member' as const }
+
 export const SIGN_UP_CODE = '123456'
 
 export interface FakeBackend {
@@ -163,8 +166,12 @@ export interface FakeBackend {
   registrations: Record<string, unknown>[]
   /** The bodies of `POST /wallet`. */
   createdWallets: Record<string, unknown>[]
-  /** The `POST /user/avatar` requests: their content type and size. */
-  avatarUploads: { contentType: string; size: number }[]
+  /** The bodies of `POST /family`. */
+  createdFamilies: Record<string, unknown>[]
+  /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
+  avatarUploads: { contentType: string }[]
+  /** What `GET /user` says about the account's family: none unless a test signs in with one. */
+  family: { id: string; role: 'Owner' | 'Admin' | 'Member' } | null
 }
 
 /** The URL the fake backend serves a new avatar from: a 1x1 PNG, which the CSP allows (`data:`). */
@@ -187,6 +194,8 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     registrations: [],
     createdWallets: [],
     avatarUploads: [],
+    createdFamilies: [],
+    family: null,
   }
   // The avatar a `GET /user` answers with: none until one is uploaded.
   let avatar: string | null = null
@@ -310,10 +319,12 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       case 'POST /auth/logout':
         backend.hasSession = false
         return reply(200, null)
+      case 'POST /family':
+        backend.createdFamilies.push(body)
+        return reply(201, { id: body.id }, 'Success to create family')
       case 'POST /user/avatar':
         backend.avatarUploads.push({
           contentType: request.headers()['content-type'] ?? '',
-          size: request.postDataBuffer()?.length ?? 0,
         })
         avatar = AVATAR_URL
         return reply(200, { avatar }, 'Success to update user avatar')
@@ -324,7 +335,19 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           email: ACCOUNT.email,
           avatar,
           config: { is_pin_enabled: 0, start_date_month: null },
-          family: null,
+          family: backend.family,
+        })
+      case `GET /family/${FAMILY.id}/my-key`:
+        // A member whom no admin has given the key yet: the Family screen is locked until the
+        // Secret Key is entered (opening it takes the real family crypto, which these tests skip).
+        return reply(200, {
+          public_key: 'AAAA',
+          key_version: 1,
+          wrapped_private_key: null,
+          key_status: 'pending',
+          rotation_required_at: null,
+          has_secret_key: true,
+          secret_generation: 1,
         })
       default:
         return reply(404, null, 'Data not found')
@@ -344,8 +367,13 @@ export async function unlock(page: Page, { secretKey = true, remember = false } 
 }
 
 /** Opens `path`, which sends the signed-out browser to login, and signs in to come back to it. */
-export async function signIn(page: Page, path = '/'): Promise<FakeBackend> {
+export async function signIn(
+  page: Page,
+  path = '/',
+  { family = null }: { family?: FakeBackend['family'] } = {},
+): Promise<FakeBackend> {
   const backend = await mockBackend(page)
+  backend.family = family
   await page.goto(path)
   await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
   await page.getByRole('button', { name: 'Continue' }).click()

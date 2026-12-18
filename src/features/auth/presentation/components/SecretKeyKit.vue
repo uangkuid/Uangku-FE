@@ -10,6 +10,7 @@ import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import IconPrint from '@/core/designsystem/icons/IconPrint.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
+import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
 
@@ -35,7 +36,15 @@ const props = defineProps<{
   save?: () => Promise<void>
   /** Prints the kit, likewise. */
   print?: () => Promise<void>
+  /**
+   * What the user states once the kit was handed over, e.g. "I stored my Family Secret Key". A browser
+   * cannot tell whether a download was kept or a print went through, so with this the way on opens
+   * only after the box is ticked (`confirmed`).
+   */
+  confirm?: string
 }>()
+
+const confirmed = defineModel<boolean>('confirmed', { default: false })
 
 const id = useId()
 const shown = ref(false)
@@ -158,19 +167,34 @@ async function copy() {
       Couldn't make your {{ kitName }}. Try again, and copy your {{ keyName }} somewhere safe.
     </OraBanner>
 
-    <template v-if="handed">
-      <OraBanner tone="success" role="status">
-        <strong class="font-semibold">
-          {{ handed === 'saved' ? `Saved as ${fileName}.` : `Opened ${fileName} for printing.` }}
-        </strong>
-        {{ savedNote }}
-      </OraBanner>
-      <OraButton :as="RouterLink" :to="next.to" variant="tonal" size="m">
+    <OraBanner v-if="handed" tone="success" role="status">
+      <strong class="font-semibold">
+        {{ handed === 'saved' ? `Saved as ${fileName}.` : `Opened ${fileName} for printing.` }}
+      </strong>
+      {{ savedNote }}
+    </OraBanner>
+    <!-- With `confirm` the user's word opens the way, however they kept the key (file, print or copy). -->
+    <template v-if="handed || confirm">
+      <label v-if="confirm" class="-ml-2.5 flex items-center gap-1 text-body-medium">
+        <OraCheckbox v-model="confirmed" />
+        {{ confirm }}
+      </label>
+      <OraButton
+        v-if="!confirm || confirmed"
+        :as="RouterLink"
+        :to="next.to"
+        variant="tonal"
+        size="m"
+      >
+        {{ next.label }}
+        <IconArrowRight class="size-5!" />
+      </OraButton>
+      <OraButton v-else disabled variant="tonal" size="m">
         {{ next.label }}
         <IconArrowRight class="size-5!" />
       </OraButton>
     </template>
-    <p v-else class="flex items-start gap-2 text-body-small text-on-surface-variant">
+    <p v-if="!handed" class="flex items-start gap-2 text-body-small text-on-surface-variant">
       <IconLock class="mt-px size-4 flex-none" stroke-width="2.2" />
       {{ hint }}
     </p>
