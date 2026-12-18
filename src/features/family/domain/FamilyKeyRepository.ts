@@ -2,6 +2,7 @@ import type {
   CreatedFamily,
   FamilyKeyState,
   MemberSafetyNumber,
+  OwnSafetyNumber,
   RotationOptions,
   RotationResult,
 } from './model/familyKeys'
@@ -48,6 +49,13 @@ export interface FamilyKeyRepository {
 
   /** Reads `userId`'s keys from the server, pins them and returns their safety number. */
   memberSafetyNumber(userId: string): Promise<MemberSafetyNumber>
+
+  /**
+   * The user's own safety number, from the public keys of the unlocked session (which login proved
+   * match the private keys), never from a server answer. It needs no family key, so a member who
+   * waits for the key can show it.
+   */
+  ownSafetyNumber(): Promise<OwnSafetyNumber>
 
   /**
    * Records that the user compared `safetyNumber` with that member in person. False when it is not
