@@ -149,12 +149,16 @@ function again() {
 }
 
 async function copy() {
+  const code = shownCode.value
+  const copiedFrom = invitation
+  // The acknowledgement belongs to the code that was written, not to one that replaced it meanwhile.
+  const same = () => invitation === copiedFrom && shownCode.value === code
   try {
-    await navigator.clipboard.writeText(shownCode.value)
-    copied.value = true
+    await navigator.clipboard.writeText(code)
+    if (same()) copied.value = true
   } catch {
     // The clipboard is unavailable or refused; the code stays on screen to be typed.
-    copied.value = false
+    if (same()) copied.value = false
   }
 }
 
