@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
@@ -48,6 +48,17 @@ const ownNumber = useOverlay()
 
 const family = useFamilyStore()
 void family.load()
+
+/*
+ * Someone may have joined with the invitation: read the members again once the sheet is closed, by
+ * whatever way (Done, the close button, Escape or the Back action).
+ */
+watch(
+  () => invite.isOpen,
+  (open, wasOpen) => {
+    if (wasOpen && !open) void family.refreshMembers().catch(() => undefined)
+  },
+)
 
 /*
  * Prototype: `?scenario=family-key` draws the screen locked, as on Home (see `scenario.ts`), whatever
@@ -119,7 +130,11 @@ const avatarColors = [
             class="inline-flex items-center gap-2 text-label-large text-on-surface-variant max-sm:text-body-small"
           >
             <FamilyIcon class="max-sm:hidden" />
-            Family · {{ memberCount }} {{ memberCount === 1 ? 'member' : 'members' }}
+            <!-- The count is the family's, so it is known only once the family has been read. -->
+            <template v-if="family.status === 'ready'">
+              Family · {{ memberCount }} {{ memberCount === 1 ? 'member' : 'members' }}
+            </template>
+            <template v-else>Family</template>
           </span>
           <h1
             ref="heading"
@@ -130,7 +145,11 @@ const avatarColors = [
           </h1>
         </div>
         <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
-          <div v-if="!locked && !opening" class="flex gap-2 max-sm:order-last max-sm:basis-full">
+          <!-- Only admins invite; the server would refuse anyone else. -->
+          <div
+            v-if="family.isAdmin && family.status === 'ready' && !locked"
+            class="flex gap-2 max-sm:order-last max-sm:basis-full"
+          >
             <OraButton
               variant="tonal"
               class="max-sm:flex-1!"

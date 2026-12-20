@@ -21,6 +21,7 @@
     "@uangku/core-crypto": "0.0.1-snapshot.5.1",
     "jspdf": "^4.2.1",
     "pinia": "^4.0.3",
+    "qrcode-generator": "^2.0.4",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"
   },

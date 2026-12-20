@@ -1,30 +1,30 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
-import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
+import { computed, onUnmounted, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
-import QrScanner, {
-  type CameraState,
-} from '@/features/family/presentation/components/QrScanner.vue'
+import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
+import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
-import IconArrowRight from '@/core/designsystem/icons/IconArrowRight.vue'
+import IconJoin from '@/core/designsystem/icons/IconJoin.vue'
 import IconQrCode from '@/core/designsystem/icons/IconQrCode.vue'
 import IconShield from '@/core/designsystem/icons/IconShield.vue'
+import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
-import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
-import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 
 const CODE_LENGTH = 8
 
-const route = useRoute()
-const isPhone = useIsPhone()
-const states: CameraState[] = ['prompt', 'scanning', 'found', 'denied']
-/** `?camera=prompt` and `?camera=denied` show the states that a real camera would lead to. */
-const camera = ref<CameraState>(states.find((state) => state === route.query.camera) ?? 'scanning')
+const router = useRouter()
+const family = useFamilyStore()
 
 const code = ref('')
+const failure = ref('')
+const busy = ref(false)
+let active = true
+onUnmounted(() => (active = false))
 
 /** Keeps letters and digits only, grouped as `XXXX-XXXX`. */
 function onInput(event: Event) {
@@ -36,15 +36,32 @@ function onInput(event: Event) {
   code.value = raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw
   // The field may hold characters that leave the code as it was, so it is rewritten too.
   field.value = code.value
+  failure.value = ''
 }
 
 const complete = computed(() => code.value.replace('-', '').length === CODE_LENGTH)
-const canContinue = computed(() => complete.value || camera.value === 'found')
+
+async function join() {
+  if (busy.value || !complete.value) return
+  busy.value = true
+  failure.value = ''
+  try {
+    await family.join(code.value)
+    // Whether the family key opened or not, the Family screen takes it from here: it shows the
+    // family, or asks for the Family Secret Key, or says an admin has to give the key.
+    // The membership is recorded either way; the user goes on only if they did not leave meanwhile.
+    if (active) await router.replace({ name: 'family' })
+  } catch (error) {
+    failure.value = familyErrorCopy(error, 'join the family')
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
   <FamilyFlowLayout>
-    <template v-if="!isPhone" #panel><QrScanner v-model="camera" /></template>
+    <template #panel><FamilyNetworkPanel :badge="IconJoin" /></template>
 
     <OraIconButton
       :as="RouterLink"
@@ -54,54 +71,54 @@ const canContinue = computed(() => complete.value || camera.value === 'found')
     >
       <IconArrowLeft />
     </OraIconButton>
-    <StepProgress :current="1" :total="3" />
 
-    <div class="flex flex-col gap-4">
-      <h1
-        class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+    <form novalidate class="flex flex-col gap-6 max-sm:flex-1 max-sm:gap-4" @submit.prevent="join">
+      <div class="flex flex-col gap-4">
+        <h1
+          class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
+        >
+          Join a family
+        </h1>
+        <p class="text-body-large text-on-surface-variant">
+          Ask the family admin to open
+          <strong class="font-semibold text-on-surface">Family › Invite member</strong> and read you
+          the invite code. It works once, for a few minutes.
+        </p>
+      </div>
+
+      <OraTextField
+        id="invite-code"
+        v-model="code"
+        label="Invite code"
+        type="text"
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        placeholder="XXXX-XXXX"
+        :disabled="busy"
+        supporting-text="8 letters or numbers, shared by the family admin."
+        @input="onInput"
       >
-        Scan Family QR
-      </h1>
-      <p class="text-body-large text-on-surface-variant">
-        Ask the family admin to open
-        <strong class="font-semibold text-on-surface">Family › Invite member</strong> and show you
-        their QR code. Hold it in front of your camera.
+        <template #icon><IconQrCode /></template>
+      </OraTextField>
+
+      <p class="text-body-small text-on-surface-variant">
+        Scanning the QR code with the camera is coming soon.
       </p>
-    </div>
 
-    <!-- Beside the content on a wide window; in it on a phone. -->
-    <QrScanner v-if="isPhone" v-model="camera" />
+      <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
 
-    <OraDivider>or enter an invite code</OraDivider>
+      <OraBusyStatus v-if="busy" class="max-sm:mt-auto">Joining…</OraBusyStatus>
+      <OraButton v-else type="submit" size="m" class="max-sm:mt-auto" :disabled="!complete">
+        <IconJoin class="size-5!" />
+        Join family
+      </OraButton>
 
-    <OraTextField
-      id="invite-code"
-      v-model="code"
-      label="Invite code"
-      type="text"
-      autocomplete="off"
-      autocapitalize="characters"
-      spellcheck="false"
-      placeholder="XXXX-XXXX"
-      :supporting-text="
-        complete
-          ? 'Code looks right. Continue to see the invitation.'
-          : '8 letters or numbers, shared by the family admin.'
-      "
-      @input="onInput"
-    >
-      <template #icon><IconQrCode /></template>
-    </OraTextField>
-
-    <OraButton v-if="canContinue" :as="RouterLink" :to="{ name: 'family-invitation' }" size="m">
-      Continue
-      <IconArrowRight class="size-5!" />
-    </OraButton>
-    <OraButton v-else size="m" disabled>Continue</OraButton>
-
-    <p class="flex items-start gap-2 text-body-small text-on-surface-variant">
-      <IconShield class="mt-px size-4 flex-none" />
-      Your camera is used only to read the code. Nothing is recorded or uploaded.
-    </p>
+      <p class="flex items-start gap-2 text-body-small text-on-surface-variant">
+        <IconShield class="mt-px size-4 flex-none" />
+        Only join a family you know. Members can see the wallets and transactions shared with the
+        family, not your personal ones.
+      </p>
+    </form>
   </FamilyFlowLayout>
 </template>
