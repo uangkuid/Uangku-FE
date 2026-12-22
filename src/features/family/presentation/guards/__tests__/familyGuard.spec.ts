@@ -4,6 +4,7 @@ import type { RouteLocationNormalized } from 'vue-router'
 import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { familySecrets } from '../../familySecrets'
+import { scannedInvite } from '../../scannedInvite'
 import { familyGuard } from '../familyGuard'
 
 const USER: User = {
@@ -20,6 +21,7 @@ const to = (name: string) => ({ name }) as RouteLocationNormalized
 beforeEach(() => {
   setActivePinia(createPinia())
   familySecrets.clear()
+  scannedInvite.clear()
 })
 
 describe('familyGuard', () => {
@@ -32,9 +34,18 @@ describe('familyGuard', () => {
   it('lets a user without a family make or join one', () => {
     useSessionStore().unlock(USER)
 
-    for (const name of ['family-start', 'family-create', 'family-join', 'family-invitation']) {
+    for (const name of ['family-start', 'family-create', 'family-join']) {
       expect(familyGuard(to(name))).toBe(true)
     }
+  })
+
+  it('opens an invitation only after it was scanned', () => {
+    useSessionStore().unlock(USER)
+
+    expect(familyGuard(to('family-invitation'))).toEqual({ name: 'family-join' })
+
+    scannedInvite.preview = {} as never
+    expect(familyGuard(to('family-invitation'))).toBe(true)
   })
 
   it('sends a user with a family from the start screens back to /family', () => {
@@ -55,10 +66,18 @@ describe('familyGuard', () => {
     expect(familyGuard(to('family-kit'))).toBe(true)
   })
 
-  it('leaves the join kit and every other route alone', () => {
+  it('opens the join kit only while a Secret Key waits to be saved', () => {
+    useSessionStore().unlock({ ...USER, family: { id: 'f1', role: 'Member' } })
+
+    expect(familyGuard(to('family-join-kit'))).toEqual({ name: 'family' })
+
+    familySecrets.secretKey = 'UANGKU-KEY'
+    expect(familyGuard(to('family-join-kit'))).toBe(true)
+  })
+
+  it('leaves every other route alone', () => {
     useSessionStore().unlock({ ...USER, family: { id: 'f1', role: 'Owner' } })
 
-    expect(familyGuard(to('family-join-kit'))).toBe(true)
     expect(familyGuard(to('wallets'))).toBe(true)
   })
 })

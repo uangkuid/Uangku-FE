@@ -62,11 +62,12 @@ Bentuk sederhana untuk layar yang belum ada di desain: daftar anggota di `Family
 - `FamilyLockedPanel` + `FamilyKeySheet`: `openFamilyKeyWithSecret(familyId, secretKey)`; salah key tampil sebagai error nyata.
 - Verifikasi anggota: sheet safety number (`memberSafetyNumber` / `confirmSafetyNumber`), admin lalu `grantPendingMembers`. Layar ini belum ada di desain, perlu desain atau bentuk sederhana dulu.
 
-### Fase 4: undang dan gabung — 4a selesai, 4b belum
+### Fase 4: undang dan gabung — selesai (4a, 4b)
 - 4a, `InviteMemberSheet`: minta Family Secret Key (tidak disimpan), `createInvite`, `current()` diulang tiap `validUntil`, `close()` saat sheet tutup. `MockQr` diganti QR dari `qrFrame` (butuh library render QR yang lolos CSP).
 - 4a, `FamilyJoinPage` (kode ketik) → `joinWithCode`; `FamilyInvitationPage` → `readInvite` (preview) lalu join; `pending` + `hasSecretKey` → `FamilyJoinKitPage` meminta Secret Key → `openFamilyKeyWithSecret`. `keyOpened: false` berarti sudah anggota, jangan gabung ulang.
 - 4b, scanner kamera nyata (`QrScanner`) → `readInvite` + `joinWithQr`; `codeInvalid` berarti pindai ulang.
 - Catatan hasil 4a: QR digambar `QrCode.vue` dengan `qrcode-generator` (SVG path, tanpa gambar/`data:` karena CSP). `InviteMemberSheet` hanya untuk admin dan hanya saat family `ready`; Secret Key opsional dan tidak disimpan. Gabung dengan kode ketik langsung `joinWithCode` (kode tidak punya pratinjau, jadi `FamilyInvitationPage` dan `FamilyJoinKitPage` tidak dipakai; keduanya menunggu 4b untuk pratinjau QR). Setelah gabung, semua hasil menuju `/family`: terbuka, atau terkunci (masukkan Secret Key / tunggu admin). Diuji end-to-end di Chrome dengan dua akun terhadap backend asli: undang, gabung, Verify, Give key, Verify admin, lalu family terbuka. Temuan di jalan: tombol Invite tampil untuk anggota biasa dan header menulis "0 members" saat terkunci (keduanya diperbaiki); daftar anggota owner tidak ikut berubah saat orang lain gabung, jadi dibaca ulang saat sheet undangan ditutup (belum ada pembaruan otomatis).
+- Catatan hasil 4b: kamera dibaca dengan `jsqr` (tanpa worker, aman untuk CSP) dan baru dibuka setelah pengguna menekan "Allow camera". "Upload QR image" di desain tidak dibuat: kode di QR hanya berlaku 30–60 detik. QR yang membawa Secret Key berlanjut ke Family Kit. Diuji e2e dengan kamera tiruan (Chromium); kamera fisik belum diuji. Dari HP lewat IP LAN tidak bisa (kamera butuh secure context).
 
 ### Fase 5: wallet family
 - `WalletRepositoryImpl`: baca `GET /wallet?family_id=` (BE sudah memfilter, 403 bila bukan anggota), buka nama/saldo dengan `familyKeyring` (`openFamilyEnvelope`), kirim `key_version`; saldo dari snapshot seperti wallet pribadi.
