@@ -5,6 +5,7 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { FamilyInviteError } from '../../../domain/model/familyInvites'
 import { fakeFamilyUseCases, JOINED } from '../../__tests__/fakeFamily'
 import FamilyJoinPage from '../FamilyJoinPage.vue'
+import QrScanner from '../../components/QrScanner.vue'
 
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
@@ -131,6 +132,18 @@ describe('FamilyJoinPage', () => {
 
     expect(useSessionStore().user?.family).toEqual({ id: 'f1', role: 'Member' })
     expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it('does not join by code while a scanned invitation is being read', async () => {
+    family.familyInviteUseCases.readInvite.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = open()
+
+    wrapper.findComponent(QrScanner).vm.$emit('scan', 'frame-1')
+    await type(wrapper, 'K7QP2MXD')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(family.familyInviteUseCases.joinWithCode).not.toHaveBeenCalled()
   })
 
   it('says so when the invitation has ended', async () => {

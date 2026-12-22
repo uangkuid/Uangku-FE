@@ -2,9 +2,11 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
-import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
+import QrScanner from '@/features/family/presentation/components/QrScanner.vue'
+import { scannedInvite } from '@/features/family/presentation/scannedInvite'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
+import { familyInviteUseCases } from '@/features/family/di'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconJoin from '@/core/designsystem/icons/IconJoin.vue'
 import IconQrCode from '@/core/designsystem/icons/IconQrCode.vue'
@@ -12,13 +14,38 @@ import IconShield from '@/core/designsystem/icons/IconShield.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
+import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
+import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
+import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
 
 const CODE_LENGTH = 8
 
 const router = useRouter()
 const family = useFamilyStore()
+const isPhone = useIsPhone()
+
+const reading = ref(false)
+const scanFailure = ref('')
+
+/** Shows who invites before anything is joined. */
+async function onScan(qrFrame: string) {
+  if (reading.value || busy.value) return
+  reading.value = true
+  scanFailure.value = ''
+  try {
+    const preview = await familyInviteUseCases.readInvite(qrFrame)
+    if (!active) return
+    scannedInvite.qrFrame = qrFrame
+    scannedInvite.preview = preview
+    await router.push({ name: 'family-invitation' })
+  } catch (error) {
+    scanFailure.value = familyErrorCopy(error, 'read the invitation')
+  } finally {
+    reading.value = false
+  }
+}
 
 const code = ref('')
 const failure = ref('')
@@ -42,7 +69,8 @@ function onInput(event: Event) {
 const complete = computed(() => code.value.replace('-', '').length === CODE_LENGTH)
 
 async function join() {
-  if (busy.value || !complete.value) return
+  // One at a time with a scan being read, so neither takes the user away from the other.
+  if (busy.value || reading.value || !complete.value) return
   busy.value = true
   failure.value = ''
   try {
@@ -61,7 +89,9 @@ async function join() {
 
 <template>
   <FamilyFlowLayout>
-    <template #panel><FamilyNetworkPanel :badge="IconJoin" /></template>
+    <template v-if="!isPhone" #panel>
+      <QrScanner :busy="reading" @scan="onScan" />
+    </template>
 
     <OraIconButton
       :as="RouterLink"
@@ -71,6 +101,7 @@ async function join() {
     >
       <IconArrowLeft />
     </OraIconButton>
+    <StepProgress :current="1" :total="3" />
 
     <form novalidate class="flex flex-col gap-6 max-sm:flex-1 max-sm:gap-4" @submit.prevent="join">
       <div class="flex flex-col gap-4">
@@ -81,10 +112,16 @@ async function join() {
         </h1>
         <p class="text-body-large text-on-surface-variant">
           Ask the family admin to open
-          <strong class="font-semibold text-on-surface">Family › Invite member</strong> and read you
-          the invite code. It works once, for a few minutes.
+          <strong class="font-semibold text-on-surface">Family › Invite member</strong> and show you
+          their invitation. Scan its QR code, or type its code. It works once, for a few minutes.
         </p>
       </div>
+
+      <!-- Beside the content on a wide window; in it on a phone. -->
+      <QrScanner v-if="isPhone" :busy="reading" @scan="onScan" />
+      <OraBanner v-if="scanFailure" tone="error" role="alert">{{ scanFailure }}</OraBanner>
+
+      <OraDivider>or enter an invite code</OraDivider>
 
       <OraTextField
         id="invite-code"
@@ -102,14 +139,16 @@ async function join() {
         <template #icon><IconQrCode /></template>
       </OraTextField>
 
-      <p class="text-body-small text-on-surface-variant">
-        Scanning the QR code with the camera is coming soon.
-      </p>
-
       <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
 
       <OraBusyStatus v-if="busy" class="max-sm:mt-auto">Joining…</OraBusyStatus>
-      <OraButton v-else type="submit" size="m" class="max-sm:mt-auto" :disabled="!complete">
+      <OraButton
+        v-else
+        type="submit"
+        size="m"
+        class="max-sm:mt-auto"
+        :disabled="!complete || reading"
+      >
         <IconJoin class="size-5!" />
         Join family
       </OraButton>

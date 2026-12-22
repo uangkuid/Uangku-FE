@@ -6,6 +6,7 @@ import { FamilyInviteError, type JoinedFamily } from '../../domain/model/familyI
 import { FamilyKeyError, type FamilyKeyState } from '../../domain/model/familyKeys'
 import type { FamilyDetails, FamilyMember, OwnNameState } from '../../domain/model/familyMembers'
 import { familySecrets } from '../familySecrets'
+import { scannedInvite } from '../scannedInvite'
 
 /**
  * - `idle`: nothing asked yet, or the user has no family.
@@ -55,10 +56,13 @@ export const useFamilyStore = defineStore('family', () => {
     failure.value = null
   }
 
-  // A Family Secret Key waiting for its kit belongs to the account that made it.
+  // A scanned invitation, or a Family Secret Key waiting for its kit, belongs to one account.
   watch(
     () => session.user?.id,
-    () => familySecrets.clear(),
+    () => {
+      familySecrets.clear()
+      scannedInvite.clear()
+    },
     { flush: 'sync' },
   )
 
@@ -141,11 +145,13 @@ export const useFamilyStore = defineStore('family', () => {
    * and every other refusal reject, for the sheet to show with `familyErrorCopy`; once the key is open
    * the family is read, and a failure there only sets `error`.
    */
-  async function unlockWithSecret(secretKey: string): Promise<void> {
+  async function unlockWithSecret(secretKey: string, fingerprint?: string | null): Promise<void> {
     const id = familyId.value
     if (!id) throw new Error('The user has no family.')
     const asked = generation
-    const state = await familyKeyUseCases.openFamilyKeyWithSecret(id, secretKey)
+    // A Secret Key from a QR names the family key it was made for.
+    const expected: [string?] = fingerprint ? [fingerprint] : []
+    const state = await familyKeyUseCases.openFamilyKeyWithSecret(id, secretKey, ...expected)
     if (asked !== generation) return
     keyState.value = state
     await run((current) => openAndRead(current, () => Promise.resolve(state)))
@@ -232,12 +238,21 @@ export const useFamilyStore = defineStore('family', () => {
    * user is a member and the session says so; whether the family key opened is in the answer, and
    * when it did not, the Family screen asks for the Family Secret Key or waits for an admin's grant.
    */
-  async function join(code: string): Promise<JoinedFamily> {
+  function join(code: string): Promise<JoinedFamily> {
+    return joinBy(() => familyInviteUseCases.joinWithCode(code))
+  }
+
+  /** Like `join`, with a scanned QR, which may open the family key at once. */
+  function joinWithQr(qrFrame: string): Promise<JoinedFamily> {
+    return joinBy(() => familyInviteUseCases.joinWithQr(qrFrame))
+  }
+
+  async function joinBy(request: () => Promise<JoinedFamily>): Promise<JoinedFamily> {
     const user = session.user
     if (!user) throw new Error('Not signed in.')
     if (user.family) throw new FamilyInviteError('alreadyInFamily')
 
-    const joined = await familyInviteUseCases.joinWithCode(code)
+    const joined = await request()
     // Joining again would be refused: the session records it before anything else can fail.
     session.setFamily(user.id, { id: joined.familyId, role: joined.role })
     // The user's own name is for the others to read; it defaults to the account's (the Family screen
@@ -268,5 +283,6 @@ export const useFamilyStore = defineStore('family', () => {
     grantPending,
     create,
     join,
+    joinWithQr,
   }
 })

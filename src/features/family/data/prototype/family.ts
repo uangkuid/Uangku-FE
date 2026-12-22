@@ -29,12 +29,6 @@ export const familyData = {
   inviteSeconds: 300,
   secretKey: 'UANGKU-F3WN-P8LC-J6Y-2DA',
   /** The family that the join flow is invited to. */
-  invitation: {
-    family: 'Uangku Family',
-    invitedBy: 'Orata',
-    members: 3,
-    secretKey: 'UANGKU-H2RT-Q9VB-K4M-7XS',
-  },
 }
 
 function transaction(category: CategoryKey, categoryName: string, amount: number, notes: string) {
