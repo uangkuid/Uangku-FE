@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { onUnmounted, ref, shallowRef } from 'vue'
+import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router'
+import { useUnloadWarning } from '@/features/auth/presentation/composables/useUnloadWarning'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
 import FamilyBenefits from '@/features/family/presentation/components/FamilyBenefits.vue'
 import FamilyFlowLayout from '@/features/family/presentation/components/FamilyFlowLayout.vue'
 import FamilyNetworkPanel from '@/features/family/presentation/components/FamilyNetworkPanel.vue'
 import { FamilyInviteError } from '@/features/family/domain/model/familyInvites'
+import { FamilyKeyError, type FamilyKeyFailure } from '@/features/family/domain/model/familyKeys'
+import { useSessionStore } from '@/core/session/sessionStore'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { familySecrets } from '@/features/family/presentation/familySecrets'
 import { scannedInvite } from '@/features/family/presentation/scannedInvite'
@@ -22,6 +25,7 @@ import OraTag from '@/core/designsystem/tag/OraTag.vue'
 
 const router = useRouter()
 const family = useFamilyStore()
+const session = useSessionStore()
 
 // Copies: `scannedInvite` is emptied when this screen is left. `familyGuard` keeps out a visit
 // without a scan.
@@ -32,12 +36,45 @@ const busy = ref(false)
 const failure = ref('')
 /** The scanned code is spent: only a new scan can go on. */
 const spent = ref(false)
+/**
+ * Joined, but the Secret Key from the QR has not opened the family yet (offline, say). The server
+ * would refuse a second join, and the key cannot be scanned again, so it waits here for a retry.
+ */
+const waiting = shallowRef<{ secretKey: string; fingerprint: string | null } | null>(null)
+let done = false
 let active = true
 onUnmounted(() => {
   active = false
   qrFrame = ''
+  waiting.value = null
   scannedInvite.clear()
 })
+
+/** Leaving now would lose the Family Kit step, or the key that is still to open the family. */
+function keyAtStake() {
+  return !done && session.status === 'unlocked' && (busy.value || waiting.value !== null)
+}
+useUnloadWarning(keyAtStake)
+onBeforeRouteLeave(() => !keyAtStake())
+
+/** A Secret Key that does not fit this family is not worth keeping. */
+function isWrongKey(reason: FamilyKeyFailure['reason'] | undefined) {
+  return reason === 'wrongSecretKey' || reason === 'familyKeyMismatch'
+}
+
+/** The member saves their own copy of the Secret Key that just opened the family. */
+async function goToKit(secretKey: string) {
+  done = true
+  familySecrets.secretKey = secretKey
+  familySecrets.familyName = invitation?.familyName ?? ''
+  await router.replace({ name: 'family-join-kit' })
+}
+
+/** The Family screen asks for the Family Secret Key, or says an admin has to give the key. */
+async function goToFamily() {
+  done = true
+  await router.replace({ name: 'family' })
+}
 
 async function join() {
   if (busy.value || spent.value || !invitation) return
@@ -45,20 +82,39 @@ async function join() {
   failure.value = ''
   try {
     const joined = await family.joinWithQr(qrFrame)
-    // The membership is recorded either way; the user goes on only if they did not leave meanwhile.
+    // The session may have ended meanwhile: the membership is recorded, nothing else is kept.
     if (!active) return
-    // The QR carried the Family Secret Key and it opened the family: the member saves their own
-    // copy. Otherwise the Family screen asks for the key, or says an admin has to give it.
-    if (joined.keyOpened && joined.secretKey) {
-      familySecrets.secretKey = joined.secretKey
-      familySecrets.familyName = invitation.familyName
-      await router.replace({ name: 'family-join-kit' })
+    const reason = joined.failure?.reason
+    if (joined.secretKey && joined.keyOpened) {
+      await goToKit(joined.secretKey)
+    } else if (joined.secretKey && !isWrongKey(reason)) {
+      waiting.value = { secretKey: joined.secretKey, fingerprint: joined.familyKeyFingerprint }
+      failure.value = joined.failure
+        ? familyErrorCopy(new FamilyKeyError(joined.failure), 'open the family')
+        : 'Couldn’t open the family. Check your connection and try again.'
     } else {
-      await router.replace({ name: 'family' })
+      await goToFamily()
     }
   } catch (error) {
     spent.value = error instanceof FamilyInviteError && error.reason !== 'alreadyInFamily'
     failure.value = familyErrorCopy(error, 'join the family')
+  } finally {
+    busy.value = false
+  }
+}
+
+/** Opens the family with the key already received: joining is not repeated. */
+async function retry() {
+  const key = waiting.value
+  if (busy.value || !key) return
+  busy.value = true
+  failure.value = ''
+  try {
+    await family.unlockWithSecret(key.secretKey, key.fingerprint)
+    if (active) await goToKit(key.secretKey)
+  } catch (error) {
+    failure.value = familyErrorCopy(error, 'open the family')
+    if (error instanceof FamilyKeyError && isWrongKey(error.failure.reason)) waiting.value = null
   } finally {
     busy.value = false
   }
@@ -70,6 +126,7 @@ async function join() {
     <template #panel><FamilyNetworkPanel :badge="IconJoin" /></template>
 
     <OraIconButton
+      v-if="!busy && !waiting"
       :as="RouterLink"
       :to="{ name: 'family-join' }"
       label="Back to scan"
@@ -116,7 +173,13 @@ async function join() {
 
       <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
 
-      <OraBusyStatus v-if="busy">Joining…</OraBusyStatus>
+      <OraBusyStatus v-if="busy">{{ waiting ? 'Opening the family…' : 'Joining…' }}</OraBusyStatus>
+      <div v-else-if="waiting" class="mt-2 flex flex-wrap gap-3">
+        <OraButton variant="outlined" size="m" class="flex-1! border-outline!" @click="goToFamily">
+          Continue without it
+        </OraButton>
+        <OraButton size="m" class="flex-[1.4]!" @click="retry">Try again</OraButton>
+      </div>
       <div v-else class="mt-2 flex flex-wrap gap-3">
         <OraButton
           :as="RouterLink"

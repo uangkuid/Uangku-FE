@@ -12,9 +12,11 @@ const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
 
 const router = vi.hoisted(() => ({ replace: vi.fn<(to: unknown) => Promise<void>>() }))
+const leave = vi.hoisted(() => ({ guard: null as null | (() => boolean) }))
 vi.mock('vue-router', async (original) => ({
   ...(await original<typeof import('vue-router')>()),
   useRouter: () => router,
+  onBeforeRouteLeave: (guard: () => boolean) => (leave.guard = guard),
 }))
 
 beforeEach(() => {
@@ -92,6 +94,46 @@ describe('FamilyInvitationPage', () => {
 
     expect(familySecrets.secretKey).toBe('')
     expect(router.replace).toHaveBeenCalledWith({ name: 'family' })
+  })
+
+  it('keeps the key for another try when the family did not open, without joining again', async () => {
+    family.familyInviteUseCases.joinWithQr.mockResolvedValue({
+      ...JOINED,
+      keyOpened: false,
+      failure: null,
+      secretKey: 'SECRET',
+      familyKeyFingerprint: 'fp',
+    })
+    const wrapper = open()
+    await join(wrapper)
+
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(leave.guard!()).toBe(false)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Try again')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(family.familyKeyUseCases.openFamilyKeyWithSecret).toHaveBeenCalledWith(
+      JOINED.familyId,
+      'SECRET',
+      'fp',
+    )
+    expect(family.familyInviteUseCases.joinWithQr).toHaveBeenCalledTimes(1)
+    expect(familySecrets.secretKey).toBe('SECRET')
+    expect(router.replace).toHaveBeenCalledWith({ name: 'family-join-kit' })
+  })
+
+  it('cannot be left while the join is on its way', async () => {
+    family.familyInviteUseCases.joinWithQr.mockReturnValue(new Promise(() => {}))
+    const wrapper = open()
+    expect(leave.guard!()).toBe(true)
+
+    await join(wrapper)
+
+    expect(leave.guard!()).toBe(false)
   })
 
   it('asks for a new scan when the code in the QR has run out', async () => {

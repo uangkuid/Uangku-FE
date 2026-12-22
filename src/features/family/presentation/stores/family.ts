@@ -145,11 +145,13 @@ export const useFamilyStore = defineStore('family', () => {
    * and every other refusal reject, for the sheet to show with `familyErrorCopy`; once the key is open
    * the family is read, and a failure there only sets `error`.
    */
-  async function unlockWithSecret(secretKey: string): Promise<void> {
+  async function unlockWithSecret(secretKey: string, fingerprint?: string | null): Promise<void> {
     const id = familyId.value
     if (!id) throw new Error('The user has no family.')
     const asked = generation
-    const state = await familyKeyUseCases.openFamilyKeyWithSecret(id, secretKey)
+    // A Secret Key from a QR names the family key it was made for.
+    const expected: [string?] = fingerprint ? [fingerprint] : []
+    const state = await familyKeyUseCases.openFamilyKeyWithSecret(id, secretKey, ...expected)
     if (asked !== generation) return
     keyState.value = state
     await run((current) => openAndRead(current, () => Promise.resolve(state)))

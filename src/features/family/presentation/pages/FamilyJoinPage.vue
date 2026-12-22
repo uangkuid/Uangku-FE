@@ -69,7 +69,8 @@ function onInput(event: Event) {
 const complete = computed(() => code.value.replace('-', '').length === CODE_LENGTH)
 
 async function join() {
-  if (busy.value || !complete.value) return
+  // One at a time with a scan being read, so neither takes the user away from the other.
+  if (busy.value || reading.value || !complete.value) return
   busy.value = true
   failure.value = ''
   try {
@@ -141,7 +142,13 @@ async function join() {
       <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
 
       <OraBusyStatus v-if="busy" class="max-sm:mt-auto">Joining…</OraBusyStatus>
-      <OraButton v-else type="submit" size="m" class="max-sm:mt-auto" :disabled="!complete">
+      <OraButton
+        v-else
+        type="submit"
+        size="m"
+        class="max-sm:mt-auto"
+        :disabled="!complete || reading"
+      >
         <IconJoin class="size-5!" />
         Join family
       </OraButton>
