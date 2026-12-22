@@ -6,6 +6,10 @@ export interface UserWallet {
   /** The current balance in whole rupiah; null when it could not be opened. */
   balance: number | null
   family: boolean
+  /** The user is this wallet's admin: the only one who may rename it, put it to sleep or add people. */
+  canManage: boolean
+  /** A family wallet signed by someone whose keys are not verified on this device: not shown. */
+  unverified: boolean
   /** The backend's `inactive`: a wallet put to sleep. */
   sleeping: boolean
   /** ISO 8601, when the wallet was made. */

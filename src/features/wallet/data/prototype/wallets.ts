@@ -1,18 +1,10 @@
 /**
- * Prototype data for a wallet's page, taken from the design: its activity and members, and who can
- * still be added. The wallets themselves come from the backend (`wallets` store).
+ * Prototype data for a wallet's page, taken from the design: its activity. The wallets and their members
+ * come from the backend (`wallets` store, `useWalletMembers`).
  */
 import type { CategoryKey } from '@/core/model'
 
 export type MemberKey = 'O' | 'A' | 'R'
-
-export interface WalletMember {
-  name: string
-  email: string
-  role: 'Owner' | 'Member' | 'Invited'
-  transactions: number
-  spent: number
-}
 
 export interface WalletTransaction {
   category: CategoryKey
@@ -87,23 +79,4 @@ export const walletActivity = {
       by: 'O',
     },
   ] satisfies WalletTransaction[],
-  members: [
-    {
-      name: 'Orata',
-      email: 'orata@email.com',
-      role: 'Owner',
-      transactions: 24,
-      spent: 2_400_000,
-    },
-    { name: 'Ayu', email: 'ayu@email.com', role: 'Member', transactions: 17, spent: 1_650_000 },
-    { name: 'Raka', email: 'raka@email.com', role: 'Member', transactions: 6, spent: 600_000 },
-  ] satisfies WalletMember[],
 }
-
-/** Family members who can still be added to a family wallet. */
-export const memberCandidates = [
-  { email: 'utami@uangku.com', status: 'Admin' },
-  { email: 'ahsan@uangku.com', status: 'Member' },
-  { email: 'akhan@uangku.com', status: 'Member' },
-  { email: 'ikhsan@uangku.com', status: 'Pending' },
-]

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
 import OraPageHeader from '@/core/layout/OraPageHeader.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
@@ -100,6 +100,37 @@ function showWallet(id: string) {
 
         <template v-else>
           <WalletTotalCard :wallets="wallets.list" />
+
+          <div
+            v-if="wallets.familyStatus === 'locked' || wallets.familyStatus === 'error'"
+            role="status"
+            class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
+          >
+            <span class="flex-1 text-body-medium text-on-surface-variant">
+              {{
+                wallets.familyStatus === 'locked'
+                  ? 'Family wallets show once your family is open. They are not in this total.'
+                  : "Couldn't load the family wallets. They are not in this total."
+              }}
+            </span>
+            <OraButton
+              v-if="wallets.familyStatus === 'locked'"
+              :as="RouterLink"
+              :to="{ name: 'family' }"
+              variant="tonal"
+              size="s"
+            >
+              Open family
+            </OraButton>
+            <OraButton v-else variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
+          </div>
+          <p
+            v-else-if="wallets.familyStatus === 'loading'"
+            role="status"
+            class="text-body-medium text-on-surface-variant"
+          >
+            Loading family wallets…
+          </p>
 
           <div class="flex flex-wrap items-center gap-3 max-sm:flex-col max-sm:items-stretch">
             <OraSearchField

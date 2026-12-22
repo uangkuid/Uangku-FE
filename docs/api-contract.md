@@ -347,8 +347,8 @@ dan tidak memanggil method library di bawah ini secara langsung.
 | Undangan (pengundang) | `createFamilyInvite`, `familyInviteCode`, `familyInviteQrFrame` | `createInvite` |
 | Undangan (penerima) | `parseFamilyInviteQr`, `openFamilyInvitePreview`, `openFamilyInviteSecret`, `normalizeFamilyInviteCode` | `readInvite`, `joinWithQr`, `joinWithCode` |
 | Nama anggota | `openFamilyMemberName(familyKey, memberId, revision, envelope, adminIds, signerKeys)` | `getMembers`, `refreshOwnName` |
-| Buka data family | `openFamilyEnvelope(familyKey, envelope, context, writerSignKey)` | nama family (`getFamily`); wallet dan transaksi family belum |
-| Segel data family | `sealEnvelope(session, userId, familyKey.publicKeyBase64, context, plaintext)` | `setDisplayName`; wallet dan transaksi family belum |
+| Buka data family | `openFamilyEnvelope(familyKey, envelope, context, writerSignKey)` | nama family (`getFamily`), wallet family; transaksi family belum |
+| Segel data family | `sealEnvelope(session, userId, familyKey.publicKeyBase64, context, plaintext)` | `setDisplayName`, wallet family; transaksi family belum |
 | Safety number | `keyFingerprint(publicKey, signPublicKey)` | `memberSafetyNumber` |
 
 Aturan yang dijaga core:
@@ -716,7 +716,7 @@ Diverifikasi dari kode BE, 1 Des 2026:
 ```
 `type`: `personal` | `family`. `status`: `active` | `inactive`. `amount` adalah **saldo awal**, bukan
 saldo terkini (lihat snapshot). `name` dan `amount` disegel untuk `revision` wallet (§3.3). Item
-juga menyertakan `family_id`, `key_version`, dan `role` (belum dipakai web), tetapi **tidak** saldo
+juga menyertakan `family_id`, `key_version`, dan `role` (role wallet; dipakai web untuk wallet family), tetapi **tidak** saldo
 terkini.
 
 #### `POST /wallet` 🔒
@@ -737,12 +737,11 @@ Body `{ "id": "<UUID buatan klien>", "name": "<envelope>", "amount": "<envelope 
 | `GET /wallet/{id}/snapshot` | wallet member | — | snapshot terakhir atau `null` |
 | `GET /wallet/{id}/transaction` | wallet member | — | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=` |
 
-Web client memakai `POST /wallet`, `PUT /wallet/{id}` dan `POST /wallet/{id}/status` hanya untuk wallet
-pribadi (nama dan saldo awal `"0"` di-seal ke public key user dan ditandatangani user). Rename
-menyegel ulang saldo awal yang sudah dibuka untuk revisi berikutnya; wallet yang saldo awalnya tidak
-terbuka tidak bisa di-rename. Kalau dibalas `409`, web client membaca ulang wallet itu lalu mencoba
-sekali lagi. `PUT` untuk wallet family butuh
-`family_id` yang tidak ada di item list, jadi belum dipakai. BE tidak punya `GET /wallet/{id}`: halaman
+Web client memakai `POST /wallet`, `PUT /wallet/{id}` dan `POST /wallet/{id}/status` untuk wallet pribadi
+dan family (wallet family: `family_id` + `key_version`, hanya wallet admin), serta `GET`/`POST
+/wallet/{id}/member` untuk wallet family. `PUT` menyegel ulang saldo awal yang sudah dibuka untuk revisi
+berikutnya; wallet yang saldo awalnya tidak terbuka tidak bisa di-rename. Kalau dibalas `409`, web client
+membuka ulang key family (bila wallet family), membaca ulang wallet itu, lalu mencoba sekali lagi. BE tidak punya `GET /wallet/{id}`: halaman
 detail `/wallets/:id` mencari wallet di list yang sudah dibaca (diverifikasi dari `routes/api.php`,
 3 Des 2026).
 

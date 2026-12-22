@@ -6,22 +6,45 @@ import { ApiError } from '@/core/network/ApiError'
 import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 
 function mountSheet(
-  props: { personalOnly?: boolean } = {},
+  props: { personalOnly?: boolean; defaultFamily?: boolean } = {},
   create = vi.fn<(name: string) => Promise<{ id: string; name: string }>>(async (name) => ({
     id: 'w-new',
     name,
   })),
+  shareWith: string | null = null,
 ) {
-  const wallets = { nameError: () => '', create } as unknown as WalletEditor
+  const wallets = { shareWith, nameError: () => '', create } as unknown as WalletEditor
   return { create, wrapper: mount(WalletCreateSheet, { props: { ...props, wallets } }) }
 }
 
 describe('WalletCreateSheet', () => {
-  it('shows the family wallet as coming soon, and cannot switch it on', () => {
+  it('offers no family wallet to someone who cannot make one', () => {
     const { wrapper } = mountSheet()
 
-    expect(wrapper.text()).toContain('Family Wallet')
-    expect(wrapper.get('[role="switch"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).not.toContain('Family Wallet')
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+  })
+
+  it('makes a family wallet when the switch is on', async () => {
+    const { create, wrapper } = mountSheet({}, undefined, 'Oratakashi Family')
+    expect(wrapper.text()).toContain('For Oratakashi Family.')
+
+    await wrapper.get('[role="switch"]').trigger('click')
+    await wrapper.get('input').setValue('House')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledWith('House', true)
+  })
+
+  it('starts as a family wallet when opened from the family', async () => {
+    const { create, wrapper } = mountSheet({ defaultFamily: true }, undefined, 'Oratakashi Family')
+
+    await wrapper.get('input').setValue('House')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledWith('House', true)
   })
 
   it('does not mention a family wallet while the family is out of reach', () => {
@@ -38,7 +61,7 @@ describe('WalletCreateSheet', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(create).toHaveBeenCalledWith('Savings')
+    expect(create).toHaveBeenCalledWith('Savings', false)
     expect(wrapper.text()).toContain('Wallet “Savings” created')
   })
 

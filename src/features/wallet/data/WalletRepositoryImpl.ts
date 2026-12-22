@@ -1,9 +1,12 @@
-import { EnvelopeContextInput, type UnlockedSession } from '@uangku/core-crypto'
+import { EnvelopeContextInput, type FamilyKey, type UnlockedSession } from '@uangku/core-crypto'
+import { familyKeyring } from '@/core/crypto/familyKeyring'
+import { keyPins, type KeyPinStore } from '@/core/crypto/keyPins'
 import { keyring } from '@/core/crypto/keyring'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
 import { ApiError } from '@/core/network/ApiError'
 import { fetchAllPages } from '@/core/network/pagination'
 import type { UserWallet } from '../domain/model/UserWallet'
+import type { WalletMember } from '../domain/model/WalletMember'
 import type { WalletRepository } from '../domain/WalletRepository'
 import type { WalletDto } from './remote/dto'
 import { toUserWallet } from './remote/mappers'
@@ -18,18 +21,31 @@ interface Owner {
   userId: string
 }
 
-/** What a rename needs that the domain model does not carry: the revision and the starting amount. */
+/** What a rename needs that the domain model does not carry. */
 interface WalletState {
+  /** Null for a personal wallet. */
+  familyId: string | null
   revision: number
   /** The starting amount's plaintext, sealed again on every update; null when it did not open. */
   amount: string | null
 }
+
+/** An envelope that does not open, or was not asked for. */
+const NOTHING: Opened = { text: null }
 
 /** Envelope contexts (`docs/api-contract.md` §3.3): a wallet is its own scope. */
 const walletContext = (id: string, field: 'name' | 'amount', revision: number) =>
   new EnvelopeContextInput('wallets', id, field, id, revision)
 const snapshotContext = (walletId: string, revision: number) =>
   new EnvelopeContextInput('wallet_snapshots', walletId, 'balance', walletId, revision)
+
+/** An opened envelope; `unverified` when nobody this device trusts vouches for its writer. */
+interface Opened {
+  text: string | null
+  unverified?: boolean
+}
+
+type Open = (envelope: string, context: EnvelopeContextInput) => Promise<Opened>
 
 export class WalletRepositoryImpl implements WalletRepository {
   /** Per wallet id, as last read or written by this page. */
@@ -43,6 +59,12 @@ export class WalletRepositoryImpl implements WalletRepository {
   /** The owner these maps describe: another account starts them over. */
   private mapsOwner: string | null = null
 
+  constructor(
+    /** Reads the family's current key again into `familyKeyring`. */
+    private readonly reopenFamilyKey: (familyId: string) => Promise<unknown>,
+    private readonly pins: KeyPinStore = keyPins,
+  ) {}
+
   /**
    * Every personal wallet with its current balance: the last snapshot's, or the starting balance
    * while there is no snapshot (§4.10). One wallet that does not open comes back with nulls rather
@@ -53,36 +75,57 @@ export class WalletRepositoryImpl implements WalletRepository {
     const owner = this.owner()
 
     // A sign-out or another account changes the keys: no further request is made for this read.
-    const dtos = await fetchAllPages((page) => {
-      checkOwner(owner)
-      return walletApi.list(page)
-    })
-    checkOwner(owner)
+    const dtos = await this.list(owner)
+    return this.openAll(dtos, async (envelope, context) => ({
+      text: await open(owner, envelope, context),
+    }))
+  }
+
+  /**
+   * Like `getWallets`, for the family's wallets the user was added to. What another member wrote opens
+   * only when their keys are verified on this device (`keyPins`).
+   */
+  async getFamilyWallets(familyId: string): Promise<UserWallet[]> {
+    const owner = this.owner()
+    // The list must not hold another family's wallets, whatever the server answers.
+    const dtos = (await this.list(owner, familyId)).filter((dto) => dto.family_id === familyId)
+    if (!dtos.length) return []
+    const key = await this.familyKey(owner, familyId, dtos[0]!.key_version)
+    return this.openAll(dtos, (envelope, context) =>
+      this.openFromFamily(owner, key, envelope, context),
+    )
+  }
+
+  private async openAll(dtos: WalletDto[], openEnvelope: Open): Promise<UserWallet[]> {
     const results = await Promise.allSettled(
       dtos.map(async (dto) => {
         const snapshot = (await walletApi.snapshot(dto.id)).data
         const fresh = this.raise(this.highestWallet, dto.id, dto.revision)
-        const [name, amount, snapshotBalance] = await Promise.all([
-          fresh ? open(owner, dto.name, walletContext(dto.id, 'name', dto.revision)) : null,
-          fresh ? open(owner, dto.amount, walletContext(dto.id, 'amount', dto.revision)) : null,
+        const [openedName, openedAmount, openedBalance] = await Promise.all([
+          fresh ? openEnvelope(dto.name, walletContext(dto.id, 'name', dto.revision)) : NOTHING,
+          fresh ? openEnvelope(dto.amount, walletContext(dto.id, 'amount', dto.revision)) : NOTHING,
           snapshot && this.raise(this.highestSnapshot, dto.id, snapshot.revision)
-            ? open(owner, snapshot.balance, snapshotContext(dto.id, snapshot.revision))
-            : null,
+            ? openEnvelope(snapshot.balance, snapshotContext(dto.id, snapshot.revision))
+            : NOTHING,
         ])
+        const name = openedName.text
+        const amount = openedAmount.text
+        const unverified = [openedName, openedAmount, openedBalance].some((item) => item.unverified)
         // A rename or another read may have seen a newer revision while these were opening: what
         // was opened is then out of date, and is neither kept nor shown.
         const current = fresh && this.isCurrent(this.highestWallet, dto.id, dto.revision)
-        if (current) this.states.set(dto.id, { revision: dto.revision, amount })
+        const familyId = dto.family_id ?? null
+        if (current) this.states.set(dto.id, { familyId, revision: dto.revision, amount })
         if (snapshot) {
           const balance = this.isCurrent(this.highestSnapshot, dto.id, snapshot.revision)
-            ? snapshotBalance
+            ? openedBalance.text
             : null
-          return toUserWallet(dto, current ? name : null, balance)
+          return toUserWallet(dto, current ? name : null, balance, unverified)
         }
         // No snapshot although one was seen before: the server is holding it back, and the
         // starting balance would show an older amount as the current one.
         const balance = current && !this.highestSnapshot.has(dto.id) ? amount : null
-        return toUserWallet(dto, current ? name : null, balance)
+        return toUserWallet(dto, current ? name : null, balance, unverified)
       }),
     )
     const failed = results.find((result) => result.status === 'rejected')
@@ -91,28 +134,39 @@ export class WalletRepositoryImpl implements WalletRepository {
   }
 
   /**
-   * Seals the name and the starting balance to the user's own public key, so that the server only
-   * ever holds ciphertext, and keeps the plaintext it already knows rather than reading it back.
-   * The id is made here because it is part of what the envelopes are sealed for.
+   * Seals the name and the starting balance to the user's own public key, or the family's, so that the
+   * server only ever holds ciphertext, and keeps the plaintext it already knows rather than reading it
+   * back. The id is made here because it is part of what the envelopes are sealed for.
    */
-  async createWallet(name: string): Promise<UserWallet> {
+  async createWallet(name: string, familyId?: string): Promise<UserWallet> {
     const owner = this.owner()
     const id = crypto.randomUUID()
-    const [sealedName, sealedAmount] = await Promise.all([
-      seal(owner, name, walletContext(id, 'name', 1)),
-      seal(owner, STARTING_BALANCE, walletContext(id, 'amount', 1)),
-    ])
-    // The request takes the access token of whoever is signed in when it goes out: never send
-    // ciphertext sealed to another account's key under this one's token.
-    checkOwner(owner)
-    const created = (await walletApi.create({ id, name: sealedName, amount: sealedAmount })).data
-    this.states.set(created.id, { revision: created.revision, amount: STARTING_BALANCE })
+    const created = await this.retryAfterRotation(familyId ?? null, async () => {
+      const to = await this.recipient(owner, familyId ?? null)
+      const [sealedName, sealedAmount] = await Promise.all([
+        seal(owner, name, walletContext(id, 'name', 1), to.publicKey),
+        seal(owner, STARTING_BALANCE, walletContext(id, 'amount', 1), to.publicKey),
+      ])
+      // The request takes the access token of whoever is signed in when it goes out: never send
+      // ciphertext sealed to another account's key under this one's token.
+      checkOwner(owner)
+      return (await walletApi.create({ id, name: sealedName, amount: sealedAmount, ...to.body }))
+        .data
+    })
+    this.states.set(created.id, {
+      familyId: familyId ?? null,
+      revision: created.revision,
+      amount: STARTING_BALANCE,
+    })
     this.raise(this.highestWallet, created.id, created.revision)
     return {
       id: created.id,
       name,
       balance: 0,
-      family: false,
+      family: familyId !== undefined,
+      // Whoever makes a wallet is its admin.
+      canManage: true,
+      unverified: false,
       sleeping: false,
       createdAt: new Date().toISOString(),
     }
@@ -120,8 +174,8 @@ export class WalletRepositoryImpl implements WalletRepository {
 
   /**
    * Both envelopes are bound to the wallet's revision, so a rename seals the starting amount again
-   * for the next one. When another device got there first (409), the wallet is read again and the
-   * rename is tried once more on top of it.
+   * for the next one. When another device got there first, or the family rotated its key (409), the
+   * wallet is read again and the rename is tried once more on top of it.
    */
   async renameWallet(id: string, name: string): Promise<void> {
     const owner = this.owner()
@@ -129,7 +183,9 @@ export class WalletRepositoryImpl implements WalletRepository {
       await this.rename(owner, id, name)
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error
-      await this.reload(owner, id)
+      const familyId = this.states.get(id)?.familyId ?? null
+      if (familyId) await this.reopenFamilyKey(familyId)
+      await this.reload(owner, id, familyId)
       await this.rename(owner, id, name)
     }
   }
@@ -138,33 +194,136 @@ export class WalletRepositoryImpl implements WalletRepository {
     await walletApi.setStatus(id, { status: sleeping ? 'inactive' : 'active' })
   }
 
+  async getMembers(walletId: string): Promise<WalletMember[]> {
+    const owner = this.owner()
+    const members = await fetchAllPages((page) => {
+      checkOwner(owner)
+      return walletApi.members(walletId, page)
+    })
+    checkOwner(owner)
+    return members.map((dto) => ({
+      userId: dto.id,
+      admin: dto.role === 'Admin',
+      avatar: dto.avatar,
+    }))
+  }
+
+  async addMember(walletId: string, userId: string): Promise<void> {
+    await walletApi.addMember(walletId, { user_id: userId })
+  }
+
   private async rename(owner: Owner, id: string, name: string) {
     const state = this.states.get(id)
     // Without the starting amount's plaintext, renaming would make it unreadable for good.
     if (!state || state.amount === null) throw new Error('The wallet is not open')
     const revision = state.revision + 1
+    const to = await this.recipient(owner, state.familyId)
     const [sealedName, sealedAmount] = await Promise.all([
-      seal(owner, name, walletContext(id, 'name', revision)),
-      seal(owner, state.amount, walletContext(id, 'amount', revision)),
+      seal(owner, name, walletContext(id, 'name', revision), to.publicKey),
+      seal(owner, state.amount, walletContext(id, 'amount', revision), to.publicKey),
     ])
     checkOwner(owner)
-    await walletApi.rename(id, { name: sealedName, amount: sealedAmount, revision })
-    this.states.set(id, { revision, amount: state.amount })
+    await walletApi.rename(id, { name: sealedName, amount: sealedAmount, revision, ...to.body })
+    this.states.set(id, { familyId: state.familyId, revision, amount: state.amount })
     this.raise(this.highestWallet, id, revision)
   }
 
   /** Reads one wallet's current revision and starting amount again (there is no single-wallet read). */
-  private async reload(owner: Owner, id: string) {
-    const dtos = await fetchAllPages((page) => {
-      checkOwner(owner)
-      return walletApi.list(page)
-    })
+  private async reload(owner: Owner, id: string, familyId: string | null) {
+    const dtos = await this.list(owner, familyId ?? undefined)
     const dto: WalletDto | undefined = dtos.find((item) => item.id === id)
     if (!dto || !this.raise(this.highestWallet, id, dto.revision)) {
       throw new Error('The wallet changed and could not be read again')
     }
-    const amount = await open(owner, dto.amount, walletContext(id, 'amount', dto.revision))
-    this.states.set(id, { revision: dto.revision, amount })
+    const context = walletContext(id, 'amount', dto.revision)
+    const amount = familyId
+      ? (
+          await this.openFromFamily(
+            owner,
+            await this.familyKey(owner, familyId, dto.key_version),
+            dto.amount,
+            context,
+          )
+        ).text
+      : await open(owner, dto.amount, context)
+    this.states.set(id, { familyId, revision: dto.revision, amount })
+  }
+
+  private async list(owner: Owner, familyId?: string): Promise<WalletDto[]> {
+    const dtos = await fetchAllPages((page) => {
+      checkOwner(owner)
+      return walletApi.list(page, familyId)
+    })
+    checkOwner(owner)
+    return dtos
+  }
+
+  /** The family's open key, read again when the server's wallets are sealed to another version. */
+  private async familyKey(
+    owner: Owner,
+    familyId: string,
+    keyVersion?: number | null,
+  ): Promise<FamilyKey> {
+    let key = familyKeyring.get(familyId)
+    if (!key || (keyVersion != null && key.keyVersion !== keyVersion)) {
+      await this.reopenFamilyKey(familyId)
+      checkOwner(owner)
+      key = familyKeyring.get(familyId)
+    }
+    if (!key) throw new Error('The family key is not open')
+    return key
+  }
+
+  /** Whom a write is sealed to, and what the request says about it. */
+  private async recipient(owner: Owner, familyId: string | null) {
+    if (!familyId) return { publicKey: owner.session.publicKeyBase64, body: {} }
+    const key = await this.familyKey(owner, familyId)
+    return {
+      publicKey: key.publicKeyBase64,
+      body: { family_id: familyId, key_version: key.keyVersion },
+    }
+  }
+
+  /** A 409 for a family write can mean the key rotated: it is read again and the write tried once. */
+  private async retryAfterRotation<T>(familyId: string | null, write: () => Promise<T>) {
+    try {
+      return await write()
+    } catch (error) {
+      if (!familyId || !(error instanceof ApiError) || error.status !== 409) throw error
+      await this.reopenFamilyKey(familyId)
+      return write()
+    }
+  }
+
+  /**
+   * A family envelope, opened only when its writer is the user or someone whose signing key was
+   * verified on this device: the family's public key is no secret, so anyone could seal to it.
+   */
+  private async openFromFamily(
+    owner: Owner,
+    key: FamilyKey,
+    envelope: string,
+    context: EnvelopeContextInput,
+  ): Promise<Opened> {
+    try {
+      const library = uangkuCrypto()
+      const writer = await library.envelopeSigner(envelope)
+      const signKeys =
+        writer === owner.userId
+          ? [owner.session.signPublicKeyBase64]
+          : this.pins.signKeysOf(owner.userId, writer)
+      for (const signKey of signKeys) {
+        try {
+          return { text: await library.openFamilyEnvelope(key, envelope, context, signKey) }
+        } catch (error) {
+          // A writer who reset their password has several keys; one of them must have signed.
+          if ((error as { code?: unknown }).code !== 'SIGNATURE_INVALID') return NOTHING
+        }
+      }
+      return { text: null, unverified: true }
+    } catch {
+      return NOTHING
+    }
   }
 
   /** Records `revision` for `id` and tells whether it is at least the highest seen so far. */
@@ -200,10 +359,14 @@ function checkOwner(owner: Owner) {
   if (keyring.session !== owner.session || !keyring.isUnlocked) throw new Error('The keys changed')
 }
 
-/** Seals to the user's own public key and signs as them. */
-function seal(owner: Owner, plaintext: string, context: EnvelopeContextInput): Promise<string> {
-  const { session, userId } = owner
-  return uangkuCrypto().sealEnvelope(session, userId, session.publicKeyBase64, context, plaintext)
+/** Seals to `publicKey` (the user's own or their family's) and signs as the user. */
+function seal(
+  owner: Owner,
+  plaintext: string,
+  context: EnvelopeContextInput,
+  publicKey: string,
+): Promise<string> {
+  return uangkuCrypto().sealEnvelope(owner.session, owner.userId, publicKey, context, plaintext)
 }
 
 /**

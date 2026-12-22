@@ -1,6 +1,6 @@
 # Plan: fitur Family dengan data real
 
-Status: plan disetujui (16 Des 2026). **Fase 1 selesai** (PR #19, `feat/family-real-data`); **fase 2 selesai** (branch `feat/family-create`, bertumpuk di atas fase 1); **fase 3 selesai** (branch `feat/family-page`, bertumpuk di atas fase 2); fase 4 dan seterusnya belum. Keputusan scope ada di §2. Dasar: `docs/api-contract.md` §3.4, §4.12, §5.6, §7; kode `features/family`; backend `Uangku-BE` (`routes/api.php`, `docs/family-membership.md`); `@uangku/core-crypto`.
+Status: plan disetujui (16 Des 2026). **Fase 1 selesai** (PR #19, `feat/family-real-data`); **fase 2 selesai** (branch `feat/family-create`, bertumpuk di atas fase 1); **fase 3 selesai** (branch `feat/family-page`, bertumpuk di atas fase 2); fase 4 dan 5 selesai; fase 6 dan 7 belum. Keputusan scope ada di §2. Dasar: `docs/api-contract.md` §3.4, §4.12, §5.6, §7; kode `features/family`; backend `Uangku-BE` (`routes/api.php`, `docs/family-membership.md`); `@uangku/core-crypto`.
 
 ## 1. Kondisi sekarang
 
@@ -69,11 +69,13 @@ Bentuk sederhana untuk layar yang belum ada di desain: daftar anggota di `Family
 - Catatan hasil 4a: QR digambar `QrCode.vue` dengan `qrcode-generator` (SVG path, tanpa gambar/`data:` karena CSP). `InviteMemberSheet` hanya untuk admin dan hanya saat family `ready`; Secret Key opsional dan tidak disimpan. Gabung dengan kode ketik langsung `joinWithCode` (kode tidak punya pratinjau, jadi `FamilyInvitationPage` dan `FamilyJoinKitPage` tidak dipakai; keduanya menunggu 4b untuk pratinjau QR). Setelah gabung, semua hasil menuju `/family`: terbuka, atau terkunci (masukkan Secret Key / tunggu admin). Diuji end-to-end di Chrome dengan dua akun terhadap backend asli: undang, gabung, Verify, Give key, Verify admin, lalu family terbuka. Temuan di jalan: tombol Invite tampil untuk anggota biasa dan header menulis "0 members" saat terkunci (keduanya diperbaiki); daftar anggota owner tidak ikut berubah saat orang lain gabung, jadi dibaca ulang saat sheet undangan ditutup (belum ada pembaruan otomatis).
 - Catatan hasil 4b: kamera dibaca dengan `jsqr` (tanpa worker, aman untuk CSP) dan baru dibuka setelah pengguna menekan "Allow camera". "Upload QR image" di desain tidak dibuat: kode di QR hanya berlaku 30–60 detik. QR yang membawa Secret Key berlanjut ke Family Kit. Diuji e2e dengan kamera tiruan (Chromium); kamera fisik belum diuji. Dari HP lewat IP LAN tidak bisa (kamera butuh secure context).
 
-### Fase 5: wallet family
+### Fase 5: wallet family, selesai
 - `WalletRepositoryImpl`: baca `GET /wallet?family_id=` (BE sudah memfilter, 403 bila bukan anggota), buka nama/saldo dengan `familyKeyring` (`openFamilyEnvelope`), kirim `key_version`; saldo dari snapshot seperti wallet pribadi.
 - Buat wallet family (`POST /wallet` + `family_id`, disegel ke public key family) dan aktifkan `AddWalletTile`/switch di `WalletCreateSheet`; hanya admin. Rename/sleep family butuh `family_id` + `key_version`, tangani `409 key_version` (buka `my-key` ulang lalu segel ulang) dan `423`.
 - `wallets` store menggabungkan pribadi + family; `FamilyPage` dan Home memakai itu.
 - Daftar member wallet: tanpa nama dari BE (§7 no. 5), gabungkan dengan `display_name` family.
+
+- Catatan hasil: wallet family dibuka dengan key family; envelope tulisan anggota lain hanya dibuka bila key-nya sudah diverifikasi di perangkat ini (kalau tidak: "Unverified wallet"). Wallet baru hanya bisa diakses pembuatnya, jadi **menambah anggota wallet** ikut dibuat (tab Member di halaman wallet); **mengeluarkan** anggota wallet belum (fase 6). Kartu "Spending by member" dan undangan lewat email di tab Member (prototype) dihapus. Form transaksi baru tetap menawarkan wallet family seperti desain, tapi belum ada transaksi yang dikirim. Diuji dengan library asli dan backend tiruan (`familyFlow.spec.ts`); belum diuji ke backend asli.
 
 ### Fase 6: aksi admin
 Belum ada di data layer: `leave`, `revoke` anggota, tambah/cabut admin, ganti nama family (`PUT /family/{id}`). Tambahkan di repository/use case/DTO, lalu UI: tombol "Edit family", keluarkan anggota (**revoke dulu, lalu rotasi**; `rotateFamilyKey` dengan progres), `changeSecretKey` dengan Kit baru, `abortRotation` dengan konfirmasi.

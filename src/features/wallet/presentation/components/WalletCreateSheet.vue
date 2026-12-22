@@ -9,13 +9,14 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
-import { familyData } from '@/features/family/data/prototype/family'
 import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 
 const props = defineProps<{
-  /** Personal wallets only: no family, or its key not entered yet, so a family wallet is not offered. */
+  /** A family wallet is not offered: the screen shows nothing of the family's. */
   personalOnly?: boolean
-  /** The list the new wallet joins: the backend's or the prototype's. */
+  /** Starts with the family switch on. */
+  defaultFamily?: boolean
+  /** The list the new wallet joins. */
   wallets: WalletEditor
 }>()
 
@@ -37,10 +38,17 @@ const failure = ref('')
 /** The wallet this sheet created, while its confirmation is up. */
 const created = ref<{ id: string; message: string }>()
 
-const error = computed(() => (tried.value ? props.wallets.nameError(name.value) : ''))
+const wantsFamily = ref(props.defaultFamily ?? false)
+/** Null when the user cannot make a family wallet: the switch is then not offered. */
+const shareWith = computed(() => (props.personalOnly ? null : props.wallets.shareWith))
+const family = computed(() => shareWith.value !== null && wantsFamily.value)
+
+const error = computed(() =>
+  tried.value ? props.wallets.nameError(name.value, undefined, family.value) : '',
+)
 
 // A further change starts another wallet.
-watch(name, () => {
+watch([name, wantsFamily], () => {
   failure.value = ''
   if (!created.value) return
   created.value = undefined
@@ -52,10 +60,10 @@ async function save() {
   if (created.value || saving.value) return
   tried.value = true
   failure.value = ''
-  if (props.wallets.nameError(name.value)) return
+  if (props.wallets.nameError(name.value, undefined, family.value)) return
   saving.value = true
   try {
-    const wallet = await props.wallets.create(name.value)
+    const wallet = await props.wallets.create(name.value, family.value)
     // The name is the user's own again, not a duplicate of what was saved.
     tried.value = false
     created.value = { id: wallet.id, message: `Wallet “${wallet.name}” created` }
@@ -72,26 +80,24 @@ async function save() {
     <form :id="formId" class="flex flex-col gap-6 px-7 pt-2 pb-6" novalidate @submit.prevent="save">
       <p class="text-body-large text-on-surface-variant">Create a wallet to track your money.</p>
 
-      <WalletPreview :name="name.trim()" :balance="0" :family="false" />
+      <WalletPreview :name="name.trim()" :balance="0" :family="family" />
       <!-- Locked while saving, so that what is created is what the field still says. -->
       <WalletNameField v-model="name" :error="error" :disabled="saving" />
 
-      <!-- Family wallets need family keys, which the crypto library does not have yet. -->
+      <!-- Family admins only; the server refuses anyone else. -->
       <div
-        v-if="!personalOnly"
+        v-if="shareWith !== null"
         class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"
       >
         <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span :id="familyLabelId" class="text-title-small font-semibold text-on-surface/38">
-            Family Wallet
-          </span>
+          <span :id="familyLabelId" class="text-title-small font-semibold">Family Wallet</span>
           <span :id="familyHintId" class="text-body-small text-on-surface-variant">
-            Sharing a wallet with {{ familyData.name }} is coming soon.
+            For {{ shareWith }}. Only you can open it until you add members.
           </span>
         </span>
         <OraSwitch
-          :model-value="false"
-          disabled
+          v-model="wantsFamily"
+          :disabled="saving"
           :aria-labelledby="familyLabelId"
           :aria-describedby="familyHintId"
         />

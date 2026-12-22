@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
@@ -24,6 +24,7 @@ import OraPageShell from '@/core/layout/OraPageShell.vue'
 import ShapeBlob from '@/core/designsystem/shapes/ShapeBlob.vue'
 import TransactionRow from '@/features/transaction/presentation/components/TransactionRow.vue'
 import AddWalletTile from '@/features/wallet/presentation/components/AddWalletTile.vue'
+import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
 import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
@@ -45,6 +46,13 @@ const invite = useOverlay()
 const familyKey = useOverlay()
 const verifyGranter = useOverlay()
 const ownNumber = useOverlay()
+const createWallet = useOverlay()
+const router = useRouter()
+
+function showWallet(id: string) {
+  createWallet.close()
+  router.push({ name: 'wallet', params: { id } })
+}
 
 const family = useFamilyStore()
 void family.load()
@@ -76,7 +84,13 @@ const MASK = 'Rp ••••••'
 const amount = (value: number) => (hidden.value ? MASK : formatRupiah(value))
 
 const shared = computed(() => wallets.list.filter((wallet) => wallet.family))
-const total = computed(() => shared.value.reduce((sum, wallet) => sum + wallet.balance, 0))
+/** Null until the family's wallets are read: a zero would read as the balance. */
+const total = computed(() =>
+  wallets.familyStatus === 'ready'
+    ? shared.value.reduce((sum, wallet) => sum + wallet.balance, 0)
+    : null,
+)
+const unverifiedWallets = computed(() => shared.value.some((wallet) => wallet.unverified))
 const { week, topTransactions } = familyData
 
 /* The name only shows when it opened and its writer is trusted here (`name.state`). */
@@ -220,7 +234,7 @@ const avatarColors = [
             <div class="flex items-center gap-2">
               <OraMaskedAmount
                 class="font-display text-headline-large font-bold tabular-nums sm:text-display-medium sm:font-bold"
-                :value="formatRupiah(total)"
+                :value="total === null ? 'Rp …' : formatRupiah(total)"
                 :mask="MASK"
                 :masked="hidden"
               />
@@ -271,11 +285,28 @@ const avatarColors = [
             <div class="flex flex-col gap-0.5">
               <h2 id="wallets-title" class="text-title-large font-semibold">Wallets</h2>
               <span class="text-body-medium text-on-surface-variant">
-                Shared wallets everyone in the family can add to.
+                The family wallets you have been added to.
               </span>
             </div>
             <OraButton :as="RouterLink" :to="{ name: 'wallets' }" variant="text">See all</OraButton>
           </div>
+          <OraBanner v-if="unverifiedWallets" tone="warning" role="status">
+            Some wallets were written by someone you haven't verified yet. Verify the members above
+            to read them.
+          </OraBanner>
+          <p
+            v-if="wallets.familyStatus === 'loading'"
+            role="status"
+            class="text-body-medium text-on-surface-variant"
+          >
+            Loading family wallets…
+          </p>
+          <p
+            v-else-if="wallets.familyStatus === 'ready' && !shared.length && !wallets.shareWith"
+            class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-medium text-on-surface-variant"
+          >
+            No family wallet yet. One shows here once its admin adds you.
+          </p>
           <!-- On a phone the wallets form a row that is swiped sideways. -->
           <ul
             class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3 max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none]"
@@ -294,7 +325,11 @@ const avatarColors = [
                 </span>
                 <span class="flex flex-col gap-0.5">
                   <span class="text-label-medium text-on-surface-variant">{{ wallet.kind }}</span>
+                  <span v-if="wallet.unreadable" class="text-body-medium text-on-surface-variant">
+                    Can't be opened on this device
+                  </span>
                   <OraMaskedAmount
+                    v-else
                     class="font-display text-headline-small font-bold whitespace-nowrap tabular-nums max-sm:text-title-large max-sm:font-bold"
                     :value="formatRupiah(wallet.balance)"
                     :mask="MASK"
@@ -303,17 +338,21 @@ const avatarColors = [
                 </span>
               </RouterLink>
             </li>
-            <li class="flex max-sm:w-52 max-sm:flex-none">
-              <!-- Off until `@uangku/core-crypto` can make family keys: it would make a personal wallet. -->
-              <AddWalletTile label="Add family wallet" class="max-sm:min-h-0" disabled />
+            <!-- Family admins only; the server refuses anyone else. -->
+            <li v-if="wallets.shareWith" class="flex max-sm:w-52 max-sm:flex-none">
+              <AddWalletTile
+                label="Add family wallet"
+                class="max-sm:min-h-0"
+                @click="createWallet.open()"
+              />
             </li>
           </ul>
           <div
-            v-if="wallets.status === 'error'"
+            v-if="wallets.familyStatus === 'error'"
             class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
           >
             <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
-              Couldn't load your wallets
+              Couldn't load the family wallets
             </span>
             <OraButton variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
           </div>
@@ -397,5 +436,14 @@ const avatarColors = [
   </OraOverlay>
   <OraOverlay>
     <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />
+  </OraOverlay>
+  <OraOverlay>
+    <WalletCreateSheet
+      v-if="createWallet.isOpen"
+      default-family
+      :wallets="wallets"
+      @close="createWallet.close()"
+      @show="showWallet"
+    />
   </OraOverlay>
 </template>

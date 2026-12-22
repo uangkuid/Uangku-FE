@@ -4,6 +4,7 @@ import type {
   CreateWalletRequest,
   RenameWalletRequest,
   WalletDto,
+  WalletMemberDto,
   WalletSnapshotDto,
   WalletStatusRequest,
 } from './dto'
@@ -12,9 +13,18 @@ const walletPath = (walletId: string) => `/wallet/${encodeURIComponent(walletId)
 
 /** The wallet endpoints, like a Retrofit service interface. */
 export const walletApi = {
-  /** Personal wallets only: with any `family_id` the backend lists every wallet (§7 B15). */
-  list(page: number) {
-    return apiRequest<WalletDto[]>(`/wallet?page=${page}`)
+  /** The personal wallets, or with `familyId` that family's wallets the user has access to. */
+  list(page: number, familyId?: string) {
+    const family = familyId ? `&family_id=${encodeURIComponent(familyId)}` : ''
+    return apiRequest<WalletDto[]>(`/wallet?page=${page}${family}`)
+  },
+
+  members(walletId: string, page: number) {
+    return apiRequest<WalletMemberDto[]>(`${walletPath(walletId)}/member?page=${page}`)
+  },
+
+  addMember(walletId: string, body: { user_id: string }) {
+    return apiRequest<null>(`${walletPath(walletId)}/member`, { method: 'POST', body })
   },
 
   /** The last snapshot, or null while the wallet has no transaction. */
