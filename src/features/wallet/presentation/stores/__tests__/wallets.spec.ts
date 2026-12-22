@@ -282,6 +282,37 @@ describe('wallets store with a family', () => {
     expect(store.list).toHaveLength(3)
   })
 
+  it('reads them again once the family opens after a failure', async () => {
+    familyDi.familyKeyUseCases.openFamilyKey.mockRejectedValueOnce(new Error('offline'))
+    const store = await loaded()
+    expect(store.familyStatus).toBe('error')
+
+    await useFamilyStore().reload()
+    await flushPromises()
+
+    expect(store.familyStatus).toBe('ready')
+    expect(store.list).toHaveLength(2)
+  })
+
+  it('keeps a wallet made while the family wallets were being read again', async () => {
+    uc.getFamilyWallets.mockResolvedValueOnce([{ ...shared('f-1', null), unverified: true }])
+    uc.createWallet.mockResolvedValue(shared('f-2', 'Trip'))
+    const store = await loaded()
+
+    let answer: (list: UserWallet[]) => void = () => {}
+    uc.getFamilyWallets.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    familyDi.familyMemberUseCases.getMembers.mockResolvedValueOnce([...MEMBERS])
+    await useFamilyStore().refreshMembers()
+    await flushPromises()
+    await store.create('Trip', true)
+    // The list was read before the wallet existed; the one read after it holds it.
+    uc.getFamilyWallets.mockResolvedValue([shared('f-1', 'House'), shared('f-2', 'Trip')])
+    answer([shared('f-1', 'House')])
+    await flushPromises()
+
+    expect(store.list.map((item) => item.name)).toEqual(['Cash', 'House', 'Trip'])
+  })
+
   it('forgets the family wallets when the family is left', async () => {
     const store = await loaded()
 

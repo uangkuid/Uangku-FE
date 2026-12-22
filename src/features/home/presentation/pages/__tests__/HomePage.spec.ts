@@ -153,6 +153,16 @@ describe('HomePage', () => {
     expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 8.000.000')
   })
 
+  it('calls the total partial when a wallet does not open', async () => {
+    const wrapper = mountHome({}, () =>
+      Promise.resolve([...WALLETS.slice(0, 1), { ...WALLETS[1]!, name: null, balance: null }]),
+    )
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Partial balance')
+    expect(wrapper.text()).not.toContain('Total balance')
+  })
+
   it('hides and shows the balances', async () => {
     const wrapper = mountHome()
     await flushPromises()

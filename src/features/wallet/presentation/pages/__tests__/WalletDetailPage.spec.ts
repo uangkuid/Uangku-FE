@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import WalletDetailPage from '../WalletDetailPage.vue'
 import { ApiError } from '@/core/network/ApiError'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
+import { fakeFamilyUseCases, MEMBERS } from '@/features/family/presentation/__tests__/fakeFamily'
 import { userWallet } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import type { WalletMember } from '@/features/wallet/domain/model/WalletMember'
@@ -100,6 +100,41 @@ describe('WalletDetailPage, a family wallet', () => {
 
     expect(document.body.textContent).toContain('Check your connection')
     expect(document.body.textContent).not.toContain('Failed to fetch')
+  })
+
+  it('does not add someone twice when the list could not be read after a failure', async () => {
+    const BUDI = { ...MEMBERS[1]!, userId: 'u3' }
+    family.familyMemberUseCases.getMembers.mockResolvedValue([...MEMBERS, BUDI])
+    await open()
+    uc.addMember.mockResolvedValueOnce().mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+    uc.getMembers.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+
+    button('Add member')!.click()
+    await flushPromises()
+    document.body.querySelectorAll<HTMLElement>('[role="option"]').forEach((item) => item.click())
+    await flushPromises()
+    button('Add 2')!.click()
+    await flushPromises()
+    button('Add 1')!.click()
+    await flushPromises()
+
+    expect(uc.addMember.mock.calls.map(([, userId]) => userId)).toEqual(['u2', 'u3', 'u3'])
+  })
+
+  it('keeps a reopened sheet open when an earlier add finishes', async () => {
+    await open()
+    let finish = () => {}
+    uc.addMember.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+    await pickUtami()
+    button('Cancel')!.click()
+    await flushPromises()
+    button('Add member')!.click()
+    await flushPromises()
+
+    finish()
+    await flushPromises()
+
+    expect(document.body.querySelector('[role="listbox"]')).not.toBeNull()
   })
 
   it('lets only the wallet admin add members', async () => {

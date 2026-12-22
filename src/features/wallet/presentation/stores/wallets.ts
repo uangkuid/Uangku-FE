@@ -36,6 +36,8 @@ export const useWalletsStore = defineStore('wallets', () => {
   /** Like `generation`, for the user's family. */
   let familyGeneration = 0
   let pending: Promise<void> | null = null
+  /** Counts the changes made here, so that a list read around one is read again. */
+  let writes = 0
   /** Counts the accounts seen, so that an answer for the previous one is dropped. */
   let generation = 0
 
@@ -67,7 +69,8 @@ export const useWalletsStore = defineStore('wallets', () => {
   watch(
     () => family.status,
     (now) => {
-      if (now === 'ready' && familyStatus.value === 'locked') void loadFamily()
+      // Also after a failure: a member verified since, say, lets the key open now.
+      if (now === 'ready' && ['locked', 'error'].includes(familyStatus.value)) void loadFamily()
     },
   )
 
@@ -108,8 +111,13 @@ export const useWalletsStore = defineStore('wallets', () => {
         familyStatus.value = family.status === 'locked' ? 'locked' : 'error'
         return
       }
-      const wallets = await walletUseCases.getFamilyWallets(id)
-      if (asked !== familyGeneration) return
+      let wallets
+      let before
+      do {
+        before = writes
+        wallets = await walletUseCases.getFamilyWallets(id)
+        if (asked !== familyGeneration) return
+      } while (before !== writes)
       list.value = [
         ...list.value.filter((wallet) => !wallet.family),
         ...wallets.map(toWalletAccount),
@@ -170,8 +178,12 @@ export const useWalletsStore = defineStore('wallets', () => {
     const familyId = shared ? session.user?.family?.id : undefined
     if (shared && !familyId) throw new Error('The user has no family.')
     const wallet = toWalletAccount(await walletUseCases.createWallet(name, familyId))
+    writes++
     if (asked === generation && (!shared || askedFamily === familyGeneration)) {
-      list.value.push(wallet)
+      // A read answered while the wallet was being made may hold it already.
+      const at = list.value.findIndex((other) => other.id === wallet.id)
+      if (at < 0) list.value.push(wallet)
+      else list.value[at] = wallet
     }
     return wallet
   }
@@ -179,6 +191,7 @@ export const useWalletsStore = defineStore('wallets', () => {
   async function rename(id: string, name: string): Promise<void> {
     const asked = generation
     await walletUseCases.renameWallet(id, name)
+    writes++
     const wallet = asked === generation ? local.find(id) : undefined
     if (wallet) {
       wallet.name = name.trim()
@@ -190,6 +203,7 @@ export const useWalletsStore = defineStore('wallets', () => {
   async function setSleeping(id: string, sleeping: boolean): Promise<void> {
     const asked = generation
     await walletUseCases.setWalletSleeping(id, sleeping)
+    writes++
     const wallet = asked === generation ? local.find(id) : undefined
     if (wallet) wallet.sleeping = sleeping
   }

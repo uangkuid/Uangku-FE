@@ -90,6 +90,7 @@ const total = computed(() =>
     ? shared.value.reduce((sum, wallet) => sum + wallet.balance, 0)
     : null,
 )
+const partialTotal = computed(() => shared.value.some((wallet) => wallet.unreadable))
 const unverifiedWallets = computed(() => shared.value.some((wallet) => wallet.unverified))
 const { week, topTransactions } = familyData
 
@@ -230,7 +231,9 @@ const avatarColors = [
             class="absolute -top-30 -right-15 size-80 text-tertiary-container opacity-45"
           />
           <div class="relative flex flex-col gap-2">
-            <span class="text-title-medium opacity-85">Total balance</span>
+            <span class="text-title-medium opacity-85">
+              {{ partialTotal ? 'Partial balance' : 'Total balance' }}
+            </span>
             <div class="flex items-center gap-2">
               <OraMaskedAmount
                 class="font-display text-headline-large font-bold tabular-nums sm:text-display-medium sm:font-bold"

@@ -230,11 +230,36 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
     await repository.addMember(made.id, utami.id)
     await keys.rotateFamilyKey(familyId, [utami.id])
 
+    // Both envelopes were sealed again to the new key, before anything else writes them.
+    as(utami)
+    await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: 'Uang Rumah', balance: 0, unverified: false },
+    ])
+    as(orata)
     await repository.renameWallet(made.id, 'Dapur')
 
     as(utami)
     await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
       { name: 'Dapur', balance: 0, unverified: false },
+    ])
+  })
+
+  it('reads the family wallets again when the key rotates between the list and the key', async () => {
+    await utamiJoins()
+    as(orata)
+    await wallets().createWallet('Uang Rumah', familyId)
+    familyKeyring.clear()
+    let rotated = false
+    const repository = new WalletRepositoryImpl(async (id) => {
+      if (!rotated) {
+        rotated = true
+        await keys.rotateFamilyKey(id, [utami.id])
+      }
+      await keys.openFamilyKey(id)
+    })
+
+    await expect(repository.getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: 'Uang Rumah', balance: 0 },
     ])
   })
 

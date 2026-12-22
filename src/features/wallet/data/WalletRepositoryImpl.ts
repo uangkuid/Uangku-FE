@@ -87,13 +87,27 @@ export class WalletRepositoryImpl implements WalletRepository {
    */
   async getFamilyWallets(familyId: string): Promise<UserWallet[]> {
     const owner = this.owner()
-    // The list must not hold another family's wallets, whatever the server answers.
-    const dtos = (await this.list(owner, familyId)).filter((dto) => dto.family_id === familyId)
-    if (!dtos.length) return []
-    const key = await this.familyKey(owner, familyId, dtos[0]!.key_version)
+    const { dtos, key } = await this.listFamily(owner, familyId)
+    if (!key) return []
     return this.openAll(dtos, (envelope, context) =>
       this.openFromFamily(owner, key, envelope, context),
     )
+  }
+
+  /**
+   * The family's wallets and the key they are sealed to. A rotation can commit between the list and
+   * the key: the list is then read once more, since neither version opens the other's envelopes.
+   */
+  private async listFamily(owner: Owner, familyId: string) {
+    for (let attempt = 1; ; attempt++) {
+      // The list must not hold another family's wallets, whatever the server answers.
+      const dtos = (await this.list(owner, familyId)).filter((dto) => dto.family_id === familyId)
+      if (!dtos.length) return { dtos, key: null }
+      const version = dtos[0]!.key_version
+      const key = await this.familyKey(owner, familyId, version)
+      if (version == null || key.keyVersion === version) return { dtos, key }
+      if (attempt === 2) throw new Error('The family key changed while its wallets were read')
+    }
   }
 
   private async openAll(dtos: WalletDto[], openEnvelope: Open): Promise<UserWallet[]> {
@@ -230,21 +244,16 @@ export class WalletRepositoryImpl implements WalletRepository {
 
   /** Reads one wallet's current revision and starting amount again (there is no single-wallet read). */
   private async reload(owner: Owner, id: string, familyId: string | null) {
-    const dtos = await this.list(owner, familyId ?? undefined)
+    const { dtos, key } = familyId
+      ? await this.listFamily(owner, familyId)
+      : { dtos: await this.list(owner), key: null }
     const dto: WalletDto | undefined = dtos.find((item) => item.id === id)
     if (!dto || !this.raise(this.highestWallet, id, dto.revision)) {
       throw new Error('The wallet changed and could not be read again')
     }
     const context = walletContext(id, 'amount', dto.revision)
-    const amount = familyId
-      ? (
-          await this.openFromFamily(
-            owner,
-            await this.familyKey(owner, familyId, dto.key_version),
-            dto.amount,
-            context,
-          )
-        ).text
+    const amount = key
+      ? (await this.openFromFamily(owner, key, dto.amount, context)).text
       : await open(owner, dto.amount, context)
     this.states.set(id, { familyId, revision: dto.revision, amount })
   }

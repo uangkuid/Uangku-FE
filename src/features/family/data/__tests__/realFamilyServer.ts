@@ -314,7 +314,7 @@ export const server = {
       }
       case 'POST /family/:id/rotation/records':
         for (const record of body.records as StagedRecordDto[]) {
-          server.staged.set(`${record.table}|${record.record_id}`, record)
+          server.staged.set(`${record.table}|${record.record_id}|${record.field}`, record)
         }
         return ok({ staged: body.records.length })
       case 'POST /family/:id/rotation/commit':
@@ -334,16 +334,16 @@ export const server = {
   }): FakeResponse {
     const generation = server.secret!.secret_generation + (body.secret_change ? 1 : 0)
     if (body.secret_generation !== generation) return refuse(409, { reason: 'secret' })
-    const name = server.staged.get(`families|${server.family.id}`)!
+    const name = server.staged.get(`families|${server.family.id}|name`)!
     Object.assign(server.family, { name: name.envelope, revision: name.revision })
     for (const wallet of server.wallets) {
       for (const field of ['name', 'amount'] as const) {
         const staged = server.staged.get(`wallets|${wallet.id}|${field}`)
-        if (staged) wallet[field] = staged.envelope
+        if (staged) Object.assign(wallet, { [field]: staged.envelope, revision: staged.revision })
       }
     }
     for (const member of server.members) {
-      const staged = server.staged.get(`family_members|${member.person.id}`)
+      const staged = server.staged.get(`family_members|${member.person.id}|display_name`)
       if (staged) Object.assign(member, { name: staged.envelope, nameRevision: staged.revision })
     }
     server.publicKey = body.public_key

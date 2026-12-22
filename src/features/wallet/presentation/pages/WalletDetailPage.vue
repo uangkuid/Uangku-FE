@@ -128,8 +128,11 @@ const candidates = computed(() => {
 
 const saving = ref(false)
 const failure = ref('')
+/** Counts the sheets opened: an add finishing late must not close a newer one. */
+let sheets = 0
 
 function openAdd() {
+  sheets++
   notice.value = ''
   failure.value = ''
   // Someone may have joined since the family was read.
@@ -138,11 +141,12 @@ function openAdd() {
 }
 
 async function addMembers(userIds: string[]) {
+  const sheet = sheets
   saving.value = true
   failure.value = ''
   try {
     await roster.add(userIds)
-    adding.close()
+    if (sheet === sheets) adding.close()
     notice.value = `${userIds.length} ${userIds.length > 1 ? 'members' : 'member'} added`
   } catch (cause) {
     failure.value = walletErrorCopy(cause, 'add the members')

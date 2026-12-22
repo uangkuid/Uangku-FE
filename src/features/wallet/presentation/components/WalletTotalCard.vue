@@ -12,6 +12,8 @@ function sum(wallets: WalletAccount[]) {
 }
 
 const total = computed(() => sum(props.wallets))
+/** A wallet that does not open counts as nothing: the total then says it is not all of it. */
+const partial = computed(() => props.wallets.some((wallet) => wallet.unreadable))
 // An account that has not joined a family shows only its personal wallets.
 const groups = computed(() =>
   [
@@ -44,7 +46,9 @@ const shares = computed(() =>
   >
     <ShapeScallop class="absolute -bottom-37.5 -left-20 size-75 opacity-16" />
     <div class="relative flex flex-col gap-1">
-      <h2 id="total-title" class="text-[15px] leading-5 font-medium opacity-90">Total balance</h2>
+      <h2 id="total-title" class="text-[15px] leading-5 font-medium opacity-90">
+        {{ partial ? 'Partial balance' : 'Total balance' }}
+      </h2>
       <span
         class="font-display text-headline-large font-bold tracking-[-1px] tabular-nums sm:text-[48px] sm:leading-14"
       >
