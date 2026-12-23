@@ -1,5 +1,5 @@
 import { EnvelopeContextInput, UangkuCrypto } from '@uangku/core-crypto'
-import type { Page, TestInfo } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { ACCOUNT, signIn, type FakeBackend } from './support/mockApi'
 import { test, expect } from './support/test'
 
@@ -259,19 +259,7 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
   })
 }
 
-/** A full-window picture, attached to the report and kept with the test's output. */
-async function shot(page: Page, testInfo: TestInfo, name: string) {
-  // Sheets and dialogs slide in for half a second.
-  // eslint-disable-next-line playwright/no-wait-for-timeout -- no state to wait for, only motion
-  await page.waitForTimeout(700)
-  const path = testInfo.outputPath(`${name}.png`)
-  await page.screenshot({ path })
-  await testInfo.attach(name, { path, contentType: 'image/png' })
-}
-
-test('shares a family wallet, removes a member, rotates the key and leaves', async ({
-  page,
-}, testInfo) => {
+test('shares a family wallet, removes a member, rotates the key and leaves', async ({ page }) => {
   const backend = await signIn(page, '/family/create')
   await fakeFamily(page, backend)
 
@@ -289,7 +277,6 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
   await page.getByRole('button', { name: 'Verify' }).click()
   await page.getByRole('button', { name: 'The numbers match' }).click()
   await expect(page.getByText('Utami').last()).toBeVisible()
-  await shot(page, testInfo, '01-family')
 
   // A family wallet, shared with Utami.
   await page.getByRole('button', { name: 'Add family wallet' }).click()
@@ -305,19 +292,15 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
   await page.getByRole('option', { name: /Utami/ }).click()
   await page.getByRole('button', { name: 'Add 1' }).click()
   await expect(page.getByText('Members · 2')).toBeVisible()
-  await shot(page, testInfo, '02-wallet-members')
 
   await page.getByRole('button', { name: 'Remove Utami from this wallet' }).click()
-  await shot(page, testInfo, '03-wallet-remove')
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByText('Members · 1')).toBeVisible()
 
   // Back to the family: the settings, and a new name.
   await page.getByRole('link', { name: 'Family', exact: true }).first().click()
   await page.getByRole('button', { name: 'Edit family' }).click()
-  await shot(page, testInfo, '04-edit-family')
   await page.getByRole('button', { name: /^Family name/ }).click()
-  await shot(page, testInfo, '04c-family-name')
   await page.getByRole('textbox', { name: 'Family name' }).fill('Keluarga Orata')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('The family was renamed.')).toBeVisible()
@@ -326,30 +309,22 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
 
   // Remove Utami, then rotate; the Secret Key Utami knows is replaced.
   await page.getByRole('button', { name: 'Manage', exact: true }).click()
-  await shot(page, testInfo, '04b-manage-menu')
   await page.getByRole('button', { name: 'Remove from family' }).click()
-  await shot(page, testInfo, '05-remove-member')
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByText('Utami was removed.')).toBeVisible()
-  await shot(page, testInfo, '06-rotate')
   await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()
 
   await expect(page).toHaveURL((url) => url.pathname === '/family/create/kit', {
     timeout: 90_000,
   })
-  await shot(page, testInfo, '07-new-secret-key')
   await page.getByRole('button', { name: 'Save Secret Key' }).click()
   await page.getByRole('checkbox', { name: 'I stored my Family Secret Key somewhere safe' }).check()
   await page.getByRole('link', { name: 'Go to Family' }).click()
   await expect(page.getByText('Family · 1 member')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Keluarga Orata' })).toBeVisible()
-  await shot(page, testInfo, '08-after-rotation')
 
   await page.getByRole('button', { name: 'Edit family' }).click()
-  await shot(page, testInfo, '08b-edit-menu')
   await page.getByRole('button', { name: 'Leave family' }).click()
-  await shot(page, testInfo, '09-leave')
   await page.getByRole('button', { name: 'Leave', exact: true }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/family/start')
-  await shot(page, testInfo, '10-left')
 })
