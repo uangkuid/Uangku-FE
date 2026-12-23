@@ -53,7 +53,11 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       const found = await Promise.all(dtos.map((dto) => this.openTransaction(owner, dto)))
       // A change or another read may have seen a newer revision meanwhile. Reading once more tells
       // that from a server that keeps serving an old one, which stays unopened.
-      if (attempt === 2 || dtos.every((dto) => this.isCurrent(dto.id, dto.revision))) return found
+      const current = dtos.map((dto) => this.isCurrent(dto.id, dto.revision))
+      if (attempt === 1 && current.includes(false)) continue
+      return found.map((item, index) =>
+        current[index] ? item : toUserTransaction(dtos[index]!, null, null),
+      )
     }
   }
 
@@ -198,7 +202,6 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       open(owner, dto.amount, context('amount')),
       dto.note ? open(owner, dto.note, context('note')) : '',
     ])
-    if (!this.isCurrent(dto.id, dto.revision)) return toUserTransaction(dto, null, null)
     return toUserTransaction(dto, parseRupiah(amount), notes)
   }
 

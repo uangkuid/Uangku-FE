@@ -10,7 +10,7 @@ const keys = vi.hoisted(() => ({
   /** Runs while something is being sealed: the account can change in that time. */
   onSeal: undefined as (() => void) | undefined,
   /** Holds an envelope that is being opened until it is done. */
-  onOpen: undefined as (() => Promise<unknown>) | undefined,
+  onOpen: undefined as ((context: string) => Promise<unknown>) | undefined,
 }))
 vi.mock('@/core/crypto/keyring', () => ({
   keyring: {
@@ -44,7 +44,7 @@ vi.mock('@/core/crypto/uangkuCrypto', () => ({
     },
     envelopeSigner: async (sealed: string) => sealed.split('~')[0],
     openEnvelope: async (_: unknown, sealed: string, context: object, signKey: string) => {
-      await keys.onOpen?.()
+      await keys.onOpen?.(String(context))
       const [, for_, text] = sealed.split('~')
       if (for_ !== String(context) || signKey !== 'SIGN_PUB') throw new Error('SIGNATURE_INVALID')
       return text
@@ -184,6 +184,23 @@ describe('reading', () => {
     const [found] = await repository.getTransactions('2026-01-01', '2026-12-31')
     expect(reads).toHaveLength(1)
     expect(found).toMatchObject({ amount: 2, revision: 2 })
+  })
+
+  it('never shows an amount that changed again while the second read was opening', async () => {
+    const other = dto('t2', field('t2', 'amount', '7'), null)
+    const at = (revision: number) =>
+      dto('t1', field('t1', 'amount', String(revision), revision), null, { revision })
+    const items = [at(1), other]
+    backend(items)
+    // Each time t1 is open and t2 is not yet, t1 is changed.
+    keys.onOpen = async (context) => {
+      if (!context.includes('|t2|')) return
+      const revision = items[0]!.revision
+      await repository.update({ ...stored, revision }, stored)
+      items[0] = at(revision + 1)
+    }
+    const found = await repository.getTransactions('2026-01-01', '2026-12-31')
+    expect(found.map(({ amount }) => amount)).toEqual([null, 7])
   })
 })
 
