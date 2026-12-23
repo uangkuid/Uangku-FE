@@ -32,3 +32,8 @@ export function stubFetch(handler: (path: string, init: RequestInit) => FakeResp
 export function headersOf(init: RequestInit | undefined) {
   return (init?.headers ?? {}) as Record<string, string>
 }
+
+/** An unsigned JWT for `userId`, as the client reads one. */
+export function tokenFor(userId: string): string {
+  return ['{"alg":"HS256"}', JSON.stringify({ sub: userId })].map(btoa).join('.') + '.signature'
+}

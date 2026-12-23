@@ -30,6 +30,8 @@ describe('getWalletsUseCase', () => {
       createWallet: async () => wallet('new', '2026-12-01'),
       renameWallet: async () => {},
       setWalletSleeping: async () => {},
+      readBalance: async () => ({ amount: 0, snapshotId: null, revision: 0 }),
+      balanceStored: () => {},
     })
 
     expect((await getWallets()).map(({ id }) => id)).toEqual(['c', 'a', 'b'])

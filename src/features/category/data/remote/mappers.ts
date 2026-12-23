@@ -7,8 +7,9 @@ const TYPES: Record<string, CategoryType> = { income: 'income', spending: 'expen
 /** Null for a category of a transaction type the app does not know. */
 export function toCategory(dto: CategoryDto): Category | null {
   const type = TYPES[dto.transaction_types.name?.toLowerCase() ?? '']
-  if (!type) return null
-  return { id: dto.id, name: dto.name, type, iconUrl: dto.icon || null }
+  const typeId = dto.transaction_types.id
+  if (!type || !typeId) return null
+  return { id: dto.id, name: dto.name, type, typeId, iconUrl: dto.icon || null }
 }
 
 export function toSubCategory(dto: SubCategoryDto, categoryId: string): SubCategory {

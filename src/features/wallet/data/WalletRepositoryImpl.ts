@@ -1,11 +1,13 @@
-import { EnvelopeContextInput, type FamilyKey, type UnlockedSession } from '@uangku/core-crypto'
+import { EnvelopeContextInput, type FamilyKey } from '@uangku/core-crypto'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
 import { keyPins, type KeyPinStore } from '@/core/crypto/keyPins'
-import { keyring } from '@/core/crypto/keyring'
+import { checkOwner, currentOwner, open, seal, type Owner } from '@/core/crypto/ownEnvelopes'
+import { parseRupiah } from '@/core/common/rupiah'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
 import { ApiError } from '@/core/network/ApiError'
 import { fetchAllPages } from '@/core/network/pagination'
 import type { UserWallet } from '../domain/model/UserWallet'
+import type { WalletBalance } from '../domain/model/WalletBalance'
 import type { WalletMember } from '../domain/model/WalletMember'
 import type { WalletRepository } from '../domain/WalletRepository'
 import type { WalletDto } from './remote/dto'
@@ -14,12 +16,6 @@ import { walletApi } from './remote/walletApi'
 
 /** What a new wallet starts with: whole rupiah as text (`docs/api-contract.md` §3.3). */
 const STARTING_BALANCE = '0'
-
-/** The keys of the signed-in user and their id, the `kid` of every envelope they seal. */
-interface Owner {
-  session: UnlockedSession
-  userId: string
-}
 
 /** What a rename needs that the domain model does not carry. */
 interface WalletState {
@@ -208,6 +204,40 @@ export class WalletRepositoryImpl implements WalletRepository {
     await walletApi.setStatus(id, { status: sleeping ? 'inactive' : 'active' })
   }
 
+  async readBalance(id: string): Promise<WalletBalance> {
+    const owner = this.owner()
+    // A transaction may store a newer balance while one is being read: that one is read instead. A
+    // server that keeps answering with an old one gets no second chance.
+    const balance = (await this.currentBalance(owner, id)) ?? (await this.currentBalance(owner, id))
+    if (!balance) throw new Error('The balance is not open')
+    return balance
+  }
+
+  /** Null when a newer snapshot than the one answered is known by the time it is open. */
+  private async currentBalance(owner: Owner, id: string): Promise<WalletBalance | null> {
+    const snapshot = (await walletApi.snapshot(id)).data
+    checkOwner(owner)
+    if (snapshot) {
+      if (!this.raise(this.highestSnapshot, id, snapshot.revision)) return null
+      const opened = await open(owner, snapshot.balance, snapshotContext(id, snapshot.revision))
+      if (!this.isCurrent(this.highestSnapshot, id, snapshot.revision)) return null
+      const amount = parseRupiah(opened)
+      if (amount === null) throw new Error('The balance is not open')
+      return { amount, snapshotId: snapshot.id, revision: snapshot.revision }
+    }
+    // A snapshot seen before is being held back: the starting balance would be an older amount.
+    if (this.highestSnapshot.has(id)) return null
+    if (!this.states.has(id)) await this.reload(owner, id, null)
+    if (this.highestSnapshot.has(id)) return null
+    const amount = parseRupiah(this.states.get(id)?.amount ?? null)
+    if (amount === null) throw new Error('The balance is not open')
+    return { amount, snapshotId: null, revision: 0 }
+  }
+
+  balanceStored(id: string, revision: number) {
+    this.raise(this.highestSnapshot, id, revision)
+  }
+
   async getMembers(walletId: string): Promise<WalletMember[]> {
     const owner = this.owner()
     const members = await fetchAllPages((page) => {
@@ -354,54 +384,13 @@ export class WalletRepositoryImpl implements WalletRepository {
 
   /** The signed-in user's keys; the maps start over when the account changes. */
   private owner(): Owner {
-    const session = keyring.session
-    const userId = keyring.userId
-    if (!session || !userId || !keyring.isUnlocked) throw new Error('The keys are locked')
-    if (this.mapsOwner !== userId) {
+    const owner = currentOwner()
+    if (this.mapsOwner !== owner.userId) {
       this.states.clear()
       this.highestWallet.clear()
       this.highestSnapshot.clear()
-      this.mapsOwner = userId
+      this.mapsOwner = owner.userId
     }
-    return { session, userId }
-  }
-}
-
-/** A sign-out or another account changes the keys: nothing more is sent for what was started. */
-function checkOwner(owner: Owner) {
-  if (keyring.session !== owner.session || !keyring.isUnlocked) throw new Error('The keys changed')
-}
-
-/** Seals to `publicKey` (the user's own or their family's) and signs as the user. */
-function seal(
-  owner: Owner,
-  plaintext: string,
-  context: EnvelopeContextInput,
-  publicKey: string,
-): Promise<string> {
-  return uangkuCrypto().sealEnvelope(owner.session, owner.userId, publicKey, context, plaintext)
-}
-
-/**
- * The plaintext of one of the user's own envelopes, or null when it does not open: another signer
- * than the user, a signature that does not verify for this exact context, or keys that do not fit.
- * The signing key is the session's, which login proved, never one from a server response.
- */
-async function open(
-  owner: Owner,
-  envelope: string,
-  context: EnvelopeContextInput,
-): Promise<string | null> {
-  try {
-    const library = uangkuCrypto()
-    if ((await library.envelopeSigner(envelope)) !== owner.userId) return null
-    return await library.openEnvelope(
-      owner.session,
-      envelope,
-      context,
-      owner.session.signPublicKeyBase64,
-    )
-  } catch {
-    return null
+    return owner
   }
 }

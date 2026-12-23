@@ -46,6 +46,11 @@ export function setWalletSleepingUseCase(repository: WalletRepository) {
     repository.setWalletSleeping(id, sleeping)
 }
 
+/** The wallet's balance as the backend has it now. */
+export function readBalanceUseCase(repository: WalletRepository) {
+  return async (id: string): Promise<number> => (await repository.readBalance(id)).amount
+}
+
 export function removeWalletMemberUseCase(repository: WalletRepository) {
   return (walletId: string, userId: string): Promise<void> =>
     repository.removeMember(walletId, userId)

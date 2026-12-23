@@ -107,6 +107,77 @@ export const WALLETS = [
   },
 ]
 
+/** The device's date, as the app writes it. */
+export function isoToday() {
+  const now = new Date()
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/** What the account recorded today, all in the Cash wallet, in plaintext. */
+const TRANSACTIONS = [
+  { type: 'Income', category: 'Salary', amount: '2500000', note: 'December salary' },
+  { type: 'Spending', category: 'Others', amount: '500000', note: 'Bitcoin' },
+  { type: 'Spending', category: 'Food', amount: '45000', note: 'Warteg' },
+].map((transaction, index) => ({
+  ...transaction,
+  id: `33333333-3333-4333-8333-33333333333${index}`,
+}))
+
+type Fields = Record<string, unknown>
+
+/** A transaction as `GET /transaction` lists it. */
+function transactionRecord(fields: Fields & { category: string; type: string }) {
+  const { category, type, ...rest } = fields
+  const known = CATEGORIES.find(({ id }) => id === category)!
+  return {
+    ...rest,
+    categories: { id: known.id, name: known.name, icon: null },
+    transaction_type: { id: `type-${type}`, name: type },
+    wallet: { id: CASH_ID, name: 'sealed' },
+  } as Fields
+}
+
+/** Its id is made of the category's id and its own name. */
+function subCategoryRecord(id: unknown) {
+  return id ? { id, name: String(id).split('-').pop() } : null
+}
+
+let sealedTransactions: Promise<Fields[]> | null = null
+
+/** The transactions as the backend keeps them: sealed in the scope of their wallet, revision 1. */
+function transactionRecords() {
+  sealedTransactions ??= (async () => {
+    const { publicKey, session } = await accountKeys()
+    const crypto = new UangkuCrypto()
+    const seal = (plaintext: string, id: string, field: string) =>
+      crypto.sealEnvelope(
+        session,
+        ACCOUNT.id,
+        publicKey,
+        new EnvelopeContextInput('transactions', id, field, CASH_ID, 1),
+        plaintext,
+      )
+    return Promise.all(
+      TRANSACTIONS.map(async ({ id, type, category, amount, note }) =>
+        transactionRecord({
+          id,
+          type,
+          category: CATEGORIES.find(
+            (item) => item.name === category && item.transaction_types.name === type,
+          )!.id,
+          amount: await seal(amount, id, 'amount'),
+          note: await seal(note, id, 'note'),
+          transaction_date: isoToday(),
+          revision: 1,
+          sub_categories: null,
+        }),
+      ),
+    )
+  })()
+  return sealedTransactions
+}
+
 let sealedWallets: Promise<{ list: object[]; snapshots: Record<string, object | null> }> | null =
   null
 
@@ -166,6 +237,8 @@ export interface FakeBackend {
   registrations: Record<string, unknown>[]
   /** The bodies of `POST /wallet`. */
   createdWallets: Record<string, unknown>[]
+  /** The bodies of `POST /transaction`. */
+  createdTransactions: Record<string, unknown>[]
   /** The bodies of `POST /family`. */
   createdFamilies: Record<string, unknown>[]
   /** The bodies of `POST /family/join`. */
@@ -195,11 +268,29 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     logins: 0,
     registrations: [],
     createdWallets: [],
+    createdTransactions: [],
     avatarUploads: [],
     createdFamilies: [],
     joins: [],
     family: null,
   }
+  let transactions = (await transactionRecords()).map((transaction) => ({ ...transaction }))
+  /** Stores a write's balance, or says that it does not build on the last snapshot. */
+  const storeSnapshot = (body: Record<string, unknown>) => {
+    const walletId = String(body.wallet)
+    const last = wallets.snapshots[walletId] as { id: string; revision: number } | null
+    if ((last?.id ?? null) !== (body.snapshot_id ?? null)) return false
+    const revision = (last?.revision ?? 0) + 1
+    wallets.snapshots[walletId] = {
+      id: `snapshot-${walletId}-${revision}`,
+      wallet: walletId,
+      balance: body.balance,
+      revision,
+    }
+    return true
+  }
+  const STALE = 'Snapshot not found or does not match the last snapshot'
+
   // The avatar a `GET /user` answers with: none until one is uploaded.
   let avatar: string | null = null
 
@@ -261,7 +352,70 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       return reply(200, { id: known.id, revision: body.revision }, 'Wallet updated successfully.')
     }
 
+    const transactionId = /^\/transaction\/([^/]+)$/.exec(path)?.[1]
+    if (transactionId) {
+      const known = transactions.find(({ id }) => id === transactionId)
+      if (!known) return reply(400, null, 'Transaction not found')
+      if (request.method() === 'DELETE') {
+        if (!storeSnapshot(body)) return reply(400, null, STALE)
+        transactions = transactions.filter((transaction) => transaction !== known)
+        return reply(200, null, 'Transaction deleted successfully')
+      }
+      if (body.revision !== (known.revision as number) + 1) {
+        return reply(409, { revision: known.revision }, 'The transaction was changed.')
+      }
+      if (!storeSnapshot(body)) return reply(400, null, STALE)
+      if ('sub_category_id' in body) known.sub_categories = subCategoryRecord(body.sub_category_id)
+      const category = CATEGORIES.find(({ id }) => id === body.category)!
+      Object.assign(known, {
+        categories: { id: category.id, name: category.name, icon: null },
+        amount: body.amount,
+        note: body.description,
+        transaction_date: body.transaction_date,
+        revision: body.revision,
+      })
+      return reply(200, null, 'Transaction updated successfully')
+    }
+
     switch (`${request.method()} ${path}`) {
+      case 'GET /transaction': {
+        const query = url.searchParams
+        const size = Number(query.get('per_page') ?? 10)
+        const page = Number(query.get('page') ?? 1)
+        const found = transactions.filter(({ transaction_date, wallet }) => {
+          const date = String(transaction_date)
+          const walletId = query.get('wallet_id')
+          return (
+            date >= query.get('start_date')! &&
+            date <= query.get('end_date')! &&
+            (!walletId || (wallet as { id: string }).id === walletId)
+          )
+        })
+        return reply(200, found.slice((page - 1) * size, page * size), 'Success', {
+          current_page: page,
+          total_data: found.length,
+          total_page: Math.ceil(found.length / size),
+        })
+      }
+      case 'POST /transaction': {
+        backend.createdTransactions.push(body)
+        if (!storeSnapshot(body)) return reply(400, null, STALE)
+        const type = String(body.transaction_type).replace('type-', '')
+        transactions.unshift({
+          ...transactionRecord({
+            id: body.transaction_id,
+            type,
+            category: String(body.category),
+            amount: body.amount,
+            note: body.description,
+            transaction_date: body.transaction_date,
+            revision: 1,
+            sub_categories: subCategoryRecord(body.sub_category_id),
+          }),
+          wallet: { id: body.wallet, name: 'sealed' },
+        })
+        return reply(201, { id: body.transaction_id, revision: 1 })
+      }
       case 'GET /wallet':
         return replyPage(wallets.list)
       case 'POST /wallet': {

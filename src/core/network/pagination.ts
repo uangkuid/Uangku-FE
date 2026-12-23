@@ -14,10 +14,12 @@ export const PAGE_SIZE = 10
  */
 export async function fetchAllPages<Item extends { id: string }>(
   fetchPage: (page: number) => Promise<Envelope<Item[]>>,
+  /** For an endpoint that was asked for pages of another size. */
+  pageSize = PAGE_SIZE,
 ): Promise<Item[]> {
   const first = await fetchPage(1)
   const total = first.meta?.total_data ?? 0
-  const pages = Math.ceil(total / PAGE_SIZE)
+  const pages = Math.ceil(total / pageSize)
   const rest = await Promise.all(
     Array.from({ length: Math.max(pages - 1, 0) }, (_, index) => fetchPage(index + 2)),
   )

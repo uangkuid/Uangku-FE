@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraMonthStrip from '@/core/designsystem/month-strip/OraMonthStrip.vue'
 import OraSelectMenu from '@/core/designsystem/select-menu/OraSelectMenu.vue'
-import type { DayActivity } from '@/features/transaction/data/prototype/newTransaction'
+import type { DayActivity } from '@/features/transaction/presentation/stores/transactions'
 import {
   addDays,
   dateParts,
@@ -20,13 +20,15 @@ const props = defineProps<{
   initial: IsoDate
   today: IsoDate
   years: number[]
-  /** Marks the days that already have transactions. */
-  activityOn: (date: IsoDate) => DayActivity
+  /** Marks the days that already have transactions; null while that is not known. */
+  activityOn: (date: IsoDate) => DayActivity | null
 }>()
 
 const emit = defineEmits<{
   confirm: [date: IsoDate]
   cancel: []
+  /** A year came on screen, whose activity is wanted. */
+  view: [year: number]
 }>()
 
 const titleId = useId()
@@ -36,6 +38,12 @@ const root = useTemplateRef('root')
 const selected = ref(props.initial)
 /** The month on screen, which may differ from the selected day's. */
 const view = ref(dateParts(props.initial))
+
+watch(
+  () => view.value.year,
+  (year) => emit('view', year),
+  { immediate: true },
+)
 
 const gridLabel = computed(() => `${MONTH_NAMES[view.value.month]} ${view.value.year}`)
 
@@ -51,11 +59,11 @@ const tabDate = computed(() => {
   return (days.find((cell) => cell.date === selected.value) ?? days[0])?.date
 })
 
-function activityText({ income, expense }: DayActivity, joiner: string) {
-  return [income && 'income', expense && 'expense'].filter(Boolean).join(joiner)
+function activityText(activity: DayActivity | null, joiner: string) {
+  return [activity?.income && 'income', activity?.expense && 'expense'].filter(Boolean).join(joiner)
 }
 
-function dayLabel(date: IsoDate, activity: DayActivity) {
+function dayLabel(date: IsoDate, activity: DayActivity | null) {
   const { year, month, day } = dateParts(date)
   const marks = activityText(activity, ' and ')
   return [
@@ -68,8 +76,10 @@ function dayLabel(date: IsoDate, activity: DayActivity) {
 }
 
 const summary = computed(() => {
-  const marks = activityText(props.activityOn(selected.value), ' & ')
+  const activity = props.activityOn(selected.value)
+  const marks = activityText(activity, ' & ')
   const day = `${formatWeekday(selected.value)} ${dateParts(selected.value).year}`
+  if (!activity) return day
   return `${day} · ${marks ? `has ${marks}` : 'no transactions yet'}`
 })
 
@@ -163,8 +173,8 @@ onMounted(() => root.value?.scrollIntoView?.({ block: 'nearest' }))
               {{ cell.day }}
             </span>
             <span aria-hidden="true" class="flex h-1.5 gap-0.75">
-              <span v-if="cell.activity.income" class="size-1.5 rounded-full bg-success"></span>
-              <span v-if="cell.activity.expense" class="size-1.5 rounded-full bg-error"></span>
+              <span v-if="cell.activity?.income" class="size-1.5 rounded-full bg-success"></span>
+              <span v-if="cell.activity?.expense" class="size-1.5 rounded-full bg-error"></span>
             </span>
           </button>
           <span

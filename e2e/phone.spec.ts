@@ -55,8 +55,9 @@ test('picks the year inside the transaction calendar', async ({ page }) => {
   await signIn(page, '/transactions')
   const calendar = page.getByRole('region', { name: 'Calendar' })
 
-  await calendar.getByRole('button', { name: 'Year, 2025' }).click()
-  await calendar.getByRole('option', { name: '2024' }).click()
+  const year = new Date().getFullYear()
+  await calendar.getByRole('button', { name: `Year, ${year}` }).click()
+  await calendar.getByRole('option', { name: String(year - 1) }).click()
 
-  await expect(page.getByText('January 2024 · 0 transactions')).toBeVisible()
+  await expect(page.getByText(new RegExp(`${year - 1} · 0 transactions`))).toBeVisible()
 })

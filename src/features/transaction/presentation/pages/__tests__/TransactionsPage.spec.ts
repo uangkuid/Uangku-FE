@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useTransactionFormStore } from '@/core/layout/transactionForm'
+import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import { TransactionError } from '@/features/transaction/domain/TransactionError'
+import { WALLETS } from '@/features/wallet/__tests__/fixtures'
+import TransactionsPage from '../TransactionsPage.vue'
+
+const uc = vi.hoisted(() => ({
+  getTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
+  remove: vi.fn<() => Promise<number>>(),
+}))
+vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
+vi.mock('@/features/category/di', () => ({
+  categoryUseCases: { getCategories: async () => CATEGORIES },
+}))
+vi.mock('@/features/wallet/di', () => ({
+  walletUseCases: { getWallets: async () => WALLETS, readBalance: async () => 0 },
+}))
+
+let wrapper: VueWrapper
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 12) })
+  uc.getTransactions.mockResolvedValue([userTransaction('t1', { date: '2025-01-05' })])
+})
+afterEach(() => {
+  wrapper.unmount()
+  vi.useRealTimers()
+  vi.resetAllMocks()
+})
+
+async function open() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  wrapper = mount(TransactionsPage, {
+    attachTo: document.body,
+    global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
+  })
+  await flushPromises()
+}
+
+async function press(text: string) {
+  // The sheets are teleported to the end of the body.
+  const found = [...document.body.querySelectorAll('button')]
+    .reverse()
+    .find((item) => item.textContent?.includes(text))
+  if (!found) throw new Error(`No button "${text}"`)
+  found.click()
+  await flushPromises()
+}
+
+describe('TransactionsPage', () => {
+  it("lists today's transactions and opens the form to change one", async () => {
+    await open()
+    expect(wrapper.text()).toContain('January 2025 · 1 transaction')
+    expect(wrapper.text()).toContain('−Rp 45.000')
+
+    await press('Warteg')
+    await press('Edit Transaction')
+
+    expect(useTransactionFormStore().editId).toBe('t1')
+    expect(document.body.textContent).not.toContain('Transaction Detail')
+  })
+
+  it('offers to try again when they cannot be read, and claims no empty month', async () => {
+    uc.getTransactions.mockRejectedValueOnce(new Error('offline'))
+    await open()
+    expect(wrapper.get('[role="alert"]').text()).toBe("Couldn't load your transactions")
+    expect(wrapper.text()).not.toContain('No transactions')
+
+    await press('Retry')
+    expect(wrapper.text()).toContain('−Rp 45.000')
+  })
+
+  it('closes the details once deleted', async () => {
+    uc.remove.mockResolvedValue(0)
+    await open()
+    await press('Warteg')
+    await press('Delete')
+    await press('Delete')
+
+    expect(document.body.textContent).not.toContain('Transaction Detail')
+    expect(wrapper.text()).toContain('January 2025 · 0 transactions')
+  })
+
+  it('says why a deletion failed and keeps the details open', async () => {
+    uc.remove.mockRejectedValue(new TransactionError('busy'))
+    await open()
+    await press('Warteg')
+    await press('Delete')
+    await press('Delete')
+
+    expect(document.body.textContent).toContain('being changed somewhere else')
+    expect(document.body.textContent).toContain('Transaction Detail')
+  })
+
+  it('shows no amount and no way to change one that did not open', async () => {
+    uc.getTransactions.mockResolvedValue([
+      userTransaction('t1', { date: '2025-01-05', amount: null, notes: null }),
+      userTransaction('t2', { date: '2025-01-05', notes: 'Grab' }),
+    ])
+    await open()
+    // The day's total is unknown, and the month's says what it leaves out.
+    expect(wrapper.text()).toContain("Not counting 1 that can't be opened")
+    expect(wrapper.text().match(/−Rp 45\.000/g)).toHaveLength(1)
+    expect(wrapper.get('[aria-label="Transaction list"]').text()).toContain("Can't be opened")
+
+    await press("Can't be opened")
+    expect(document.body.textContent).toContain("didn't open with your keys")
+    expect(document.body.textContent).not.toContain('Edit Transaction')
+  })
+})

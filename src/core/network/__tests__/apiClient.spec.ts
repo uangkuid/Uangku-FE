@@ -4,7 +4,7 @@ import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { apiRequest } from '../apiClient'
 import { ApiError } from '../ApiError'
-import { envelope, headersOf, stubFetch } from './fakeFetch'
+import { envelope, headersOf, stubFetch, tokenFor } from './fakeFetch'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -98,6 +98,19 @@ describe('apiRequest', () => {
 
     await expect(apiRequest('/user')).rejects.toMatchObject({ status: 401 })
     expect(calls(fetchMock, '/api/user')).toBe(1)
+  })
+
+  it("does not repeat a request with another account's token, before this tab knows of it", async () => {
+    useSessionStore().unlock(user('a'))
+    const fetchMock = serverWithExpiredToken(() => ({
+      status: 200,
+      body: envelope({ token: tokenFor('b') }),
+    }))
+
+    await expect(apiRequest('/transaction', { method: 'POST' })).rejects.toMatchObject({
+      status: 401,
+    })
+    expect(calls(fetchMock, '/api/transaction')).toBe(1)
   })
 
   it('gives up with the 401 and signs out when the refresh is refused', async () => {

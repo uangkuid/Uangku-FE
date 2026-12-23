@@ -9,7 +9,7 @@ async function openForm(page: Page) {
 }
 
 test('adds a transaction in a sheet over the current page', async ({ page }) => {
-  await signIn(page, '/')
+  const backend = await signIn(page, '/')
   const sheet = await openForm(page)
   await expect(page).toHaveURL(atHome)
   await expect(sheet.getByRole('textbox', { name: 'Amount' })).toBeFocused()
@@ -21,11 +21,37 @@ test('adds a transaction in a sheet over the current page', async ({ page }) => 
   await categories.getByRole('button', { name: 'Coffee' }).click()
 
   await sheet.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(sheet.getByRole('status')).toContainText('Expense Rp 45.000 saved')
-
-  await sheet.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page).toHaveURL(atHome)
+  // Cash went from 1.250.000 to 1.205.000, next to Bank Jago's 500.000.
+  await expect(page.getByTestId('total-balance')).toHaveText('Rp 1.705.000')
+  // What left the device is sealed.
+  const [sent] = backend.createdTransactions
+  expect(JSON.parse(String(sent!.amount)).v).toBe(3)
+  expect(JSON.stringify(sent)).not.toContain('45000')
+
+  await page.getByRole('link', { name: 'Transactions' }).first().click()
+  await expect(page.getByRole('button', { name: /Rp 45\.000/ })).toHaveCount(2)
+})
+
+test('saves several transactions in a row, and undoes the last', async ({ page }) => {
+  const backend = await signIn(page, '/transactions')
+  const sheet = await openForm(page)
+  for (const amount of ['10000', '20000']) {
+    await sheet.getByRole('textbox', { name: 'Amount' }).fill(amount)
+    await sheet.getByRole('radio', { name: 'Bills' }).click()
+    await sheet.getByRole('button', { name: 'More save options' }).click()
+    await sheet.getByRole('menuitem', { name: 'Save & add another' }).click()
+    await expect(sheet.getByRole('status')).toContainText('saved')
+  }
+  await expect(sheet.getByRole('status')).toContainText('Expense Rp 20.000 saved')
+  expect(backend.createdTransactions).toHaveLength(2)
+
+  await sheet.getByRole('button', { name: 'Undo' }).click()
+  await expect(sheet.getByRole('status')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('button', { name: /Rp 10\.000/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Rp 20\.000/ })).toHaveCount(0)
 })
 
 test('dismisses the sheets one at a time on a tap outside', async ({ page }) => {

@@ -5,7 +5,8 @@ export function category(
   name: string,
   iconUrl: string | null = null,
 ): Category {
-  return { id: `${type}-${name.toLowerCase().replace(/\s+/g, '-')}`, name, type, iconUrl }
+  const id = `${type}-${name.toLowerCase().replace(/\s+/g, '-')}`
+  return { id, name, type, typeId: `type-${type}`, iconUrl }
 }
 
 /** The names of some of the backend's categories, in the order the use case returns them. */

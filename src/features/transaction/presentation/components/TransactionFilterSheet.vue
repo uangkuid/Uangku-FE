@@ -8,7 +8,7 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
-import { newTransactionData } from '@/features/transaction/data/prototype/newTransaction'
+import { today } from '@/core/common/date'
 import {
   describeSelection,
   filterTypes,
@@ -84,11 +84,7 @@ function reset() {
         :summary="summaries.date"
         placeholder="Any time"
       >
-        <DateRangeFilter
-          v-model:from="draft.from"
-          v-model:to="draft.to"
-          :today="newTransactionData.today"
-        />
+        <DateRangeFilter v-model:from="draft.from" v-model:to="draft.to" :today="today()" />
       </FilterSection>
       <FilterSection
         v-model:open="open.types"

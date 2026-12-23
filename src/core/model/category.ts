@@ -30,6 +30,8 @@ export interface Category {
   id: string
   name: string
   type: CategoryType
+  /** The backend's id of `type`, which a new transaction names. */
+  typeId: string
   /** A temporary URL of the category's picture; null when it has none. */
   iconUrl: string | null
 }

@@ -7,20 +7,23 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
-import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
+import {
+  rowOf,
+  uncountedText,
+  type TransactionEntry,
+} from '@/features/transaction/presentation/transactionEntry'
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
-import { formatShortDate } from '@/core/common/date'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
 const props = defineProps<{
   /** The transactions that match, in the order to list them. */
-  entries: LedgerEntry[]
+  entries: TransactionEntry[]
   /** The one whose details are on screen. */
   selectedId?: string
 }>()
 
 defineEmits<{
-  open: [entry: LedgerEntry]
+  open: [entry: TransactionEntry]
   editFilters: []
 }>()
 
@@ -39,6 +42,7 @@ const income = computed(() =>
 const spending = computed(() =>
   props.entries.reduce((sum, entry) => sum - Math.min(entry.amount, 0), 0),
 )
+const uncounted = computed(() => uncountedText(props.entries))
 const net = computed(() => income.value - spending.value)
 const summary = computed(() => filters.chips.map((chip) => chip.label).join(' · '))
 
@@ -88,9 +92,8 @@ function clearEverything() {
           <TransactionRow
             v-for="entry in entries"
             :key="entry.id"
-            v-bind="entry"
+            v-bind="rowOf(entry)"
             :data-motion-key="entry.id"
-            :date="formatShortDate(entry.date)"
             :selected="entry.id === selectedId"
             @click="$emit('open', entry)"
           />
@@ -131,6 +134,7 @@ function clearEverything() {
           <span class="font-display text-headline-medium font-bold tabular-nums">
             {{ net ? formatSignedRupiah(net) : formatRupiah(0) }}
           </span>
+          <span v-if="uncounted" class="text-body-small">{{ uncounted }}</span>
         </div>
         <dl
           class="flex flex-col gap-0.75 text-on-surface *:flex *:items-center *:justify-between *:gap-3 *:rounded-list-inner *:bg-surface-container-lowest *:px-4.5 *:py-3 [&>*:first-child]:rounded-t-corner-lg-inc [&>*:last-child]:rounded-b-corner-lg-inc"

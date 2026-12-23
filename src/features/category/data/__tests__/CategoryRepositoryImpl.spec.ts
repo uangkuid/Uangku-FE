@@ -50,8 +50,14 @@ describe('CategoryRepositoryImpl', () => {
     )
 
     expect(await new CategoryRepositoryImpl().getCategories()).toEqual([
-      { id: '1', name: 'Food', type: 'expense', iconUrl: 'https://files.test/Food.png' },
-      { id: '2', name: 'Salary', type: 'income', iconUrl: null },
+      {
+        id: '1',
+        name: 'Food',
+        type: 'expense',
+        typeId: 'type-Spending',
+        iconUrl: 'https://files.test/Food.png',
+      },
+      { id: '2', name: 'Salary', type: 'income', typeId: 'type-Income', iconUrl: null },
     ])
   })
 

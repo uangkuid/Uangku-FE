@@ -8,6 +8,7 @@ defineProps<{
   /** Accessible name of the button that opens the menu. */
   menuLabel: string
   items: { value: string; label: string }[]
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -61,7 +62,8 @@ function choose(value: string) {
   <div ref="root" class="relative flex gap-0.5">
     <button
       type="button"
-      class="state-layer focus-ring transition-morph inline-flex h-14 cursor-pointer items-center gap-2.5 rounded-l-[28px] rounded-r-[8px] bg-primary pr-6.5 pl-5.5 text-title-medium font-bold text-on-primary select-none active:rounded-r-[12px] [&_svg]:size-5"
+      :disabled="disabled"
+      class="state-layer focus-ring transition-morph inline-flex h-14 cursor-pointer items-center gap-2.5 rounded-l-[28px] rounded-r-[8px] bg-primary pr-6.5 pl-5.5 text-title-medium font-bold text-on-primary select-none active:rounded-r-[12px] disabled:cursor-default disabled:bg-on-surface/10 disabled:text-on-surface/38 [&_svg]:size-5"
       @click="((open = false), emit('click'))"
     >
       <slot name="icon" />
@@ -70,11 +72,12 @@ function choose(value: string) {
     <button
       ref="toggle"
       type="button"
+      :disabled="disabled"
       :aria-label="menuLabel"
       aria-haspopup="menu"
       :aria-expanded="open"
       :aria-controls="open ? menuId : undefined"
-      class="state-layer focus-ring transition-morph inline-flex h-14 w-13 cursor-pointer items-center justify-center bg-primary text-on-primary"
+      class="state-layer focus-ring transition-morph inline-flex h-14 w-13 cursor-pointer items-center justify-center bg-primary text-on-primary disabled:cursor-default disabled:bg-on-surface/10 disabled:text-on-surface/38"
       :class="open ? 'rounded-[28px]' : 'rounded-l-[8px] rounded-r-[28px] active:rounded-l-[12px]'"
       @click="open = !open"
     >

@@ -3,11 +3,24 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Category, SubCategory } from '@/core/model'
+import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
+import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import { ApiError } from '@/core/network/ApiError'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import type {
+  TransactionChanges,
+  TransactionDraft,
+  UserTransaction,
+} from '@/features/transaction/domain/model/UserTransaction'
+import { TransactionError } from '@/features/transaction/domain/TransactionError'
+import type { SavedTransaction } from '@/features/transaction/domain/TransactionRepository'
+import { useTransactionsStore } from '../../stores/transactions'
+import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
 const useCases = vi.hoisted(() => ({
@@ -17,12 +30,31 @@ const useCases = vi.hoisted(() => ({
 vi.mock('@/features/category/di', () => ({ categoryUseCases: useCases }))
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 const setWalletSleeping = vi.hoisted(() => vi.fn<() => Promise<void>>())
-vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets, setWalletSleeping } }))
+const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
+vi.mock('@/features/wallet/di', () => ({
+  walletUseCases: { getWallets, setWalletSleeping, readBalance },
+}))
+const transactionUseCases = vi.hoisted(() => ({
+  getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  record: vi.fn<(draft: TransactionDraft) => Promise<SavedTransaction>>(),
+  update:
+    vi.fn<(stored: UserTransaction, changes: TransactionChanges) => Promise<SavedTransaction>>(),
+  remove: vi.fn<(stored: UserTransaction) => Promise<number>>(),
+}))
+vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
 
 // The form listens on `window`, so each test has to leave nothing behind.
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  // The device's day; only the clock is faked, so promises and timers run as usual.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 12) })
   setActivePinia(createPinia())
+  transactionUseCases.getTransactions.mockResolvedValue([])
+  transactionUseCases.record.mockImplementation(async ({ typeId: _typeId, ...draft }) => ({
+    transaction: { ...draft, revision: 1 },
+    balance: 1_200_000,
+  }))
+  readBalance.mockResolvedValue(1_250_000)
   useCases.getCategories.mockResolvedValue(CATEGORIES)
   getWallets.mockResolvedValue(WALLETS)
   useCases.getSubCategories.mockImplementation(async (id) =>
@@ -30,12 +62,13 @@ beforeEach(() => {
   )
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.resetAllMocks()
 })
 
 /** The form once its categories have arrived. */
-async function mountForm() {
-  const wrapper = mount(NewTransactionSheet, { attachTo: document.body })
+async function mountForm(editId?: string) {
+  const wrapper = mount(NewTransactionSheet, { props: { editId }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -52,6 +85,22 @@ function button(wrapper: VueWrapper, text: string) {
 const amount = (wrapper: VueWrapper) => wrapper.get<HTMLInputElement>('input[inputmode="numeric"]')
 const alerts = (wrapper: VueWrapper) => wrapper.findAll('[role="alert"]').map((item) => item.text())
 const status = (wrapper: VueWrapper) => wrapper.find('[role="status"]')
+
+/** Fills in an expense of Rp 50.000 on Food. */
+async function fillIn(wrapper: VueWrapper) {
+  await amount(wrapper).setValue('50000')
+  await button(wrapper, 'Food').trigger('click')
+}
+
+async function press(wrapper: VueWrapper, text: string) {
+  await button(wrapper, text).trigger('click')
+  await flushPromises()
+}
+
+async function saveAndAddAnother(wrapper: VueWrapper) {
+  await wrapper.get('[aria-label="More save options"]').trigger('click')
+  await press(wrapper, 'Save & add another')
+}
 
 async function pressEscape() {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
@@ -109,8 +158,11 @@ describe('NewTransactionSheet', () => {
     const wrapper = await mountForm()
 
     const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())
-    expect(offered).toEqual(expect.arrayContaining(['Cash', 'Bank Permata', 'Family Cash']))
+    expect(offered).toEqual(expect.arrayContaining(['Cash', 'Bank Permata']))
     expect(offered).not.toContain('Gopay')
+    // Its transactions need the family's key, which the form does not use yet.
+    expect(offered).not.toContain('Family Cash')
+    expect(wrapper.text()).toContain("Family wallets can't take transactions here yet.")
     expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
   })
 
@@ -137,10 +189,8 @@ describe('NewTransactionSheet', () => {
     await amount(wrapper).setValue('50000')
     await button(wrapper, 'Food').trigger('click')
     await button(wrapper, 'Save').trigger('click')
-    expect(status(wrapper).exists()).toBe(false)
-
-    await button(wrapper, '⇄ Transfer').trigger('click')
-    expect(wrapper.text().match(/All your wallets are asleep/g)).toHaveLength(2)
+    expect(transactionUseCases.record).not.toHaveBeenCalled()
+    expect(wrapper.emitted('close')).toBeUndefined()
   })
 
   it('offers to read the wallets again when they could not be read', async () => {
@@ -165,20 +215,199 @@ describe('NewTransactionSheet', () => {
     expect(status(wrapper).exists()).toBe(false)
   })
 
-  it('confirms a complete expense until it is undone or changed', async () => {
+  it('records the transaction, moves the balance and closes', async () => {
     const wrapper = await mountForm()
-    await amount(wrapper).setValue('50000')
-    await button(wrapper, 'Food').trigger('click')
+    await fillIn(wrapper)
+    await wrapper.get('textarea').setValue('Lunch')
+    await press(wrapper, 'Save')
 
-    await button(wrapper, 'Save').trigger('click')
+    expect(transactionUseCases.record.mock.calls).toEqual([
+      [
+        {
+          id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          walletId: 'w-cash',
+          type: 'expense',
+          typeId: 'type-expense',
+          categoryId: 'expense-food',
+          categoryName: 'Food',
+          subCategory: null,
+          amount: 50_000,
+          notes: 'Lunch',
+          date: '2025-01-05',
+        },
+      ],
+    ])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(1_200_000)
+    expect(useTransactionsStore().entries.map((entry) => entry.amount)).toEqual([-50_000])
+  })
+
+  it('stays open and empty for another one, and undoes the last', async () => {
+    transactionUseCases.remove.mockResolvedValue(1_250_000)
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await saveAndAddAnother(wrapper)
+
     expect(status(wrapper).text()).toContain('Expense Rp 50.000 saved')
+    expect(amount(wrapper).element.value).toBe('')
+    expect(alerts(wrapper)).toEqual([])
+    expect(wrapper.emitted('close')).toBeUndefined()
 
-    await button(wrapper, 'Undo').trigger('click')
+    await press(wrapper, 'Undo')
     expect(status(wrapper).exists()).toBe(false)
+    expect(useTransactionsStore().entries).toEqual([])
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(1_250_000)
 
-    await button(wrapper, 'Save').trigger('click')
+    // Each transaction has its own id, and the confirmation leaves as the next one is filled in.
+    await fillIn(wrapper)
+    await saveAndAddAnother(wrapper)
     await button(wrapper, '+10rb').trigger('click')
     expect(status(wrapper).exists()).toBe(false)
+    const ids = transactionUseCases.record.mock.calls.map(([draft]) => draft.id)
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  it('sends one request however often Save is pressed, and stays until it is answered', async () => {
+    transactionUseCases.record.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+    await pressEscape()
+
+    expect(transactionUseCases.record).toHaveBeenCalledTimes(1)
+    expect(button(wrapper, 'Saving…').attributes('disabled')).toBeDefined()
+    // Nothing can be typed that the answer would then clear.
+    expect(wrapper.get('form').attributes('inert')).toBeDefined()
+    wrapper.getComponent(OraSheet).vm.$emit('dismiss')
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('stays open on Back until the save is answered, but not when the session ends', async () => {
+    transactionUseCases.record.mockReturnValueOnce(new Promise(() => {}))
+    const form = useTransactionFormStore()
+    const overlays = useOverlayStore()
+    form.open()
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await press(wrapper, 'Save')
+
+    overlays.closeTop()
+    expect(form.isOpen).toBe(true)
+    overlays.closeAll()
+    expect(form.isOpen).toBe(false)
+
+    wrapper.unmount()
+    form.open()
+    overlays.closeTop()
+    expect(form.isOpen).toBe(false)
+  })
+
+  it('confirms, and can undo, one whose answer was lost', async () => {
+    transactionUseCases.record
+      .mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+      .mockRejectedValueOnce(new TransactionError('alreadySaved'))
+    transactionUseCases.remove.mockResolvedValue(1_250_000)
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await saveAndAddAnother(wrapper)
+    await saveAndAddAnother(wrapper)
+
+    expect(status(wrapper).text()).toContain('Expense Rp 50.000 saved')
+    expect(document.activeElement).toBe(amount(wrapper).element)
+    await press(wrapper, 'Undo')
+    const [draft] = transactionUseCases.record.mock.calls[0]!
+    expect(transactionUseCases.remove).toHaveBeenCalledWith(
+      expect.objectContaining({ id: draft.id, amount: 50_000, revision: 1 }),
+    )
+  })
+
+  it('keeps the draft and its id when saving fails, in our own words', async () => {
+    transactionUseCases.record.mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await press(wrapper, 'Save')
+
+    expect(alerts(wrapper).join()).toContain('Check your connection')
+    expect(alerts(wrapper).join()).not.toContain('Failed to fetch')
+    expect(amount(wrapper).element.value).toBe('50.000')
+
+    await press(wrapper, 'Save')
+    const [first, second] = transactionUseCases.record.mock.calls.map(([draft]) => draft.id)
+    expect(second).toBe(first)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('takes a retry as saved when only the answer was lost', async () => {
+    transactionUseCases.record
+      .mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+      .mockRejectedValueOnce(new TransactionError('alreadySaved'))
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await press(wrapper, 'Save')
+    await press(wrapper, 'Save')
+
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('does not take changes made since the lost answer as saved', async () => {
+    transactionUseCases.record
+      .mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+      .mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+      .mockRejectedValueOnce(new TransactionError('alreadySaved'))
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await press(wrapper, 'Save')
+    await button(wrapper, '+10rb').trigger('click')
+    await press(wrapper, 'Save')
+    // The first or the second amount may be the one stored.
+    await press(wrapper, 'Save')
+
+    expect(alerts(wrapper).join()).toContain('An earlier try was saved')
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('changes a transaction without offering another type or wallet', async () => {
+    const stored = userTransaction('t1', {
+      date: '2025-01-03',
+      amount: 45_000,
+      notes: 'Warteg',
+      subCategory: { id: 's1', name: 'Coffee' },
+    })
+    transactionUseCases.getTransactions.mockResolvedValue([stored])
+    transactionUseCases.update.mockImplementation(async (original, changes) => ({
+      transaction: { ...original, ...changes, revision: 2 },
+      balance: 1_240_000,
+    }))
+    await useTransactionsStore().load([2025])
+    const wrapper = await mountForm('t1')
+
+    expect(wrapper.text()).toContain('Edit transaction')
+    expect(wrapper.text()).toContain('Expense in Cash')
+    expect(wrapper.find('[aria-label="Transaction type"]').exists()).toBe(false)
+    expect(amount(wrapper).element.value).toBe('45.000')
+    expect(button(wrapper, 'Fri, 3 Jan').attributes('aria-pressed')).toBe('true')
+    expect(shortcuts(wrapper)).toContain('Coffee')
+
+    await button(wrapper, '+10rb').trigger('click')
+    await press(wrapper, 'Save changes')
+
+    expect(transactionUseCases.update.mock.calls).toEqual([
+      [
+        stored,
+        {
+          categoryId: 'expense-food',
+          categoryName: 'Food',
+          subCategory: { id: 's1', name: 'Coffee' },
+          amount: 55_000,
+          notes: 'Warteg',
+          date: '2025-01-03',
+        },
+      ],
+    ])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(useTransactionsStore().find('t1')?.amount).toBe(-55_000)
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(1_240_000)
   })
 
   it('offers other save options in a menu', async () => {
@@ -186,39 +415,11 @@ describe('NewTransactionSheet', () => {
     await wrapper.get('[aria-label="More save options"]').trigger('click')
     expect(wrapper.findAll('[role="menuitem"]').map((item) => item.text())).toEqual([
       'Save & add another',
-      'Save as recurring',
     ])
 
     await wrapper.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
     expect(wrapper.emitted('close')).toBeUndefined()
-  })
-
-  it('needs two different wallets for a transfer, and no category', async () => {
-    const wrapper = await mountForm()
-    await button(wrapper, '⇄ Transfer').trigger('click')
-    await amount(wrapper).setValue('1000')
-    expect(wrapper.find('[role="radiogroup"][aria-labelledby]').exists()).toBe(false)
-
-    // From the oldest wallet to the next one by default.
-    const [from] = wrapper.findAll('[role="group"][aria-labelledby]')
-    await from!.findAll('button')[1]!.trigger('click') // Bank Permata, the same as "To wallet"
-    expect(alerts(wrapper)).toEqual(['Pick two different wallets'])
-    await button(wrapper, 'Save').trigger('click')
-    expect(status(wrapper).exists()).toBe(false)
-
-    await from!.findAll('button')[0]!.trigger('click')
-    await button(wrapper, 'Save').trigger('click')
-    expect(status(wrapper).text()).toContain('Transfer Rp 1.000 saved')
-  })
-
-  it('warns that a family wallet is shared', async () => {
-    const wrapper = await mountForm()
-    expect(wrapper.text()).not.toContain('members will see this transaction')
-
-    await button(wrapper, 'Family Cash').trigger('click')
-
-    expect(wrapper.text()).toContain('Orata Family members will see this transaction')
   })
 
   it('picks a category from the full list, including a subcategory', async () => {
@@ -327,8 +528,21 @@ describe('NewTransactionSheet', () => {
   })
 
   it('selects a date only once it is confirmed', async () => {
+    let answer: (found: UserTransaction[]) => void = () => {}
+    transactionUseCases.getTransactions.mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)),
+    )
     const wrapper = await mountForm()
     await button(wrapper, 'Pick date…').trigger('click')
+    // Not "no transactions" while that is not known.
+    expect(wrapper.text()).toContain('Sun, 5 Jan 2025')
+    expect(wrapper.text()).not.toContain('no transactions yet')
+    answer([
+      userTransaction('t1', { date: '2025-01-03' }),
+      userTransaction('t2', { date: '2025-01-03', type: 'income' }),
+    ])
+    await flushPromises()
+    expect(wrapper.text()).toContain('no transactions yet')
     await wrapper.get('[aria-label^="3 Jan 2025"]').trigger('click')
     expect(wrapper.text()).toContain('Fri, 3 Jan 2025 · has income & expense')
     expect(wrapper.text()).toContain('Pick date…')

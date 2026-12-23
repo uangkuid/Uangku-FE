@@ -15,7 +15,7 @@ import { toAuthError, toPhotoError, toUser } from './remote/mappers'
 export class AuthRepositoryImpl implements AuthRepository {
   async restoreSession(): Promise<User | null> {
     try {
-      if ((await refreshAccessToken()) === 'signedOut') return null
+      if ((await refreshAccessToken()) !== 'refreshed') return null
       const user = toUser((await userApi.profile()).data)
       useSessionStore().lock(user)
       return user
@@ -113,7 +113,10 @@ export class AuthRepositoryImpl implements AuthRepository {
       // The access token expired. Refresh outside the lock (it takes the lock itself), then retry
       // once. A refresh that also fails with 401 means the session is gone already.
       try {
-        if ((await refreshAccessToken()) === 'refreshed') await logout()
+        const result = await refreshAccessToken()
+        // As above: this tab let go of its user, and the other account stays signed in.
+        if (result === 'otherAccount') return
+        if (result === 'refreshed') await logout()
       } catch (retryError) {
         if (!(retryError instanceof ApiError) || retryError.status !== 401) {
           throw new AuthFailure(toAuthError(retryError))

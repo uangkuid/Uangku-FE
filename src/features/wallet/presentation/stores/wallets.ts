@@ -146,21 +146,24 @@ export const useWalletsStore = defineStore('wallets', () => {
     if (status.value === 'ready') return Promise.resolve()
     status.value = 'loading'
     const asked = generation
-    const request: Promise<void> = walletUseCases
-      .getWallets()
-      .then(
-        (wallets) => {
-          if (asked !== generation) return
-          list.value = [
-            ...wallets.map(toWalletAccount),
-            ...list.value.filter((wallet) => wallet.family),
-          ]
-          status.value = 'ready'
-        },
-        () => {
-          if (asked === generation) status.value = 'error'
-        },
-      )
+    const read = async () => {
+      let wallets
+      let before
+      do {
+        before = writes
+        wallets = await walletUseCases.getWallets()
+        if (asked !== generation) return
+      } while (before !== writes)
+      list.value = [
+        ...wallets.map(toWalletAccount),
+        ...list.value.filter((wallet) => wallet.family),
+      ]
+      status.value = 'ready'
+    }
+    const request: Promise<void> = read()
+      .catch(() => {
+        if (asked === generation) status.value = 'error'
+      })
       .finally(() => {
         if (pending === request) pending = null
       })
@@ -208,6 +211,26 @@ export const useWalletsStore = defineStore('wallets', () => {
     if (wallet) wallet.sleeping = sleeping
   }
 
+  /** A transaction left the wallet with this balance. */
+  function setBalance(id: string, balance: number) {
+    writes++
+    const wallet = local.find(id)
+    if (wallet && !wallet.unreadable) wallet.balance = balance
+  }
+
+  /** Reads the balance again, after something else changed it. */
+  async function refreshBalance(id: string): Promise<void> {
+    const asked = generation
+    let balance
+    let before
+    do {
+      before = writes
+      balance = await walletUseCases.readBalance(id)
+      if (asked !== generation) return
+    } while (before !== writes)
+    setBalance(id, balance)
+  }
+
   return {
     list,
     status,
@@ -218,6 +241,8 @@ export const useWalletsStore = defineStore('wallets', () => {
     create,
     rename,
     setSleeping,
+    setBalance,
+    refreshBalance,
     ...local,
   }
 })
