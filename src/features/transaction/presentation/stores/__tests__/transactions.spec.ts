@@ -196,6 +196,12 @@ describe('transactions store', () => {
     await flushPromises()
     expect(store.outOfDate).toBe(true)
 
+    // A retry that hangs settles nothing.
+    readBalance.mockImplementation(() => new Promise(() => {}))
+    void store.reconcile()
+    await flushPromises()
+    expect(store.outOfDate).toBe(true)
+
     // Reading it again settles it, whatever became of the other wallet's.
     readBalance.mockImplementation((id) =>
       id === other ? new Promise(() => {}) : Promise.resolve(0),

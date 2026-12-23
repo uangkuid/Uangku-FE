@@ -55,7 +55,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** What a failed change left in doubt, until it is read again: wallets' balances, and scopes. */
   const staleWallets = reactive(new Map<string, symbol>())
   const staleScopes = reactive(new Set<Scope>())
-  /** Those whose last such read failed. */
+  /** Those for which such a read failed. A retry on its way does not settle it; its success does. */
   const failedReads = reactive(new Set<string | Scope>())
   /** Counts the changes to each wallet that got an answer, or failed. */
   const answered = new Map<string, number>()
@@ -145,6 +145,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     stored.value = [...found, ...others]
     statuses.set(scope, 'ready')
     staleScopes.delete(scope)
+    failedReads.delete(scope)
   }
 
   /** Reads the scopes that are not here or on their way. After an error it tries again. */
@@ -180,31 +181,49 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   /** The list and the balances may not agree: a failed change could not be followed up. */
-  const outOfDate = computed(() =>
-    [...staleWallets.keys(), ...staleScopes].some((key) => failedReads.has(key)),
-  )
+  const outOfDate = computed(() => failedReads.size > 0)
+
+  /** The wallet's balance here is the backend's again. */
+  function settled(walletId: string) {
+    staleWallets.delete(walletId)
+    failedReads.delete(walletId)
+  }
 
   /** Reads again what a failed change left in doubt. */
   async function reconcile(): Promise<void> {
     const asked = generation
     // Each on its own: one that hangs must not hide that another failed.
-    const attempt = async (key: string | Scope, request: () => Promise<void>) => {
-      failedReads.delete(key)
+    const attempt = async (
+      key: string | Scope,
+      request: () => Promise<void>,
+      isStale: () => boolean,
+    ) => {
       try {
         await request()
       } catch {
-        if (asked === generation) failedReads.add(key)
+        // Something else may have settled it meanwhile.
+        if (asked === generation && isStale()) failedReads.add(key)
       }
     }
     await Promise.all([
       ...[...staleWallets].map(([id, mark]) =>
-        attempt(id, async () => {
-          await wallets.refreshBalance(id)
-          // Another change may have failed since, which this read may not know of.
-          if (staleWallets.get(id) === mark) staleWallets.delete(id)
-        }),
+        attempt(
+          id,
+          async () => {
+            await wallets.refreshBalance(id)
+            // Another change may have failed since, which this read may not know of.
+            if (staleWallets.get(id) === mark) settled(id)
+          },
+          () => staleWallets.has(id),
+        ),
       ),
-      ...[...staleScopes].map((scope) => attempt(scope, () => read(scope))),
+      ...[...staleScopes].map((scope) =>
+        attempt(
+          scope,
+          () => read(scope),
+          () => staleScopes.has(scope),
+        ),
+      ),
     ])
   }
 
@@ -217,7 +236,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
       return
     }
     wallets.setBalance(walletId, balance)
-    staleWallets.delete(walletId)
+    settled(walletId)
   }
 
   /**
