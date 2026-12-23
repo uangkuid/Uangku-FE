@@ -14,6 +14,11 @@ import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnS
 import MemberVerifySheet from '@/features/family/presentation/components/MemberVerifySheet.vue'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { sealedNameText } from '@/features/family/presentation/memberName'
+import FamilySettingsSheet from '@/features/family/presentation/components/FamilySettingsSheet.vue'
+import RotationSheet from '@/features/family/presentation/components/RotationSheet.vue'
+import { useUnloadWarning } from '@/features/auth/presentation/composables/useUnloadWarning'
+import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
+import { useSessionStore } from '@/core/session/sessionStore'
 import InviteMemberSheet from '@/features/family/presentation/components/InviteMemberSheet.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
@@ -28,7 +33,6 @@ import WalletCreateSheet from '@/features/wallet/presentation/components/WalletC
 import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
-import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
@@ -67,6 +71,39 @@ watch(
     if (wasOpen && !open) void family.refreshMembers().catch(() => undefined)
   },
 )
+
+const session = useSessionStore()
+const settings = useOverlay()
+const rotation = useOverlay()
+/** Who was just removed, for the rotation that follows. */
+const removedMember = ref<string>()
+
+function openRotation(removed?: string) {
+  removedMember.value = removed
+  rotation.open()
+}
+
+// Left the family, from here or another screen's sheet.
+const overlays = useOverlayStore()
+watch(
+  // A sign-out also leaves no family: that one goes to the login screen instead.
+  () => !!session.user && !family.hasFamily && !overlays.isOpen,
+  (left) => {
+    if (left) void router.replace({ name: 'family-start' })
+  },
+)
+
+// A new Family Secret Key is shown in its kit as soon as no sheet is in the way.
+watch(
+  () => family.secretWaiting && !overlays.isOpen,
+  async (show) => {
+    if (!show) return
+    const failed = await router.push({ name: 'family-kit' })
+    if (!failed) family.secretWaiting = false
+  },
+  { immediate: true },
+)
+useUnloadWarning(() => family.rotating || family.secretWaiting)
 
 /*
  * Prototype: `?scenario=family-key` draws the screen locked, as on Home (see `scenario.ts`), whatever
@@ -160,12 +197,13 @@ const avatarColors = [
           </h1>
         </div>
         <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
-          <!-- Only admins invite; the server would refuse anyone else. -->
           <div
-            v-if="family.isAdmin && family.status === 'ready' && !locked"
-            class="flex gap-2 max-sm:order-last max-sm:basis-full"
+            v-if="family.hasFamily && !opening"
+            class="flex justify-end gap-2 max-sm:order-last max-sm:basis-full"
           >
+            <!-- Only admins invite; the server would refuse anyone else. -->
             <OraButton
+              v-if="family.isAdmin && family.status === 'ready' && !locked"
               variant="tonal"
               class="max-sm:flex-1!"
               aria-haspopup="dialog"
@@ -175,10 +213,11 @@ const avatarColors = [
               Invite member
             </OraButton>
             <OraIconButton
-              :as="ComingSoonLink"
-              label="Edit family"
-              title="Edit family"
+              :label="family.isAdmin ? 'Edit family' : 'Family settings'"
+              :title="family.isAdmin ? 'Edit family' : 'Family settings'"
+              aria-haspopup="dialog"
               class="bg-surface-container-high text-on-surface!"
+              @click="settings.open()"
             >
               <IconPencil />
             </OraIconButton>
@@ -218,8 +257,15 @@ const avatarColors = [
           below to read it.
         </OraBanner>
         <OraBanner v-if="showRotation" tone="warning" role="status">
-          Someone who could open the family key has left. An admin should rotate the family key to
-          keep them out for good; this app can't do that yet.
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="flex-1">
+              Someone who could open the family key has left. Rotate the family key to keep them out
+              for good.
+            </span>
+            <OraButton variant="tonal" size="s" aria-haspopup="dialog" @click="openRotation()">
+              Rotate key
+            </OraButton>
+          </div>
         </OraBanner>
         <OwnNameBanner v-if="family.ownName === 'nameNeeded'" />
 
@@ -281,7 +327,7 @@ const avatarColors = [
           </div>
         </section>
 
-        <FamilyMemberList />
+        <FamilyMemberList @removed="openRotation" />
 
         <section aria-labelledby="wallets-title" class="flex flex-col gap-3">
           <div class="flex items-center justify-between gap-3">
@@ -436,6 +482,16 @@ const avatarColors = [
       @close="verifyGranter.close()"
       @verified="family.reload()"
     />
+  </OraOverlay>
+  <OraOverlay>
+    <FamilySettingsSheet
+      v-if="settings.isOpen"
+      @close="settings.close()"
+      @rotate="(settings.close(), openRotation())"
+    />
+  </OraOverlay>
+  <OraOverlay>
+    <RotationSheet v-if="rotation.isOpen" :removed="removedMember" @close="rotation.close()" />
   </OraOverlay>
   <OraOverlay>
     <InviteMemberSheet v-if="invite.isOpen" @close="invite.close()" />

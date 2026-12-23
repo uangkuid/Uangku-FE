@@ -6,8 +6,12 @@ import FamilyNetworkPanel from '@/features/family/presentation/components/Family
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
+import { familySecrets } from '@/features/family/presentation/familySecrets'
 import { useFamilyKit } from '@/features/family/presentation/composables/useFamilyKit'
 import { FAMILY_KIT_FILE } from '@/features/family/presentation/familyKitPdf'
+
+// Read once: `familySecrets` is emptied while this screen is still leaving.
+const { replaced } = familySecrets
 
 const { familyName, secretKey, confirmed, held, save, print } = useFamilyKit()
 </script>
@@ -16,7 +20,7 @@ const { familyName, secretKey, confirmed, held, save, print } = useFamilyKit()
   <FamilyFlowLayout>
     <template #panel><FamilyNetworkPanel :badge="IconKey" light-badge /></template>
 
-    <StepProgress :current="2" :total="2" />
+    <StepProgress v-if="!replaced" :current="2" :total="2" />
 
     <OraBanner v-if="held" tone="error" role="alert">
       Save or print your Family Emergency Kit before you leave. We can't recover your Family Secret
@@ -37,7 +41,9 @@ const { familyName, secretKey, confirmed, held, save, print } = useFamilyKit()
       :secret-key="secretKey"
       kit-name="Family Emergency Kit"
       :file-name="FAMILY_KIT_FILE"
-      saved-note="Your family is ready."
+      :saved-note="
+        replaced ? 'The former Secret Key opens nothing any more.' : 'Your family is ready.'
+      "
       hint="Save your Family Emergency Kit to continue to your Family page. We can't recover this key for you."
       :next="{ label: 'Go to Family', to: { name: 'family' } }"
       :save="save"

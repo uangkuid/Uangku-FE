@@ -9,8 +9,11 @@ export const familySecrets = {
   secretKey: '',
   /** The family's name, for the kit. */
   familyName: '',
+  /** The key replaces an earlier one: the family is not new. */
+  replaced: false,
 
   clear() {
+    this.replaced = false
     this.secretKey = ''
     this.familyName = ''
   },

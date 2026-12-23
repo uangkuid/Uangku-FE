@@ -823,7 +823,7 @@ Satu user hanya boleh menjadi anggota aktif **satu** family. Semua `name` dan `w
 adalah envelope v3 yang ditandatangani pemanggil (backend `docs/encryption.md` §9). Endpoint yang butuh
 kripto (buat family, baca family dan anggota, nama anggota, undangan, gabung, `my-key`, `secret-wrap`,
 `secret`, `pending-keys`, `member-key`, rotasi, `GET /user/{id}/keys`) sudah dibungkus di
-`features/family/data` (§3.4). Ganti nama family, leave, revoke, dan role admin belum dipakai web.
+`features/family/data` (§3.4). Ganti nama family, leave, revoke, dan role admin dipakai dari halaman Family (rename perlu `key_version` dan `revision` + 1; `leave` dijawab `409` `last_admin` untuk admin terakhir).
 
 **Kunci tulis selama rotasi (`423` + `data.expires_at`).** Berlaku untuk penulisan transaksi dan wallet
 family, `PUT /family/{id}`, `profile`, `secret`, `invite`, `join`, `my-key`, dan `member-key`. Tampilkan "family sedang
@@ -1049,7 +1049,7 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
 7. **`search` di `GET /transaction` tidak berfungsi** atas ciphertext. Pencarian harus di klien setelah
    data didekripsi (hanya atas halaman yang sudah dimuat).
 8. ~~`@uangku/core-crypto` belum mendukung kunci family~~ **Selesai** (§3.4). Lapisan data dan domain-nya
-   ada di `features/family`. Layar family dan wallet family belum memakainya.
+   ada di `features/family`, dan dipakai layar family serta wallet family.
 9. **Test vector BE belum di-commit** (`docs/test-vectors/kdf-vectors.json`). Karena web dan mobile
    memakai library yang sama, keduanya konsisten satu sama lain, tapi kecocokan dengan implementasi
    referensi PHP di BE belum dibuktikan dengan vector bersama.

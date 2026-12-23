@@ -73,6 +73,9 @@ export function familyErrorCopy(error: unknown, whatFailed: string): string {
       const expiresAt = (error.data as { expires_at?: string } | null)?.expires_at ?? null
       return rotationCopy(expiresAt)
     }
+    if ((error.data as { reason?: string } | null)?.reason === 'last_admin') {
+      return 'You’re the only admin. Make another member an admin before you leave.'
+    }
     if (error.status === 403) return `You can’t ${whatFailed}.`
     if (error.status === 429) return 'Too many tries. Wait a moment, then try again.'
   }

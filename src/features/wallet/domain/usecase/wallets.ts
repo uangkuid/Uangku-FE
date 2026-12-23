@@ -45,3 +45,8 @@ export function setWalletSleepingUseCase(repository: WalletRepository) {
   return (id: string, sleeping: boolean): Promise<void> =>
     repository.setWalletSleeping(id, sleeping)
 }
+
+export function removeWalletMemberUseCase(repository: WalletRepository) {
+  return (walletId: string, userId: string): Promise<void> =>
+    repository.removeMember(walletId, userId)
+}

@@ -15,6 +15,7 @@ const uc = vi.hoisted(() => ({
   getFamilyWallets: vi.fn<() => Promise<UserWallet[]>>(),
   getMembers: vi.fn<() => Promise<WalletMember[]>>(),
   addMember: vi.fn<(walletId: string, userId: string) => Promise<void>>(),
+  removeMember: vi.fn<(walletId: string, userId: string) => Promise<void>>(),
 }))
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: uc }))
 
@@ -135,6 +136,29 @@ describe('WalletDetailPage, a family wallet', () => {
     await flushPromises()
 
     expect(document.body.querySelector('[role="listbox"]')).not.toBeNull()
+  })
+
+  it('takes someone off the wallet after asking, and never offers oneself', async () => {
+    uc.getMembers.mockResolvedValue([OWNER, UTAMI])
+    uc.removeMember.mockResolvedValue()
+    await open()
+    expect(document.body.querySelector('[aria-label="Remove Orata from this wallet"]')).toBeNull()
+
+    document.body
+      .querySelector<HTMLButtonElement>('[aria-label="Remove Utami from this wallet"]')!
+      .click()
+    await flushPromises()
+    expect(uc.removeMember).not.toHaveBeenCalled()
+    uc.getMembers.mockResolvedValue([OWNER])
+    // The dialog is teleported to the end of the body, after the row's own button.
+    ;[...document.body.querySelectorAll('button')]
+      .filter((item) => item.textContent?.trim() === 'Remove')
+      .reverse()[0]!
+      .click()
+    await flushPromises()
+
+    expect(uc.removeMember).toHaveBeenCalledWith('f-1', 'u2')
+    expect(wrapper.text()).toContain('Members · 1')
   })
 
   it('lets only the wallet admin add members', async () => {

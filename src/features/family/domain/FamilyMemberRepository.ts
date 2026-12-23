@@ -10,6 +10,24 @@ export interface FamilyMemberRepository {
   /** Every active member, oldest first. A name that does not open does not fail the list. */
   getMembers(familyId: string): Promise<FamilyMember[]>
 
+  /** Seals a new family name. Admins only. */
+  renameFamily(familyId: string, name: string): Promise<void>
+
+  /**
+   * Ends the user's membership and forgets the family key here. Refused (`ApiError` 409) for the
+   * last admin while others are still members.
+   */
+  leaveFamily(familyId: string): Promise<void>
+
+  /**
+   * Takes a member out of the family and its wallets. Admins only. They may still hold the family
+   * key: rotate it right after.
+   */
+  removeMember(familyId: string, userId: string): Promise<void>
+
+  /** Makes a member an admin, or an admin a member again. Admins only. */
+  setAdmin(familyId: string, userId: string, admin: boolean): Promise<void>
+
   /** Seals this user's own name for the family. */
   setDisplayName(familyId: string, name: string): Promise<void>
 

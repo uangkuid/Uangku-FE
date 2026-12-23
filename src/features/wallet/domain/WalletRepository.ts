@@ -24,4 +24,7 @@ export interface WalletRepository {
 
   /** Gives a member of the wallet's family access to it (wallet admins only). */
   addMember(walletId: string, userId: string): Promise<void>
+
+  /** Takes someone off a wallet. Wallet admins only. */
+  removeMember(walletId: string, userId: string): Promise<void>
 }

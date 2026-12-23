@@ -72,6 +72,55 @@ export class FamilyMemberRepositoryImpl implements FamilyMemberRepository {
     )
   }
 
+  async renameFamily(familyId: string, name: string): Promise<void> {
+    const owner = currentOwner()
+    for (let attempt = 1; ; attempt++) {
+      await this.keys.openFamilyKey(familyId)
+      const revision = (await familyApi.get(familyId)).data.revision + 1
+      const key = openKey(owner, familyId)
+      const sealed = await uangkuCrypto().sealEnvelope(
+        owner.session,
+        owner.userId,
+        key.publicKeyBase64,
+        new EnvelopeContextInput('families', familyId, 'name', familyId, revision),
+        name,
+      )
+      checkOwner(owner)
+      try {
+        await familyApi.rename(familyId, { name: sealed, revision, key_version: key.keyVersion })
+        return
+      } catch (error) {
+        if (!isConflict(error) || attempt >= WRITE_ATTEMPTS) throw toLockedFailure(error)
+      }
+    }
+  }
+
+  async leaveFamily(familyId: string): Promise<void> {
+    const owner = currentOwner()
+    await this.write(owner, () => familyApi.leave(familyId))
+    familyKeyring.forget(familyId)
+  }
+
+  async removeMember(familyId: string, userId: string): Promise<void> {
+    await this.write(currentOwner(), () => familyApi.revokeMember(familyId, userId))
+  }
+
+  async setAdmin(familyId: string, userId: string, admin: boolean): Promise<void> {
+    await this.write(currentOwner(), () =>
+      admin ? familyApi.grantAdmin(familyId, userId) : familyApi.revokeAdmin(familyId, userId),
+    )
+  }
+
+  /** A membership change, which needs no family key: a locked member can still leave. */
+  private async write(owner: Owner, request: () => Promise<unknown>) {
+    checkOwner(owner)
+    try {
+      await request()
+    } catch (error) {
+      throw toLockedFailure(error)
+    }
+  }
+
   async setDisplayName(familyId: string, name: string): Promise<void> {
     const owner = currentOwner()
     for (let attempt = 1; ; attempt++) {

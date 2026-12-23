@@ -78,6 +78,13 @@ export interface FamilyMemberDto {
   created_at: string
 }
 
+/** `PUT /family/{id}` (admins): `revision` is the stored one + 1 (409 with `data.revision`). */
+export interface RenameFamilyRequest {
+  name: string
+  revision: number
+  key_version: number
+}
+
 /** `PUT /family/{id}/profile`: `revision` is the stored one + 1 (409 with `data.revision`). */
 export interface UpdateProfileRequest {
   display_name: string

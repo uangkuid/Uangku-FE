@@ -39,7 +39,7 @@ export async function prepareSessions(): Promise<[Person, Person]> {
 
 interface Member {
   person: Person
-  role: 'Owner' | 'Member'
+  role: 'Owner' | 'Admin' | 'Member'
   name: string | null
   nameRevision: number
 }
@@ -229,7 +229,24 @@ export const server = {
     if (path === '/wallet' || path!.startsWith('/wallet/')) {
       return server.handleWallet(fullPath, init.method ?? 'GET', body)
     }
+    const revoked = path!.match(/\/member\/([^/]+)\/revoke$/)
+    if (revoked) {
+      server.remove(people.get(revoked[1]!)!)
+      return ok(null)
+    }
     switch (route) {
+      case 'PUT /family/:id':
+        if (body.revision !== server.family.revision + 1) {
+          return refuse(409, { revision: server.family.revision })
+        }
+        Object.assign(server.family, { name: body.name, revision: body.revision })
+        return ok({ revision: body.revision })
+      case 'POST /family/:id/admin':
+        server.members.find((m) => m.person.id === body.user_id)!.role = 'Admin'
+        return ok(null)
+      case 'POST /family/:id/leave':
+        server.remove(me)
+        return ok(null)
       case 'POST /family':
         server.family = { id: body.id, name: body.name, revision: 1 }
         server.publicKey = body.public_key

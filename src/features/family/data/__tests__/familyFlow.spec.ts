@@ -200,6 +200,32 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
     expect(await nameOf(utami)).toEqual({ state: 'shown', text: 'Utami' })
   })
 
+  it('renames the family, and takes a member out before rotating', async () => {
+    await utamiJoins()
+    as(orata)
+    await members.renameFamily(familyId, 'Keluarga Baru')
+    await members.setAdmin(familyId, utami.id, true)
+    expect(server.everything()).not.toContain('Keluarga Baru')
+
+    as(utami)
+    expect((await members.getFamily(familyId)).name).toEqual({
+      state: 'shown',
+      text: 'Keluarga Baru',
+    })
+
+    as(orata)
+    await members.removeMember(familyId, utami.id)
+    await keys.rotateFamilyKey(familyId, [])
+    expect((await members.getFamily(familyId)).name).toEqual({
+      state: 'shown',
+      text: 'Keluarga Baru',
+    })
+    await expect(members.getMembers(familyId)).resolves.toHaveLength(1)
+
+    await members.leaveFamily(familyId)
+    expect(familyKeyring.get(familyId)).toBeNull()
+  })
+
   it('shares a family wallet, which opens only for those who compared its writer', async () => {
     await utamiJoins()
     as(orata)
