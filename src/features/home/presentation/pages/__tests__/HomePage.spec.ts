@@ -12,7 +12,9 @@ import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fak
 import type { User } from '@/core/model'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
-vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
+vi.mock('@/features/wallet/di', () => ({
+  walletUseCases: { getWallets, getFamilyWallets: async () => WALLETS.filter((w) => w.family) },
+}))
 
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
@@ -42,7 +44,10 @@ function mountHome(
       new FamilyKeyError({ reason: 'pending' }),
     )
   }
-  getWallets.mockReset().mockResolvedValue(WALLETS)
+  // Without a family the fixtures' family wallet stands in the one list the backend answers.
+  getWallets
+    .mockReset()
+    .mockResolvedValue(userFamily ? WALLETS.filter((wallet) => !wallet.family) : WALLETS)
   if (firstRead) getWallets.mockImplementationOnce(firstRead)
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -146,6 +151,16 @@ describe('HomePage', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 8.000.000')
+  })
+
+  it('calls the total partial when a wallet does not open', async () => {
+    const wrapper = mountHome({}, () =>
+      Promise.resolve([...WALLETS.slice(0, 1), { ...WALLETS[1]!, name: null, balance: null }]),
+    )
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Partial balance')
+    expect(wrapper.text()).not.toContain('Total balance')
   })
 
   it('hides and shows the balances', async () => {

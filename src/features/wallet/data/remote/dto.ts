@@ -10,6 +10,12 @@ export interface WalletDto {
   /** Starts at 1 and goes up by one with every update; both envelopes are sealed for it. */
   revision: number
   type: 'personal' | 'family'
+  /** Null for a personal wallet. */
+  family_id: string | null
+  /** The family key version the envelopes are sealed to; null for a personal wallet. */
+  key_version: number | null
+  /** The caller's role in this wallet. */
+  role: 'Admin' | 'Member'
   status: 'active' | 'inactive'
   created_at: string
   updated_at: string
@@ -22,6 +28,9 @@ export interface CreateWalletRequest {
   name: string
   /** The starting balance. */
   amount: string
+  /** For a family wallet: both envelopes are then sealed to the family key of `key_version`. */
+  family_id?: string
+  key_version?: number
 }
 
 /** What `POST /wallet` answers with. */
@@ -33,13 +42,23 @@ export interface CreatedWalletDto {
 }
 
 /**
- * `PUT /wallet/{id}`. Personal wallets only: a family wallet also needs its `family_id`. Both
- * envelopes are sealed again for `revision`, which must be the stored one + 1 (409 otherwise).
+ * `PUT /wallet/{id}`. Both envelopes are sealed again for `revision`, which must be the stored one + 1
+ * (409 otherwise). A family wallet also names its family and the key version it was sealed to.
  */
 export interface RenameWalletRequest {
   name: string
   amount: string
   revision: number
+  family_id?: string
+  key_version?: number
+}
+
+/** An item of `GET /wallet/{id}/member`. Its `email` is the server's ciphertext: not read. */
+export interface WalletMemberDto {
+  /** The user's id. */
+  id: string
+  avatar: string | null
+  role: 'Admin' | 'Member'
 }
 
 /** `POST /wallet/{id}/status`: `inactive` is a sleeping wallet. */

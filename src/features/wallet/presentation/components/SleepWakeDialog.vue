@@ -5,7 +5,6 @@ import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
 import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
-import { familyData } from '@/features/family/data/prototype/family'
 
 defineProps<{
   /** What is being asked: to put the wallet to sleep, or to wake it. */
@@ -54,7 +53,7 @@ const emit = defineEmits<{
     <template v-if="action === 'sleep'">
       “{{ walletName }}” stops accepting new transactions until you wake it up. Its balance and
       history stay in your reports<template v-if="family"
-        >, and {{ familyData.name }} members see it as asleep too</template
+        >, and the others who share it see it as asleep too</template
       >.
     </template>
     <template v-else>

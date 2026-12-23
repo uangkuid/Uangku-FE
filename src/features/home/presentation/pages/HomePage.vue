@@ -71,9 +71,15 @@ const ready = computed(() => wallets.status === 'ready')
 const shown = computed(() =>
   personalOnly.value ? wallets.list.filter((wallet) => !wallet.family) : wallets.list,
 )
+/** The family's wallets come after the personal ones, and fail on their own. */
+const familyWalletsFailed = computed(() => !personalOnly.value && wallets.familyStatus === 'error')
 const total = computed(() =>
-  ready.value ? shown.value.reduce((sum, wallet) => sum + wallet.balance, 0) : null,
+  ready.value && (personalOnly.value || wallets.familyStatus === 'ready')
+    ? shown.value.reduce((sum, wallet) => sum + wallet.balance, 0)
+    : null,
 )
+/** A wallet that does not open counts as nothing: the total then says it is not all of it. */
+const partial = computed(() => shown.value.some((wallet) => wallet.unreadable))
 /** The card previews the first wallets that are awake and open on this device. */
 const previewed = computed(() =>
   shown.value.filter((wallet) => !wallet.sleeping && !wallet.unreadable).slice(0, 3),
@@ -114,10 +120,11 @@ const previewed = computed(() =>
           <BalanceCard
             class="flex-[2_1_600px]"
             :total="total"
+            :partial="partial"
             :monthly-change="monthlyChange"
             :wallets="previewed"
             :wallet-count="ready ? shown.length : null"
-            :failed="wallets.status === 'error'"
+            :failed="wallets.status === 'error' || familyWalletsFailed"
             @add-wallet="create.open()"
             @retry="wallets.load()"
           >

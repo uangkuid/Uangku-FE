@@ -114,6 +114,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** For the personal wallets no family key is ever asked for. */
+const newRepository = () => new WalletRepositoryImpl(async () => {})
+
 /** A wallet as `GET /wallet` lists it, sealed by the user for its revision. */
 function dto(
   id: string,
@@ -163,7 +166,7 @@ describe('WalletRepositoryImpl', () => {
       return { body: envelope(path.includes('/w1/') ? snapshot('w1', '1250000', 3) : null) }
     })
 
-    const wallets = await new WalletRepositoryImpl().getWallets()
+    const wallets = await newRepository().getWallets()
 
     expect(wallets).toEqual([
       {
@@ -172,6 +175,8 @@ describe('WalletRepositoryImpl', () => {
         balance: 1_250_000,
         family: false,
         sleeping: false,
+        canManage: true,
+        unverified: false,
         createdAt: '2026-11-29T23:30:36+07:00',
       },
       {
@@ -180,6 +185,8 @@ describe('WalletRepositoryImpl', () => {
         balance: 500_000,
         family: false,
         sleeping: true,
+        canManage: true,
+        unverified: false,
         createdAt: '2026-11-29T23:30:36+07:00',
       },
     ])
@@ -198,7 +205,7 @@ describe('WalletRepositoryImpl', () => {
       return { body: envelope(null) }
     })
 
-    expect(await new WalletRepositoryImpl().getWallets()).toHaveLength(11)
+    expect(await newRepository().getWallets()).toHaveLength(11)
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/api/wallet?page=2')
   })
 
@@ -209,7 +216,7 @@ describe('WalletRepositoryImpl', () => {
         : { body: envelope(null) },
     )
 
-    const wallets = await new WalletRepositoryImpl().getWallets()
+    const wallets = await newRepository().getWallets()
 
     expect(wallets.map(({ name, balance }) => ({ name, balance }))).toEqual([
       { name: null, balance: 0 },
@@ -235,7 +242,7 @@ describe('WalletRepositoryImpl', () => {
         : { body: envelope(null) },
     )
 
-    const wallets = await new WalletRepositoryImpl().getWallets()
+    const wallets = await newRepository().getWallets()
 
     expect(wallets.map(({ name, balance }) => ({ name, balance }))).toEqual([
       { name: null, balance: 0 },
@@ -252,7 +259,7 @@ describe('WalletRepositoryImpl', () => {
         ? list([dto('w1', `Name ${revision}`, '0', { revision })])
         : { body: envelope(snapshot('w1', `${snapshotRevision}00`, snapshotRevision)) },
     )
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     expect((await repository.getWallets())[0]).toMatchObject({ name: 'Name 2', balance: 500 })
 
     revision = 1
@@ -267,7 +274,7 @@ describe('WalletRepositoryImpl', () => {
         ? list([dto('w1', 'Cash', '0')])
         : { body: envelope(withSnapshot ? snapshot('w1', '500', 5) : null) },
     )
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     expect((await repository.getWallets())[0]).toMatchObject({ name: 'Cash', balance: 500 })
 
     withSnapshot = false
@@ -283,7 +290,7 @@ describe('WalletRepositoryImpl', () => {
       puts.push(revision)
       return { body: envelope({ id: 'w1', revision }) }
     })
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     await repository.getWallets()
 
     // The next read stops while opening revision 1, and the rename commits revision 2 meanwhile.
@@ -318,7 +325,7 @@ describe('WalletRepositoryImpl', () => {
         : { status: 500, body: envelope(null, 500, 'Failed to get wallet snapshot') },
     )
 
-    await expect(new WalletRepositoryImpl().getWallets()).rejects.toMatchObject({ status: 500 })
+    await expect(newRepository().getWallets()).rejects.toMatchObject({ status: 500 })
   })
 
   it('fails only once every snapshot request has settled', async () => {
@@ -341,7 +348,7 @@ describe('WalletRepositoryImpl', () => {
       return realFetch(input, init)
     })
 
-    const reading = new WalletRepositoryImpl().getWallets()
+    const reading = newRepository().getWallets()
     let failed = false
     reading.catch(() => (failed = true))
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -358,7 +365,7 @@ describe('WalletRepositoryImpl', () => {
       return list([dto('w1', 'Cash', '0')])
     })
 
-    await expect(new WalletRepositoryImpl().getWallets()).rejects.toThrow('The keys changed')
+    await expect(newRepository().getWallets()).rejects.toThrow('The keys changed')
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/wallet?page=1'])
   })
 
@@ -370,7 +377,7 @@ describe('WalletRepositoryImpl', () => {
       return { body: envelope({ id: body.id, name: body.name, amount: body.amount, revision: 1 }) }
     })
 
-    const wallet = await new WalletRepositoryImpl().createWallet('Holiday')
+    const wallet = await newRepository().createWallet('Holiday')
 
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe('/api/wallet')
@@ -393,7 +400,7 @@ describe('WalletRepositoryImpl', () => {
       if (path.endsWith('/snapshot')) return { body: envelope(null) }
       return { body: envelope(init?.method === 'PUT' ? { id: 'w1', revision: 3 } : null) }
     })
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     await repository.getWallets()
 
     await repository.renameWallet('w1', 'Savings')
@@ -443,7 +450,7 @@ describe('WalletRepositoryImpl', () => {
       stored = revision
       return { body: envelope({ id: 'w1', revision }) }
     })
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     await repository.getWallets()
     stored = 4 // renamed elsewhere since
 
@@ -459,7 +466,7 @@ describe('WalletRepositoryImpl', () => {
         ? list([{ ...dto('w1', 'Cash', '0'), amount: 'garbage' }])
         : { body: envelope(null) },
     )
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     await repository.getWallets()
     fetchMock.mockClear()
 
@@ -471,7 +478,7 @@ describe('WalletRepositoryImpl', () => {
     const fetchMock = stubFetch((path) =>
       path.startsWith('/api/wallet?') ? list([dto('w1', 'Cash', '0')]) : { body: envelope(null) },
     )
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     await repository.getWallets()
     fetchMock.mockClear()
     keys.onSeal = () => (keys.unlocked = false)
@@ -486,8 +493,8 @@ describe('WalletRepositoryImpl', () => {
     keys.unlocked = false
     const fetchMock = stubFetch(() => ({ body: envelope(null) }))
 
-    await expect(new WalletRepositoryImpl().createWallet('x')).rejects.toThrow('locked')
-    await expect(new WalletRepositoryImpl().renameWallet('w1', 'x')).rejects.toThrow('locked')
+    await expect(newRepository().createWallet('x')).rejects.toThrow('locked')
+    await expect(newRepository().renameWallet('w1', 'x')).rejects.toThrow('locked')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -495,7 +502,7 @@ describe('WalletRepositoryImpl', () => {
     keys.unlocked = false
     const fetchMock = stubFetch(() => list([]))
 
-    await expect(new WalletRepositoryImpl().getWallets()).rejects.toThrow('The keys are locked')
+    await expect(newRepository().getWallets()).rejects.toThrow('The keys are locked')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -505,7 +512,7 @@ describe('WalletRepositoryImpl', () => {
         ? list([dto('w1', 'Cash', '0', { revision: 3 })])
         : { body: envelope(null) },
     )
-    const repository = new WalletRepositoryImpl()
+    const repository = newRepository()
     await repository.getWallets()
 
     keys.userId = 'user-2'

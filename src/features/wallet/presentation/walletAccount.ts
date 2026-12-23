@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import type { Ref } from 'vue'
 import type { Wallet } from '@/core/model'
 import type { UserWallet } from '../domain/model/UserWallet'
 
@@ -11,14 +11,21 @@ export interface WalletAccount extends Wallet {
   kind: string
   family: boolean
   sleeping: boolean
+  /** The user may rename it, put it to sleep and add people. */
+  canManage: boolean
   /** Its name or balance did not open with the user's keys: it shows neither. */
   unreadable?: boolean
+  /** Unreadable because whoever wrote it is not verified on this device. */
+  unverified?: boolean
 }
 
 export const WALLET_NAME_LIMIT = 24
 
 /** What stands in for the name of a wallet that does not open. */
 export const UNREADABLE_WALLET_NAME = 'Locked wallet'
+
+/** And for one written by a family member whose keys are not verified here. */
+export const UNVERIFIED_WALLET_NAME = 'Unverified wallet'
 
 /** The first letters of the first two words, or the first two letters of a single word. */
 export function walletGlyph(name: string) {
@@ -34,15 +41,18 @@ export function walletGlyph(name: string) {
  */
 export function toWalletAccount(wallet: UserWallet): WalletAccount {
   const unreadable = wallet.name === null || wallet.balance === null
+  const lockedName = wallet.unverified ? UNVERIFIED_WALLET_NAME : UNREADABLE_WALLET_NAME
   return {
     id: wallet.id,
-    name: unreadable ? UNREADABLE_WALLET_NAME : wallet.name!,
+    name: unreadable ? lockedName : wallet.name!,
     glyph: unreadable ? '··' : walletGlyph(wallet.name!),
     kind: 'Wallet',
     balance: unreadable ? 0 : wallet.balance!,
     family: wallet.family,
     sleeping: wallet.sleeping,
+    canManage: wallet.canManage,
     ...(unreadable && { unreadable }),
+    ...(unreadable && wallet.unverified && { unverified: true }),
   }
 }
 
@@ -51,38 +61,38 @@ export function toWalletAccount(wallet: UserWallet): WalletAccount {
  * fails (rejects) without touching the list when the backend does not accept it.
  */
 export interface WalletEditor {
+  /** The family's name when the user may make a family wallet now (an admin, with it open). */
+  readonly shareWith: string | null
   /** Why a name can't be used; empty when it can. `ownId` is the wallet being renamed. */
-  nameError(name: string, ownId?: string): string
-  /** A personal wallet: its id is the backend's. */
-  create(name: string): Promise<WalletAccount>
+  nameError(name: string, ownId?: string, family?: boolean): string
+  /** A personal wallet, or with `family` the family's: its id is the backend's. */
+  create(name: string, family?: boolean): Promise<WalletAccount>
   rename(id: string, name: string): Promise<void>
   setSleeping(id: string, sleeping: boolean): Promise<void>
 }
 
-/** Looks up wallets in a list, and keeps what only this page knows about them: the invitations. */
-export function localWallets(list: Ref<WalletAccount[]>) {
-  /** Members invited to a wallet in this session, by wallet id. */
-  const invites = ref<Record<string, string[]>>({})
-
+/** Looks up wallets in a list. */
+export function walletLookup(list: Ref<WalletAccount[]>) {
   function find(id: string) {
     return list.value.find((wallet) => wallet.id === id)
   }
 
-  function nameError(name: string, ownId?: string) {
+  /** Personal and family wallets name themselves apart: a name is taken only within its kind. */
+  function nameError(name: string, ownId?: string, family = false) {
     const clean = name.trim()
     if (!clean) return 'Enter a wallet name.'
     if (clean.length < 2) return 'Use at least 2 characters.'
     const lower = clean.toLowerCase()
+    const kind = (ownId ? find(ownId)?.family : undefined) ?? family
     const taken = list.value.some(
-      (wallet) => wallet.id !== ownId && !wallet.unreadable && wallet.name.toLowerCase() === lower,
+      (wallet) =>
+        wallet.id !== ownId &&
+        wallet.family === kind &&
+        !wallet.unreadable &&
+        wallet.name.toLowerCase() === lower,
     )
     return taken ? 'You already have a wallet with this name.' : ''
   }
 
-  /** Members invited in memory only: the backend's member endpoints are not wired yet. */
-  function invite(id: string, emails: string[]) {
-    invites.value[id] = [...(invites.value[id] ?? []), ...emails]
-  }
-
-  return { invites, find, nameError, invite }
+  return { find, nameError }
 }

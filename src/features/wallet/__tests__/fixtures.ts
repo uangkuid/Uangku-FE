@@ -7,7 +7,16 @@ export function userWallet(
   flags: { family?: boolean; sleeping?: boolean } = {},
 ): UserWallet {
   const { family = false, sleeping = false } = flags
-  return { id, name, balance, family, sleeping, createdAt: '2026-11-29T23:30:36+07:00' }
+  return {
+    id,
+    name,
+    balance,
+    family,
+    sleeping,
+    canManage: true,
+    unverified: false,
+    createdAt: '2026-11-29T23:30:36+07:00',
+  }
 }
 
 /** The wallets a fake `walletUseCases.getWallets` answers with, oldest first. */

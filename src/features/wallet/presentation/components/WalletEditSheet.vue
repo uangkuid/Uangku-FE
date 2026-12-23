@@ -13,14 +13,13 @@ import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
-import { familyData } from '@/features/family/data/prototype/family'
 import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import type { WalletEditor } from '@/features/wallet/presentation/walletAccount'
 import { walletErrorCopy } from '@/features/wallet/presentation/walletErrorCopy'
 
 const props = defineProps<{
   wallet: WalletAccount
-  /** The list the wallet belongs to: the backend's or the prototype's. */
+  /** The list the wallet belongs to. */
   wallets: WalletEditor
 }>()
 
@@ -84,6 +83,7 @@ function undo() {
 }
 
 async function save() {
+  if (!props.wallet.canManage) return
   tried.value = true
   if (props.wallets.nameError(name.value, props.wallet.id)) {
     notice.value = undefined
@@ -127,7 +127,11 @@ async function save() {
         </span>
       </div>
 
-      <WalletNameField v-model="name" :error="error" :disabled="saving" />
+      <p v-if="!wallet.canManage" class="text-body-medium text-on-surface-variant">
+        Only this wallet’s admin can change it.
+      </p>
+
+      <WalletNameField v-model="name" :error="error" :disabled="saving || !wallet.canManage" />
 
       <div
         class="flex items-center gap-4 rounded-list-outer bg-surface-container-lowest py-3.5 pr-4 pl-5"
@@ -137,9 +141,7 @@ async function save() {
             Family Wallet
           </span>
           <span :id="familyHintId" class="text-body-small text-on-surface-variant">
-            {{
-              wallet.family ? `Shared with ${familyData.name}.` : 'Only you can see this wallet.'
-            }}
+            {{ wallet.family ? 'A family wallet.' : 'Only you can see this wallet.' }}
             This can’t be changed after the wallet is created.
           </span>
         </span>
@@ -171,7 +173,16 @@ async function save() {
           {{ notice.message }}
         </OraSnackbar>
         <OraButton
-          v-if="wallet.sleeping"
+          v-if="!wallet.canManage"
+          variant="outlined"
+          size="m"
+          class="flex-1!"
+          @click="emit('close')"
+        >
+          Close
+        </OraButton>
+        <OraButton
+          v-else-if="wallet.sleeping"
           variant="outlined"
           size="m"
           class="flex-1! border-outline!"
@@ -193,6 +204,7 @@ async function save() {
           Put to sleep
         </OraButton>
         <OraButton
+          v-if="wallet.canManage"
           type="submit"
           size="m"
           class="flex-1!"

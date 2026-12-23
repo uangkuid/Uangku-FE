@@ -61,6 +61,16 @@ const refuse = (status: number, data: unknown = null, message = 'Refused'): Fake
 })
 
 /** The backend's family endpoints, as far as these flows go: it stores envelopes, unread. */
+interface FakeWallet {
+  id: string
+  name: string
+  amount: string
+  revision: number
+  family_id: string
+  /** Who may use it, its maker first. */
+  access: string[]
+}
+
 export const server = {
   family: { id: '', name: '', revision: 1 },
   publicKey: '',
@@ -72,11 +82,13 @@ export const server = {
   /** The code the invitation takes now: the inviter's, which the real backend works out itself. */
   code: '',
   staged: new Map<string, StagedRecordDto>(),
+  wallets: [] as FakeWallet[],
 
   install() {
     Object.assign(server, { family: { id: '', name: '', revision: 1 }, keyVersion: 1 })
     Object.assign(server, { secret: null, members: [], invitation: null, code: '' })
     server.wraps.clear()
+    server.wallets = []
     server.staged.clear()
     installFakeWebLocks()
     stubFetch((url, init) => server.handle(url.replace(/^\/api/, ''), init))
@@ -84,7 +96,13 @@ export const server = {
 
   /** Everything a compromised server would have. */
   everything: () =>
-    JSON.stringify([server.family, server.secret, server.members, server.invitation]),
+    JSON.stringify([
+      server.family,
+      server.secret,
+      server.members,
+      server.invitation,
+      server.wallets,
+    ]),
 
   remove(person: Person) {
     server.members = server.members.filter((member) => member.person.id !== person.id)
@@ -95,6 +113,16 @@ export const server = {
     const { id, name, revision } = server.family
     return [
       { table: 'families', record_id: id, field: 'name', scope: id, revision, envelope: name },
+      ...server.wallets.flatMap((wallet): RotationRecordDto[] =>
+        (['name', 'amount'] as const).map((field) => ({
+          table: 'wallets',
+          record_id: wallet.id,
+          field,
+          scope: wallet.id,
+          revision: wallet.revision,
+          envelope: wallet[field],
+        })),
+      ),
       ...server.members.flatMap((member): RotationRecordDto[] =>
         member.name === null
           ? []
@@ -110,6 +138,65 @@ export const server = {
             ],
       ),
     ]
+  },
+
+  /** Family wallets: only who was added reads one, and its maker is its admin. */
+  handleWallet(fullPath: string, method: string, body: Record<string, never>): FakeResponse {
+    const [path, query] = fullPath.split('?')
+    const list = (data: unknown[]) => ({
+      body: {
+        ...envelope(data),
+        meta: { current_page: 1, total_data: data.length, total_page: 1 },
+      },
+    })
+    const [, , id, action] = path!.split('/')
+    const wallet = server.wallets.find((item) => item.id === id)
+    if (method !== 'GET' && body.key_version !== undefined) {
+      if (body.key_version !== server.keyVersion) {
+        return refuse(409, { key_version: server.keyVersion })
+      }
+    }
+    if (!id && method === 'POST') {
+      const created: FakeWallet = {
+        ...(body as object as FakeWallet),
+        revision: 1,
+        access: [me.id],
+      }
+      server.wallets.push(created)
+      return ok(created)
+    }
+    if (!id) {
+      const familyId = new URLSearchParams(query).get('family_id')
+      return list(
+        server.wallets
+          .filter((item) => item.family_id === familyId && item.access.includes(me.id))
+          .map(({ access, ...item }) => ({
+            ...item,
+            type: 'family',
+            status: 'active',
+            key_version: server.keyVersion,
+            role: access[0] === me.id ? 'Admin' : 'Member',
+            created_at: '2026-12-16T10:00:00+07:00',
+          })),
+      )
+    }
+    if (action === 'snapshot') return ok(null)
+    if (action === 'member' && method === 'POST') {
+      wallet!.access.push((body as object as { user_id: string }).user_id)
+      return ok(null)
+    }
+    if (action === 'member') {
+      return list(
+        wallet!.access.map((userId, index) => ({
+          id: userId,
+          avatar: null,
+          role: index === 0 ? 'Admin' : 'Member',
+        })),
+      )
+    }
+    const { name, amount, revision } = body as object as FakeWallet
+    Object.assign(wallet!, { name, amount, revision })
+    return ok({ id, revision })
   },
 
   handle(fullPath: string, init: RequestInit): FakeResponse {
@@ -138,6 +225,9 @@ export const server = {
         member_count: server.members.length,
         expires_at: '2026-12-16T10:00:00+07:00',
       })
+    }
+    if (path === '/wallet' || path!.startsWith('/wallet/')) {
+      return server.handleWallet(fullPath, init.method ?? 'GET', body)
     }
     switch (route) {
       case 'POST /family':
@@ -224,7 +314,7 @@ export const server = {
       }
       case 'POST /family/:id/rotation/records':
         for (const record of body.records as StagedRecordDto[]) {
-          server.staged.set(`${record.table}|${record.record_id}`, record)
+          server.staged.set(`${record.table}|${record.record_id}|${record.field}`, record)
         }
         return ok({ staged: body.records.length })
       case 'POST /family/:id/rotation/commit':
@@ -244,10 +334,16 @@ export const server = {
   }): FakeResponse {
     const generation = server.secret!.secret_generation + (body.secret_change ? 1 : 0)
     if (body.secret_generation !== generation) return refuse(409, { reason: 'secret' })
-    const name = server.staged.get(`families|${server.family.id}`)!
+    const name = server.staged.get(`families|${server.family.id}|name`)!
     Object.assign(server.family, { name: name.envelope, revision: name.revision })
+    for (const wallet of server.wallets) {
+      for (const field of ['name', 'amount'] as const) {
+        const staged = server.staged.get(`wallets|${wallet.id}|${field}`)
+        if (staged) Object.assign(wallet, { [field]: staged.envelope, revision: staged.revision })
+      }
+    }
     for (const member of server.members) {
-      const staged = server.staged.get(`family_members|${member.person.id}`)
+      const staged = server.staged.get(`family_members|${member.person.id}|display_name`)
       if (staged) Object.assign(member, { name: staged.envelope, nameRevision: staged.revision })
     }
     server.publicKey = body.public_key

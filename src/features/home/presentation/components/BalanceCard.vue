@@ -17,6 +17,8 @@ import { formatRupiah } from '@/core/common/rupiah'
 defineProps<{
   /** Null while the wallets are not read yet, or could not be. */
   total: number | null
+  /** The total leaves out wallets that did not open. */
+  partial?: boolean
   /** Null for a new account, which has nothing to compare yet: the tag is left out. */
   monthlyChange: number | null
   /** The wallets previewed on the card. */
@@ -65,7 +67,7 @@ const hidden = ref(false)
         id="balance-title"
         class="text-[15px] leading-5 font-medium opacity-90 max-sm:col-start-1 max-sm:row-start-1 max-sm:text-body-small max-sm:text-on-surface-variant"
       >
-        Total balance
+        {{ partial ? 'Partial balance' : 'Total balance' }}
       </h2>
       <div class="flex flex-wrap items-center gap-2.5 max-sm:contents">
         <!-- A failed read is not drawn as the loading placeholder: there is no amount to hide. -->

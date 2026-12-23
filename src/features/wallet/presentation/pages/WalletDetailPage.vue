@@ -25,7 +25,12 @@ import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import OraSleepingIcon from '@/core/designsystem/sleeping-icon/OraSleepingIcon.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraTabs from '@/core/designsystem/tabs/OraTabs.vue'
-import { walletActivity, type WalletMember } from '@/features/wallet/data/prototype/wallets'
+import { walletActivity } from '@/features/wallet/data/prototype/wallets'
+import { sealedNameText } from '@/features/family/presentation/memberName'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
+import { useWalletMembers } from '@/features/wallet/presentation/composables/useWalletMembers'
+import { walletErrorCopy } from '@/features/wallet/presentation/walletErrorCopy'
+import type { WalletPerson } from '@/features/wallet/presentation/walletPerson'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
@@ -56,7 +61,7 @@ const look = computed(
 
 const tab = ref<Tab>('summary')
 const hidden = ref(false)
-/** Confirms the last invitation. */
+/** Confirms the last members added. */
 const notice = ref('')
 
 watch(
@@ -70,11 +75,11 @@ watch(
   { immediate: true },
 )
 
-// Only a wallet that is not in the list read sends the user back to it; while the list is on its
+// Only a wallet that is not in the lists read sends the user back to them; while a list is on its
 // way, or after it failed (the page offers a Retry), the page stays. The check follows the current
 // id, and stops with the page, so a lookup for a wallet left behind never redirects.
 watch(
-  () => wallets.status === 'ready' && !wallet.value,
+  () => wallets.complete && !wallet.value,
   (missing) => {
     if (missing) router.replace({ name: 'wallets' })
   },
@@ -90,37 +95,64 @@ const activity = computed(() => {
     spending: 0,
     chart: { ...walletActivity.chart, income: nothing, spending: nothing },
     transactions: [],
-    members: walletActivity.members.slice(0, 1).map((owner) => ({
-      ...owner,
-      transactions: 0,
-      spent: 0,
-    })),
   }
 })
 
-const invited = computed(() => wallets.invites[props.id] ?? [])
+/* Who is on a family wallet. The names are the family's: the backend only knows their ids. */
+const family = useFamilyStore()
+const roster = useWalletMembers(() => (wallet.value?.family ? wallet.value.id : null))
 
-const members = computed<WalletMember[]>(() => [
-  ...activity.value.members,
-  ...invited.value.map((email) => ({
-    name: email.charAt(0).toUpperCase() + email.slice(1, email.indexOf('@')),
-    email,
-    role: 'Invited' as const,
-    transactions: 0,
-    spent: 0,
-  })),
-])
+/** A wallet's member as the family knows them; only a trusted name is shown. */
+function person(userId: string, avatar: string | null, admin: boolean): WalletPerson {
+  const known = family.members.find((member) => member.userId === userId)
+  return {
+    id: userId,
+    name: known ? sealedNameText(known.name, 'Family member') : 'Family member',
+    detail: known
+      ? `Family ${known.role.toLowerCase()}${known.name.state === 'unverified' ? ' · name not verified' : ''}`
+      : 'In your family',
+    avatar,
+    admin,
+  }
+}
+
+const members = computed(() =>
+  roster.members.value.map((member) => person(member.userId, member.avatar, member.admin)),
+)
+const candidates = computed(() => {
+  const on = new Set(roster.members.value.map((member) => member.userId))
+  return family.members
+    .filter((member) => !on.has(member.userId))
+    .map((member) => person(member.userId, member.avatar, false))
+})
+
+const saving = ref(false)
+const failure = ref('')
+/** Counts the sheets opened: an add finishing late must not close a newer one. */
+let sheets = 0
 
 function openAdd() {
+  sheets++
   notice.value = ''
+  failure.value = ''
+  // Someone may have joined since the family was read.
+  void family.refreshMembers().catch(() => undefined)
   adding.open()
 }
 
-function invite(emails: string[]) {
-  wallets.invite(props.id, emails)
-  adding.close()
-  const count = `${emails.length} ${emails.length > 1 ? 'members' : 'member'}`
-  notice.value = `${count} invited · they’ll get access once they accept`
+async function addMembers(userIds: string[]) {
+  const sheet = sheets
+  saving.value = true
+  failure.value = ''
+  try {
+    await roster.add(userIds)
+    if (sheet === sheets) adding.close()
+    notice.value = `${userIds.length} ${userIds.length > 1 ? 'members' : 'member'} added`
+  } catch (cause) {
+    failure.value = walletErrorCopy(cause, 'add the members')
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
@@ -264,7 +296,14 @@ function invite(emails: string[]) {
           />
         </div>
 
-        <WalletMembers v-else :members="members" :hidden="hidden" @add="openAdd" />
+        <WalletMembers
+          v-else
+          :members="members"
+          :status="roster.status.value"
+          :can-add="wallet.canManage"
+          @add="openAdd"
+          @retry="roster.load()"
+        />
       </div>
 
       <OraSnackbar
@@ -278,7 +317,7 @@ function invite(emails: string[]) {
     </main>
     <!-- Opened from its address: the wallets are still on their way, or could not be read. -->
     <main v-else class="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-10">
-      <template v-if="wallets.status === 'error'">
+      <template v-if="wallets.status === 'error' || wallets.familyStatus === 'error'">
         <p role="alert" class="text-body-large text-on-surface-variant">
           Couldn't load this wallet
         </p>
@@ -300,9 +339,11 @@ function invite(emails: string[]) {
     <AddMemberSheet
       v-if="adding.isOpen && wallet"
       :wallet-name="wallet.name"
-      :invited="invited"
+      :candidates="candidates"
+      :saving="saving"
+      :failure="failure"
       @close="adding.close()"
-      @add="invite"
+      @add="addMembers"
     />
   </OraOverlay>
 </template>

@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
+import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
+import { fakeFamilyUseCases, MEMBERS } from '@/features/family/presentation/__tests__/fakeFamily'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '../wallets'
 
 const uc = vi.hoisted(() => ({
   getWallets: vi.fn<() => Promise<UserWallet[]>>(),
-  createWallet: vi.fn<(name: string) => Promise<UserWallet>>(),
+  getFamilyWallets: vi.fn<(familyId: string) => Promise<UserWallet[]>>(),
+  createWallet: vi.fn<(name: string, familyId?: string) => Promise<UserWallet>>(),
   renameWallet: vi.fn<(id: string, name: string) => Promise<void>>(),
   setWalletSleeping: vi.fn<(id: string, sleeping: boolean) => Promise<void>>(),
 }))
@@ -14,24 +20,37 @@ const getWallets = uc.getWallets
 
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: uc }))
 
+const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => familyDi)
+
 function wallet(id: string, name: string | null, balance: number | null): UserWallet {
-  return { id, name, balance, family: false, sleeping: false, createdAt: '2026-11-29' }
+  return {
+    id,
+    name,
+    balance,
+    family: false,
+    sleeping: false,
+    canManage: true,
+    unverified: false,
+    createdAt: '2026-11-29',
+  }
 }
 
-function signInAs(id: string) {
+function signInAs(id: string, family: User['family'] = null) {
   useSessionStore().unlock({
     id,
     name: 'Orata',
     email: 'orata@email.com',
     avatar: null,
     isPinEnabled: false,
-    family: null,
+    family,
   })
 }
 
 beforeEach(() => {
   setActivePinia(createPinia())
   Object.values(uc).forEach((fn) => fn.mockReset())
+  Object.assign(familyDi, fakeFamilyUseCases())
 })
 
 describe('wallets store', () => {
@@ -58,6 +77,7 @@ describe('wallets store', () => {
         balance: 500_000,
         family: false,
         sleeping: false,
+        canManage: true,
       },
       {
         id: 'w2',
@@ -67,6 +87,7 @@ describe('wallets store', () => {
         balance: 0,
         family: false,
         sleeping: false,
+        canManage: true,
         unreadable: true,
       },
       {
@@ -77,6 +98,7 @@ describe('wallets store', () => {
         balance: 0,
         family: false,
         sleeping: false,
+        canManage: true,
         unreadable: true,
       },
     ])
@@ -165,5 +187,138 @@ describe('wallets store', () => {
 
     expect(store.status).toBe('idle')
     expect(store.list).toEqual([])
+  })
+})
+
+describe('wallets store with a family', () => {
+  const OWNER: User['family'] = { id: 'f1', role: 'Owner' }
+  const shared = (id: string, name: string | null): UserWallet => ({
+    ...wallet(id, name, name === null ? null : 0),
+    family: true,
+  })
+
+  beforeEach(() => {
+    getWallets.mockResolvedValue([wallet('w1', 'Cash', 100)])
+    uc.getFamilyWallets.mockResolvedValue([shared('f-1', 'House')])
+  })
+
+  async function loaded(family: User['family'] = OWNER) {
+    signInAs('u1', family)
+    const store = useWalletsStore()
+    await store.load()
+    await flushPromises()
+    return store
+  }
+
+  it('lists the family wallets after the personal ones, and offers to make one', async () => {
+    const store = await loaded()
+
+    expect(uc.getFamilyWallets).toHaveBeenCalledWith('f1')
+    expect(store.list.map((item) => item.name)).toEqual(['Cash', 'House'])
+    expect(store.familyStatus).toBe('ready')
+    expect(store.complete).toBe(true)
+    expect(store.shareWith).toBe('Oratakashi Family')
+  })
+
+  it('does not offer a family wallet to someone who is not a family admin', async () => {
+    const store = await loaded({ id: 'f1', role: 'Member' })
+
+    expect(store.familyStatus).toBe('ready')
+    expect(store.shareWith).toBeNull()
+  })
+
+  it('reads them once the family key is entered', async () => {
+    familyDi.familyKeyUseCases.openFamilyKey.mockRejectedValue(
+      new FamilyKeyError({ reason: 'pending' }),
+    )
+    const store = await loaded()
+    expect(store.familyStatus).toBe('locked')
+    expect(store.complete).toBe(true)
+    expect(uc.getFamilyWallets).not.toHaveBeenCalled()
+
+    await useFamilyStore().unlockWithSecret('UANGKU-SECRET')
+    await flushPromises()
+
+    expect(store.familyStatus).toBe('ready')
+    expect(store.list.map((item) => item.name)).toEqual(['Cash', 'House'])
+  })
+
+  it('keeps the personal wallets when the family ones cannot be read, and tries again', async () => {
+    uc.getFamilyWallets.mockRejectedValueOnce(new Error('offline'))
+    const store = await loaded()
+    expect(store.status).toBe('ready')
+    expect(store.familyStatus).toBe('error')
+    expect(store.complete).toBe(false)
+
+    await store.load()
+    await flushPromises()
+
+    expect(store.familyStatus).toBe('ready')
+    expect(store.list).toHaveLength(2)
+  })
+
+  it('reads an unverified wallet again when the members change', async () => {
+    uc.getFamilyWallets.mockResolvedValueOnce([{ ...shared('f-1', null), unverified: true }])
+    const store = await loaded()
+    expect(store.list[1]!.name).toBe('Unverified wallet')
+
+    // The server answers a new list, as it does after a member was verified.
+    familyDi.familyMemberUseCases.getMembers.mockResolvedValueOnce([...MEMBERS])
+    await useFamilyStore().refreshMembers()
+    await flushPromises()
+
+    expect(store.list[1]!.name).toBe('House')
+  })
+
+  it('makes a family wallet for the family, and names apart from personal ones', async () => {
+    uc.createWallet.mockResolvedValue(shared('f-2', 'Cash'))
+    const store = await loaded()
+
+    expect(store.nameError('Cash')).not.toBe('')
+    expect(store.nameError('Cash', undefined, true)).toBe('')
+    await store.create('Cash', true)
+
+    expect(uc.createWallet).toHaveBeenCalledWith('Cash', 'f1')
+    expect(store.list).toHaveLength(3)
+  })
+
+  it('reads them again once the family opens after a failure', async () => {
+    familyDi.familyKeyUseCases.openFamilyKey.mockRejectedValueOnce(new Error('offline'))
+    const store = await loaded()
+    expect(store.familyStatus).toBe('error')
+
+    await useFamilyStore().reload()
+    await flushPromises()
+
+    expect(store.familyStatus).toBe('ready')
+    expect(store.list).toHaveLength(2)
+  })
+
+  it('keeps a wallet made while the family wallets were being read again', async () => {
+    uc.getFamilyWallets.mockResolvedValueOnce([{ ...shared('f-1', null), unverified: true }])
+    uc.createWallet.mockResolvedValue(shared('f-2', 'Trip'))
+    const store = await loaded()
+
+    let answer: (list: UserWallet[]) => void = () => {}
+    uc.getFamilyWallets.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    familyDi.familyMemberUseCases.getMembers.mockResolvedValueOnce([...MEMBERS])
+    await useFamilyStore().refreshMembers()
+    await flushPromises()
+    await store.create('Trip', true)
+    // The list was read before the wallet existed; the one read after it holds it.
+    uc.getFamilyWallets.mockResolvedValue([shared('f-1', 'House'), shared('f-2', 'Trip')])
+    answer([shared('f-1', 'House')])
+    await flushPromises()
+
+    expect(store.list.map((item) => item.name)).toEqual(['Cash', 'House', 'Trip'])
+  })
+
+  it('forgets the family wallets when the family is left', async () => {
+    const store = await loaded()
+
+    useSessionStore().setFamily('u1', null)
+
+    expect(store.list.map((item) => item.name)).toEqual(['Cash'])
+    expect(store.familyStatus).toBe('idle')
   })
 })

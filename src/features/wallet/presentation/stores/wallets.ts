@@ -1,10 +1,12 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { sealedNameText } from '@/features/family/presentation/memberName'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import {
-  localWallets,
   toWalletAccount,
   walletGlyph,
+  walletLookup,
   type WalletAccount,
 } from '@/features/wallet/presentation/walletAccount'
 import { walletUseCases } from '../../di'
@@ -12,20 +14,30 @@ import { walletUseCases } from '../../di'
 export { WALLET_NAME_LIMIT } from '@/features/wallet/presentation/walletAccount'
 
 export type WalletsStatus = 'idle' | 'loading' | 'ready' | 'error'
+/** `idle` also without a family; `locked` while the member holds no family key. */
+export type FamilyWalletsStatus = WalletsStatus | 'locked'
 
 /**
  * The user's wallets from the backend, opened on this device, for every screen that shows wallets
- * (each calls `load`). They are read once per page load; a new wallet, a rename and sleep reach the
- * backend first and then change this list, so it stays right without a second read. Only invitations
- * stay in memory.
+ * (each calls `load`): the personal ones, and the family's that the user was added to. They are read
+ * once per page load; a new wallet, a rename and sleep reach the backend first and then change this
+ * list, so it stays right without a second read.
  */
 export const useWalletsStore = defineStore('wallets', () => {
   const session = useSessionStore()
+  const family = useFamilyStore()
 
   const list = ref<WalletAccount[]>([])
+  /** Of the personal wallets. */
   const status = ref<WalletsStatus>('idle')
-  const local = localWallets(list)
+  const familyStatus = ref<FamilyWalletsStatus>('idle')
+  const local = walletLookup(list)
+  let familyPending: Promise<void> | null = null
+  /** Like `generation`, for the user's family. */
+  let familyGeneration = 0
   let pending: Promise<void> | null = null
+  /** Counts the changes made here, so that a list read around one is read again. */
+  let writes = 0
   /** Counts the accounts seen, so that an answer for the previous one is dropped. */
   let generation = 0
 
@@ -36,14 +48,100 @@ export const useWalletsStore = defineStore('wallets', () => {
       generation++
       pending = null
       list.value = []
-      local.invites.value = {}
       status.value = 'idle'
     },
     { flush: 'sync' },
   )
 
-  /** Reads the wallets unless they are here or on their way. After an error it tries again. */
+  // Another account, or a family joined or left: what was read of the family's starts over.
+  watch(
+    () => `${session.user?.id ?? ''}:${session.user?.family?.id ?? ''}`,
+    () => {
+      familyGeneration++
+      familyPending = null
+      list.value = list.value.filter((wallet) => !wallet.family)
+      familyStatus.value = 'idle'
+    },
+    { flush: 'sync' },
+  )
+
+  // The family key was entered or granted after the wallets were asked for.
+  watch(
+    () => family.status,
+    (now) => {
+      // Also after a failure: a member verified since, say, lets the key open now.
+      if (now === 'ready' && ['locked', 'error'].includes(familyStatus.value)) void loadFamily()
+    },
+  )
+
+  // A member was verified, say: what they wrote can open now.
+  watch(
+    () => family.members,
+    () => {
+      if (familyStatus.value !== 'ready') return
+      if (list.value.some((wallet) => wallet.unverified)) void loadFamily(true)
+    },
+  )
+
+  /** Whether every wallet there is to show has been asked for and answered. */
+  const complete = computed(
+    () =>
+      status.value === 'ready' &&
+      (!session.user?.family || ['ready', 'locked'].includes(familyStatus.value)),
+  )
+
+  const shareWith = computed(() => {
+    if (familyStatus.value !== 'ready' || family.status !== 'ready' || !family.isAdmin) return null
+    const name = family.details?.name
+    return name ? sealedNameText(name, 'your family') : 'your family'
+  })
+
+  /** Opens the family, then reads its wallets. `again` reads them once more, without a spinner. */
+  function loadFamily(again = false): Promise<void> {
+    const id = session.user?.family?.id
+    if (!id) return Promise.resolve()
+    if (familyPending) return familyPending
+    if (familyStatus.value === 'ready' && !again) return Promise.resolve()
+    if (!again) familyStatus.value = 'loading'
+    const asked = familyGeneration
+    const read = async () => {
+      await family.load()
+      if (asked !== familyGeneration) return
+      if (family.status !== 'ready') {
+        familyStatus.value = family.status === 'locked' ? 'locked' : 'error'
+        return
+      }
+      let wallets
+      let before
+      do {
+        before = writes
+        wallets = await walletUseCases.getFamilyWallets(id)
+        if (asked !== familyGeneration) return
+      } while (before !== writes)
+      list.value = [
+        ...list.value.filter((wallet) => !wallet.family),
+        ...wallets.map(toWalletAccount),
+      ]
+      familyStatus.value = 'ready'
+    }
+    const request: Promise<void> = read()
+      .catch(() => {
+        // A failed second read leaves what is shown.
+        if (asked === familyGeneration && !again) familyStatus.value = 'error'
+      })
+      .finally(() => {
+        if (familyPending === request) familyPending = null
+      })
+    familyPending = request
+    return request
+  }
+
+  /**
+   * Reads the wallets unless they are here or on their way. After an error it tries again. The promise
+   * is the personal ones'; the family's follow on their own (`familyStatus`).
+   */
   function load(): Promise<void> {
+    void loadFamily()
     if (pending) return pending
     if (status.value === 'ready') return Promise.resolve()
     status.value = 'loading'
@@ -53,7 +151,10 @@ export const useWalletsStore = defineStore('wallets', () => {
       .then(
         (wallets) => {
           if (asked !== generation) return
-          list.value = wallets.map(toWalletAccount)
+          list.value = [
+            ...wallets.map(toWalletAccount),
+            ...list.value.filter((wallet) => wallet.family),
+          ]
           status.value = 'ready'
         },
         () => {
@@ -68,19 +169,29 @@ export const useWalletsStore = defineStore('wallets', () => {
   }
 
   /**
-   * Makes a personal wallet on the backend, then adds it to the list (a family wallet needs family
-   * keys the crypto library does not have yet). The list is left alone when the backend refuses.
+   * Makes a wallet on the backend, then adds it to the list; with `shared` it is the family's. The
+   * list is left alone when the backend refuses.
    */
-  async function create(name: string): Promise<WalletAccount> {
+  async function create(name: string, shared = false): Promise<WalletAccount> {
     const asked = generation
-    const wallet = toWalletAccount(await walletUseCases.createWallet(name))
-    if (asked === generation) list.value.push(wallet)
+    const askedFamily = familyGeneration
+    const familyId = shared ? session.user?.family?.id : undefined
+    if (shared && !familyId) throw new Error('The user has no family.')
+    const wallet = toWalletAccount(await walletUseCases.createWallet(name, familyId))
+    writes++
+    if (asked === generation && (!shared || askedFamily === familyGeneration)) {
+      // A read answered while the wallet was being made may hold it already.
+      const at = list.value.findIndex((other) => other.id === wallet.id)
+      if (at < 0) list.value.push(wallet)
+      else list.value[at] = wallet
+    }
     return wallet
   }
 
   async function rename(id: string, name: string): Promise<void> {
     const asked = generation
     await walletUseCases.renameWallet(id, name)
+    writes++
     const wallet = asked === generation ? local.find(id) : undefined
     if (wallet) {
       wallet.name = name.trim()
@@ -92,9 +203,21 @@ export const useWalletsStore = defineStore('wallets', () => {
   async function setSleeping(id: string, sleeping: boolean): Promise<void> {
     const asked = generation
     await walletUseCases.setWalletSleeping(id, sleeping)
+    writes++
     const wallet = asked === generation ? local.find(id) : undefined
     if (wallet) wallet.sleeping = sleeping
   }
 
-  return { list, status, load, create, rename, setSleeping, ...local }
+  return {
+    list,
+    status,
+    familyStatus,
+    complete,
+    shareWith,
+    load,
+    create,
+    rename,
+    setSleeping,
+    ...local,
+  }
 })

@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FamilyInviteRepositoryImpl } from '../FamilyInviteRepositoryImpl'
 import { FamilyKeyRepositoryImpl } from '../FamilyKeyRepositoryImpl'
 import { FamilyMemberRepositoryImpl } from '../FamilyMemberRepositoryImpl'
+import { WalletRepositoryImpl } from '@/features/wallet/data/WalletRepositoryImpl'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
 import { FamilyInviteError, type JoinedFamily } from '../../domain/model/familyInvites'
@@ -52,6 +53,9 @@ function as(person: Person) {
   invites = new FamilyInviteRepositoryImpl(keys)
   members = new FamilyMemberRepositoryImpl(keys)
 }
+
+/** The wallet repository of whoever is signed in. */
+const wallets = () => new WalletRepositoryImpl((id) => keys.openFamilyKey(id))
 
 async function verify(person: Person) {
   const { safetyNumber } = await keys.memberSafetyNumber(person.id)
@@ -194,6 +198,69 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
     })
     await expect(keys.checkSecretKey(familyId, result.newSecretKey!)).resolves.toBeUndefined()
     expect(await nameOf(utami)).toEqual({ state: 'shown', text: 'Utami' })
+  })
+
+  it('shares a family wallet, which opens only for those who compared its writer', async () => {
+    await utamiJoins()
+    as(orata)
+    const made = await wallets().createWallet('Uang Rumah', familyId)
+    expect(server.everything()).not.toContain('Uang Rumah')
+
+    as(utami)
+    await expect(wallets().getFamilyWallets(familyId)).resolves.toEqual([])
+    as(orata)
+    await wallets().addMember(made.id, utami.id)
+
+    as(utami)
+    await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: 'Uang Rumah', balance: 0, family: true, canManage: false, unverified: false },
+    ])
+    // On a device that never compared Orata's number, nothing Orata wrote opens.
+    localStorage.clear()
+    await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: null, balance: null, unverified: true },
+    ])
+  })
+
+  it('renames a family wallet after the family key was rotated', async () => {
+    await utamiJoins()
+    as(orata)
+    const repository = wallets()
+    const made = await repository.createWallet('Uang Rumah', familyId)
+    await repository.addMember(made.id, utami.id)
+    await keys.rotateFamilyKey(familyId, [utami.id])
+
+    // Both envelopes were sealed again to the new key, before anything else writes them.
+    as(utami)
+    await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: 'Uang Rumah', balance: 0, unverified: false },
+    ])
+    as(orata)
+    await repository.renameWallet(made.id, 'Dapur')
+
+    as(utami)
+    await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: 'Dapur', balance: 0, unverified: false },
+    ])
+  })
+
+  it('reads the family wallets again when the key rotates between the list and the key', async () => {
+    await utamiJoins()
+    as(orata)
+    await wallets().createWallet('Uang Rumah', familyId)
+    familyKeyring.clear()
+    let rotated = false
+    const repository = new WalletRepositoryImpl(async (id) => {
+      if (!rotated) {
+        rotated = true
+        await keys.rotateFamilyKey(id, [utami.id])
+      }
+      await keys.openFamilyKey(id)
+    })
+
+    await expect(repository.getFamilyWallets(familyId)).resolves.toMatchObject([
+      { name: 'Uang Rumah', balance: 0 },
+    ])
   })
 
   it('joins by typed code, then asks for the Secret Key', async () => {
