@@ -22,7 +22,9 @@ export function useTransactionDetails() {
     (gone) => gone && overlay.close(),
   )
 
-  const removing = ref(false)
+  /** The deletions on their way, by id: other details can be opened meanwhile. */
+  const pending = reactive(new Set<string>())
+  const removing = computed(() => !!overlay.payload && pending.has(overlay.payload))
   /** Why the last deletion failed. */
   const failure = ref('')
 
@@ -41,8 +43,8 @@ export function useTransactionDetails() {
   async function remove() {
     const id = overlay.payload
     const transaction = id && transactions.get(id)
-    if (!transaction || removing.value) return
-    removing.value = true
+    if (!transaction || pending.has(id)) return
+    pending.add(id)
     failure.value = ''
     try {
       await transactions.remove(transaction)
@@ -52,7 +54,7 @@ export function useTransactionDetails() {
         failure.value = transactionErrorCopy(error, 'delete the transaction')
       }
     } finally {
-      removing.value = false
+      pending.delete(id)
     }
   }
 

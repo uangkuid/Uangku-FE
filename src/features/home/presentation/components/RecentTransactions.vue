@@ -18,7 +18,12 @@ import { formatDayMonth } from '@/core/common/date'
 import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 
-defineProps<{ transactions: TransactionEntry[]; status: ScopeStatus }>()
+defineProps<{
+  transactions: TransactionEntry[]
+  status: ScopeStatus
+  /** Last year's, which would fill up the list, could not be read. */
+  incomplete?: boolean
+}>()
 defineEmits<{ open: [id: string]; retry: [] }>()
 
 const transactionForm = useTransactionFormStore()
@@ -99,5 +104,11 @@ const transactionForm = useTransactionFormStore()
         </template>
       </OraListItem>
     </OraList>
+    <div v-if="incomplete" class="flex flex-wrap items-center justify-between gap-3 px-2">
+      <span role="alert" class="text-body-medium text-on-surface-variant">
+        Couldn't load last year's transactions
+      </span>
+      <OraButton variant="tonal" size="s" @click="$emit('retry')">Retry</OraButton>
+    </div>
   </OraCard>
 </template>

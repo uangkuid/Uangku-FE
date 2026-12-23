@@ -16,8 +16,13 @@ import type { UserTransaction } from '@/features/transaction/domain/model/UserTr
 import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
+const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
-  walletUseCases: { getWallets, getFamilyWallets: async () => WALLETS.filter((w) => w.family) },
+  walletUseCases: {
+    getWallets,
+    readBalance,
+    getFamilyWallets: async () => WALLETS.filter((w) => w.family),
+  },
 }))
 
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
@@ -177,6 +182,84 @@ describe('HomePage', () => {
     expect(wrapper.get('[aria-labelledby="month-title"]').text()).toContain('10%')
     expect(wrapper.get('[aria-labelledby="recent-title"]').text()).not.toContain('−Rp 300.000')
     wrapper.unmount()
+  })
+
+  it('fills the list from last year only, whatever else was read', async () => {
+    const old = ['a', 'b', 'c', 'd', 'e'].map((id) => userTransaction(id, { date: '2023-05-01' }))
+    recorded([...RECORDED, ...old])
+    const wrapper = mountHome()
+    await useTransactionsStore().load([2023])
+    await flushPromises()
+
+    const recent = wrapper.findAll('[aria-labelledby="recent-title"] li')
+    expect(recent).toHaveLength(4)
+    expect(recent[3]!.text()).toContain('New year')
+  })
+
+  it("keeps this year's list when last year cannot be read, and offers a Retry", async () => {
+    transactionUseCases.getTransactions
+      .mockResolvedValueOnce(RECORDED.slice(0, 3))
+      .mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountHome()
+    await flushPromises()
+    const recent = wrapper.get('[aria-labelledby="recent-title"]')
+    expect(recent.text()).toContain('−Rp 300.000')
+    expect(recent.get('[role="alert"]').text()).toBe("Couldn't load last year's transactions")
+
+    await recent
+      .findAll('button')
+      .find((button) => button.text() === 'Retry')!
+      .trigger('click')
+    await flushPromises()
+    expect(recent.find('[role="alert"]').exists()).toBe(false)
+    expect(recent.text()).toContain('New year')
+  })
+
+  it('caps the ring at 100 when more went out than came in, but says how much', async () => {
+    recorded([
+      userTransaction('t1', { date: '2025-01-02', amount: 10 }),
+      userTransaction('t2', { date: '2025-01-02', type: 'income', amount: 5 }),
+    ])
+    const wrapper = mountHome()
+    await flushPromises()
+
+    const ring = wrapper.get('[aria-labelledby="month-title"] [role="progressbar"]')
+    expect(ring.attributes('aria-valuenow')).toBe('100')
+    expect(ring.attributes('aria-label')).toBe('200% of income spent')
+  })
+
+  it('moves on to the next month while it stays open', async () => {
+    const wrapper = mountHome()
+    await flushPromises()
+
+    vi.setSystemTime(new Date(2025, 1, 1, 8))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Good morning, Orata')
+    expect(wrapper.text()).toContain('February so far')
+    expect(wrapper.text()).toContain('Nothing recorded this month yet.')
+  })
+
+  it('says when a failed change left the amounts in doubt, until they are read', async () => {
+    transactionUseCases.remove.mockRejectedValue(new Error('offline'))
+    readBalance.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(900_000)
+    const wrapper = mountHome(undefined, null)
+    await flushPromises()
+    const store = useTransactionsStore()
+
+    await store.remove(store.get('t1')!).catch(() => {})
+    await flushPromises()
+    expect(wrapper.text()).toContain('could be out of date')
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Refresh')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('could be out of date')
+    // Cash went from 1.250.000 to 900.000.
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 5.650.000')
   })
 
   it('claims no empty month when the transactions cannot be read, and tries again', async () => {

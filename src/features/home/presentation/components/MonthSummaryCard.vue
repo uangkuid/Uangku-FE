@@ -24,7 +24,9 @@ const amount = (value?: number) => (value === undefined ? 'Rp –' : formatRupia
 const left = computed(() => (props.summary ? props.summary.income - props.summary.spending : 0))
 
 /** Spending without any income fills the ring, though there is nothing to be a share of. */
-const ring = computed(() => props.summary?.spentPercent ?? (props.summary?.spending ? 100 : 0))
+const ring = computed(() =>
+  Math.min(props.summary?.spentPercent ?? (props.summary?.spending ? 100 : 0), 100),
+)
 const percentText = computed(() => {
   if (!props.summary) return '–'
   const percent = props.summary.spentPercent ?? (empty.value ? 0 : null)
