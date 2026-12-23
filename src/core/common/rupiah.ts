@@ -14,3 +14,13 @@ export function formatRupiah(amount: number) {
 export function formatSignedRupiah(amount: number) {
   return `${amount < 0 ? '−' : '+'}${formatRupiah(Math.abs(amount))}`
 }
+
+/**
+ * An amount as the apps seal it: whole rupiah written as an integer, `-` for a negative one
+ * (`docs/api-contract.md` §3.3). Anything else, or a number too big to be exact, reads as null.
+ */
+export function parseRupiah(plaintext: string | null): number | null {
+  if (plaintext === null || !/^-?\d+$/.test(plaintext)) return null
+  const amount = Number(plaintext)
+  return Number.isSafeInteger(amount) ? amount : null
+}

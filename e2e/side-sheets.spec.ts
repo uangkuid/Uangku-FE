@@ -15,12 +15,12 @@ test('filters transactions from a sheet over the list', async ({ page }) => {
   // The results are a state of the same screen.
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page).toHaveURL((url) => url.pathname === '/transactions')
-  await expect(page.getByRole('heading', { name: 'Showing 4 transactions' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Showing 1 transaction' })).toBeVisible()
   const calendar = page.getByRole('region', { name: 'Calendar' })
   await expect(calendar).toBeHidden()
 
   await page.getByRole('button', { name: 'Remove type filter: Income' }).click()
-  await expect(page.getByRole('heading', { name: 'Showing 13 transactions' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Showing 3 transactions' })).toBeVisible()
 
   await page.getByRole('button', { name: /^Remove date filter/ }).click()
   await expect(calendar).toBeVisible()
@@ -44,7 +44,7 @@ test('goes to login when the session ends while a sheet is open', async ({ page 
 
 test('deletes a transaction from its detail sheet', async ({ page }) => {
   await signIn(page, '/transactions')
-  await page.getByRole('button', { name: /Bitcoin.*Bank Jago/ }).click()
+  await page.getByRole('button', { name: /Bitcoin.*Cash/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Transaction Detail' })
 
   await sheet.getByRole('button', { name: 'Delete' }).click()
@@ -55,7 +55,32 @@ test('deletes a transaction from its detail sheet', async ({ page }) => {
   await sheet.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
 
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByText('January 2025 · 12 transactions')).toBeVisible()
+  await expect(page.getByText(/ · 2 transactions$/)).toBeVisible()
+})
+
+test('changes a transaction, and shows it opened again from the backend', async ({ page }) => {
+  await signIn(page, '/transactions')
+  await page.getByRole('button', { name: /Warteg/ }).click()
+  await page
+    .getByRole('dialog', { name: 'Transaction Detail' })
+    .getByRole('button', { name: 'Edit Transaction' })
+    .click()
+  const form = page.getByRole('dialog', { name: 'Edit transaction' })
+  await expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('45.000')
+  await form.getByRole('textbox', { name: 'Amount' }).fill('60000')
+  await form.getByRole('textbox', { name: /Notes/ }).fill('Padang')
+  await form.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Rp 60\.000.*Padang/ })).toBeVisible()
+
+  // The filters read everything again, so this one was sealed for its new revision.
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Filter' })
+  await sheet.getByRole('button', { name: /^Transaction Type/ }).click()
+  await sheet.getByRole('checkbox', { name: 'Expense' }).click()
+  await sheet.getByRole('button', { name: 'Search' }).click()
+  await expect(page.getByRole('heading', { name: 'Showing 2 transactions' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Rp 60\.000.*Padang/ })).toBeVisible()
 })
 
 test('closes the dialog, then the sheet, then leaves the page on Back', async ({ page }) => {

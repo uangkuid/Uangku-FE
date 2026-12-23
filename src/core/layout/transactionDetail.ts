@@ -8,6 +8,7 @@ import type { IsoDate } from '@/core/common/date'
 export interface TransactionDetail extends Omit<Transaction, 'date'> {
   id: string
   date: IsoDate
+  subCategoryName?: string
 }
 
 /** The transaction whose detail side sheet is open over the current screen. App.vue renders it. */

@@ -51,6 +51,11 @@ export function toIso(date: Date): IsoDate {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
+/** The device's date. */
+export function today(): IsoDate {
+  return toIso(new Date())
+}
+
 export function dateParts(date: IsoDate) {
   const [year = 0, month = 1, day = 1] = date.split('-').map(Number)
   /** `month` is 0-based, as in `Date`. */

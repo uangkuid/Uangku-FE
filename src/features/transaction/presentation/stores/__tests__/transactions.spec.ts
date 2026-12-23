@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ApiError } from '@/core/network/ApiError'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { user } from '@/features/category/__tests__/fixtures'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import { WALLETS } from '@/features/wallet/__tests__/fixtures'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import { scopesOf, useTransactionsStore } from '../transactions'
+
+const uc = vi.hoisted(() => ({
+  getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  remove: vi.fn<() => Promise<number>>(),
+}))
+vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
+vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
+const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
+vi.mock('@/features/wallet/di', () => ({
+  walletUseCases: { getWallets: async () => WALLETS, readBalance },
+}))
+
+const FIRST = userTransaction('t1', { date: '2025-01-01' })
+const LATER = userTransaction('t2', { date: '2025-03-01', type: 'income' })
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  useSessionStore().unlock(user('orata'))
+  uc.getTransactions.mockResolvedValue([FIRST, LATER])
+  await useWalletsStore().load()
+})
+afterEach(() => vi.resetAllMocks())
+
+const ids = () => useTransactionsStore().entries.map((entry) => entry.id)
+
+describe('scopesOf', () => {
+  it('covers a range by year, and a long or open one with everything', () => {
+    expect(scopesOf('2024-12-31', '2025-01-01')).toEqual([2024, 2025])
+    expect(scopesOf('2025-02-01')).toEqual([2025])
+    expect(scopesOf('2015-01-01', '2025-01-01')).toEqual(['all'])
+    expect(scopesOf()).toEqual(['all'])
+  })
+})
+
+describe('transactions store', () => {
+  it('reads a year once and lists the latest first, named by wallet', async () => {
+    const store = useTransactionsStore()
+    expect(store.activityOn('2025-01-01')).toBeNull()
+    await Promise.all([store.load([2025]), store.load([2025])])
+    await store.load([2025])
+
+    expect(uc.getTransactions.mock.calls).toEqual([['2025-01-01', '2025-12-31']])
+    expect(ids()).toEqual(['t2', 't1'])
+    expect(store.find('t1')).toMatchObject({ wallet: 'Cash', amount: -45_000 })
+    expect(store.find('t2')?.amount).toBe(45_000)
+    expect(store.activityOn('2025-01-01')).toEqual({ income: false, expense: true })
+    expect(store.years).toContain(2025)
+  })
+
+  it('has every year once everything is read', async () => {
+    const store = useTransactionsStore()
+    await store.load(['all'])
+    await store.load([2024])
+    expect(uc.getTransactions).toHaveBeenCalledTimes(1)
+    expect(store.statusOf([2024, 2025])).toBe('ready')
+  })
+
+  it('tries again after an error', async () => {
+    uc.getTransactions.mockRejectedValueOnce(new Error('offline'))
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('error')
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('ready')
+  })
+
+  it('counts one that did not open as nothing', async () => {
+    uc.getTransactions.mockResolvedValue([userTransaction('t1', { amount: null, notes: null })])
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.find('t1')).toMatchObject({ amount: 0, unreadable: true })
+  })
+
+  it('drops everything, and any late answer, when the account changes', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getTransactions.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const late = store.load([2024])
+
+    useSessionStore().clear()
+    expect(ids()).toEqual([])
+    answer([FIRST])
+    await late
+    expect(ids()).toEqual([])
+    expect(store.statusOf([2024])).toBe('loading')
+  })
+
+  it('reads a list again when something was deleted while it was on its way', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getTransactions
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce([LATER])
+    uc.remove.mockResolvedValue(1_295_000)
+    const reading = store.load(['all'])
+    await store.remove(FIRST)
+    answer([FIRST, LATER])
+    await reading
+
+    expect(ids()).toEqual(['t2'])
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(1_295_000)
+  })
+
+  it('reads the list and the balance again after a failed change', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    // The deletion went through, but its answer was lost.
+    uc.remove.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+    uc.getTransactions.mockResolvedValue([LATER])
+    readBalance.mockResolvedValue(1_295_000)
+
+    await expect(store.remove(FIRST)).rejects.toThrow('Failed to fetch')
+    await flushPromises()
+
+    expect(ids()).toEqual(['t2'])
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(1_295_000)
+  })
+})

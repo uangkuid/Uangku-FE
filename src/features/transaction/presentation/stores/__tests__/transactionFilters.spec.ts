@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { Category } from '@/core/model'
 import { CATEGORIES, category } from '@/features/category/__tests__/fixtures'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
-import { ledger } from '@/features/transaction/data/prototype/transactions'
+import { ledger } from '@/features/transaction/__tests__/fixtures'
 import {
   describeSelection,
   filterTypes,
@@ -113,9 +113,19 @@ describe('transaction filters', () => {
     expect(describeSelection(['a', 'x'], options)).toBe('A')
   })
 
+  it('never matches a type for a transaction that did not open', () => {
+    const filters = useTransactionFiltersStore()
+    const locked = { ...ledger[0]!, type: null, unreadable: true }
+
+    filters.apply({ ...noFilters(), types: ['expense'] })
+
+    expect(filters.matches(locked)).toBe(false)
+    expect(filters.matches(ledger[0]!)).toBe(true)
+  })
+
   it('drops one group at a time and searches the text', () => {
     const filters = useTransactionFiltersStore()
-    filters.apply({ ...noFilters(), wallets: ['Dana'], types: ['expense'] })
+    filters.apply({ ...noFilters(), wallets: ['w-dana'], types: ['expense'] })
     filters.remove('wallets')
     filters.search = 'grab'
 

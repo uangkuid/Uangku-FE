@@ -12,6 +12,8 @@ defineOptions({ inheritAttrs: false })
 const { as = 'button' } = defineProps<{
   category: CategoryKey
   categoryName: string
+  /** The backend's picture of the category. */
+  iconUrl?: string | null
   notes: string
   amount: number
   /** As it should read, e.g. `5 Jan 25`. */
@@ -20,6 +22,8 @@ const { as = 'button' } = defineProps<{
   family?: boolean
   /** Hides the amount from onlookers. */
   masked?: boolean
+  /** It did not open, so there is no amount to show. */
+  unreadable?: boolean
   /** Its details are on screen. */
   selected?: boolean
   as?: string | Component
@@ -37,11 +41,12 @@ const { as = 'button' } = defineProps<{
     "
   >
     <template #leading>
-      <CategoryIcon :category="category" />
+      <CategoryIcon :category="category" :src="iconUrl" />
     </template>
     <template #headline>
       <span class="block text-body-large font-normal">{{ categoryName }}</span>
       <span
+        v-if="!unreadable"
         class="block text-title-medium font-semibold whitespace-nowrap tabular-nums"
         :class="amount < 0 ? 'text-error' : 'text-success'"
       >

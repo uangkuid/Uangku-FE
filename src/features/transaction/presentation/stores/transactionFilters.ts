@@ -1,19 +1,21 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import type { CategoryType } from '@/core/model'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
-import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
+import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { formatShortDate, type IsoDate } from '@/core/common/date'
 
-export type FilterType = 'income' | 'expense' | 'transfer'
+export type FilterType = CategoryType
 
 export interface TransactionFilters {
   from?: IsoDate
   /** Absent for a single day, or while the range is being picked. */
   to?: IsoDate
   types: FilterType[]
+  /** Ids. */
   wallets: string[]
-  /** Names, which is all the prototype's transactions know of their category. */
+  /** Names: income and expense can both have a category of that name. */
   categories: string[]
 }
 
@@ -22,7 +24,6 @@ export type FilterGroup = 'date' | 'types' | 'wallets' | 'categories'
 export const filterTypes: { value: FilterType; label: string }[] = [
   { value: 'income', label: 'Income' },
   { value: 'expense', label: 'Expense' },
-  { value: 'transfer', label: 'Transfer' },
 ]
 
 export function noFilters(): TransactionFilters {
@@ -61,15 +62,12 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   const applied = ref(noFilters())
   const search = ref('')
 
-  /**
-   * The user's wallets from the backend. The prototype's transactions name their wallet, so a wallet
-   * matches by name; one that does not open has no name to match.
-   */
+  /** The user's wallets; one that does not open has no name to choose it by. */
   const walletOptions = computed(() =>
     wallets.list
       .filter((wallet) => !wallet.unreadable)
       .map((wallet) => ({
-        value: wallet.name,
+        value: wallet.id,
         label: wallet.name,
         family: wallet.family,
         sleeping: wallet.sleeping,
@@ -126,20 +124,23 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     return groups.filter((chip) => chip.label)
   })
 
-  function matchesSearch(entry: LedgerEntry) {
+  function matchesSearch(entry: TransactionEntry) {
     const query = search.value.trim().toLowerCase()
     if (!query) return true
-    return `${entry.categoryName} ${entry.notes} ${entry.wallet}`.toLowerCase().includes(query)
+    return [entry.categoryName, entry.subCategoryName, entry.notes, entry.wallet]
+      .join(' ')
+      .toLowerCase()
+      .includes(query)
   }
 
-  function matches(entry: LedgerEntry) {
+  function matches(entry: TransactionEntry) {
     const { from, to, types, categories } = applied.value
     const active = new Set(chips.value.map((chip) => chip.group))
     if (from && (entry.date < from || entry.date > (to ?? from))) return false
-    if (active.has('types') && !types.includes(entry.amount < 0 ? 'expense' : 'income')) {
+    if (active.has('types') && (!entry.type || !types.includes(entry.type))) {
       return false
     }
-    if (active.has('wallets') && !applied.value.wallets.includes(entry.wallet)) return false
+    if (active.has('wallets') && !applied.value.wallets.includes(entry.walletId)) return false
     if (active.has('categories') && !categories.includes(entry.categoryName)) return false
     return matchesSearch(entry)
   }

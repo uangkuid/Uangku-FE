@@ -7,6 +7,7 @@ import {
   getFamilyWalletsUseCase,
   getWalletMembersUseCase,
   getWalletsUseCase,
+  readBalanceUseCase,
   renameWalletUseCase,
   setWalletSleepingUseCase,
 } from './domain/usecase/wallets'
@@ -25,6 +26,14 @@ export const walletUseCases = {
   addMember: addWalletMemberUseCase(walletRepository),
   renameWallet: renameWalletUseCase(walletRepository),
   setWalletSleeping: setWalletSleepingUseCase(walletRepository),
+  readBalance: readBalanceUseCase(walletRepository),
+}
+
+/** What the transaction feature needs to keep a wallet's balance right. */
+export const walletBalances = {
+  read: (walletId: string) => walletRepository.readBalance(walletId),
+  stored: (walletId: string, revision: number) =>
+    walletRepository.balanceStored(walletId, revision),
 }
 
 export type WalletUseCases = typeof walletUseCases

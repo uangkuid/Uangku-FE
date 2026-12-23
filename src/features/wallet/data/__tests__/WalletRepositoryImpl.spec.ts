@@ -489,6 +489,40 @@ describe('WalletRepositoryImpl', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('reads one balance with the snapshot the next one builds on', async () => {
+    stubFetch(() => ({ body: envelope(snapshot('w1', '1250000', 3)) }))
+    expect(await newRepository().readBalance('w1')).toEqual({
+      amount: 1_250_000,
+      snapshotId: 'snap',
+      revision: 3,
+    })
+  })
+
+  it('reads the starting balance of a wallet without a snapshot', async () => {
+    stubFetch((path) =>
+      path.startsWith('/api/wallet?') ? list([dto('w1', 'Cash', '500')]) : { body: envelope(null) },
+    )
+    expect(await newRepository().readBalance('w1')).toEqual({
+      amount: 500,
+      snapshotId: null,
+      revision: 0,
+    })
+  })
+
+  it('reads no balance from a snapshot older than the one a transaction stored', async () => {
+    const repository = newRepository()
+    let answer: unknown = snapshot('w1', '100', 3)
+    stubFetch(() => ({ body: envelope(answer) }))
+    await repository.readBalance('w1')
+    repository.balanceStored('w1', 4)
+
+    await expect(repository.readBalance('w1')).rejects.toThrow('not open')
+    answer = null
+    await expect(repository.readBalance('w1')).rejects.toThrow('not open')
+    answer = snapshot('w1', '80', 4)
+    expect((await repository.readBalance('w1')).amount).toBe(80)
+  })
+
   it('makes no request while the keys are locked', async () => {
     keys.unlocked = false
     const fetchMock = stubFetch(() => ({ body: envelope(null) }))

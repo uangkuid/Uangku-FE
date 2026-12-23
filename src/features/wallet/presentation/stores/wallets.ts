@@ -208,6 +208,20 @@ export const useWalletsStore = defineStore('wallets', () => {
     if (wallet) wallet.sleeping = sleeping
   }
 
+  /** A transaction left the wallet with this balance. */
+  function setBalance(id: string, balance: number) {
+    writes++
+    const wallet = local.find(id)
+    if (wallet && !wallet.unreadable) wallet.balance = balance
+  }
+
+  /** Reads the balance again, after something else changed it. */
+  async function refreshBalance(id: string): Promise<void> {
+    const asked = generation
+    const balance = await walletUseCases.readBalance(id)
+    if (asked === generation) setBalance(id, balance)
+  }
+
   return {
     list,
     status,
@@ -218,6 +232,8 @@ export const useWalletsStore = defineStore('wallets', () => {
     create,
     rename,
     setSleeping,
+    setBalance,
+    refreshBalance,
     ...local,
   }
 })

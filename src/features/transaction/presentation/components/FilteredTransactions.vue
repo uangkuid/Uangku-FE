@@ -7,20 +7,19 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
-import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
+import { rowOf, type TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
-import { formatShortDate } from '@/core/common/date'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
 const props = defineProps<{
   /** The transactions that match, in the order to list them. */
-  entries: LedgerEntry[]
+  entries: TransactionEntry[]
   /** The one whose details are on screen. */
   selectedId?: string
 }>()
 
 defineEmits<{
-  open: [entry: LedgerEntry]
+  open: [entry: TransactionEntry]
   editFilters: []
 }>()
 
@@ -88,9 +87,8 @@ function clearEverything() {
           <TransactionRow
             v-for="entry in entries"
             :key="entry.id"
-            v-bind="entry"
+            v-bind="rowOf(entry)"
             :data-motion-key="entry.id"
-            :date="formatShortDate(entry.date)"
             :selected="entry.id === selectedId"
             @click="$emit('open', entry)"
           />

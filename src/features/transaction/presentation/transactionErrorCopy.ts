@@ -1,0 +1,16 @@
+import { walletErrorCopy } from '@/features/wallet/presentation/walletErrorCopy'
+import { TransactionError, type TransactionFailure } from '../domain/TransactionError'
+
+const COPY: Record<TransactionFailure, string> = {
+  changed: 'This transaction was changed or deleted since you opened it. Close it and look again.',
+  alreadySaved:
+    'An earlier try was saved, before your last changes. Close this and edit it from the list.',
+  busy: 'This wallet is being changed somewhere else. Try again in a moment.',
+  tooLarge: 'This would make the wallet’s balance too large.',
+}
+
+/** What the user reads when a transaction fails: our own words, never the server's message. */
+export function transactionErrorCopy(error: unknown, whatFailed: string): string {
+  if (error instanceof TransactionError) return COPY[error.reason]
+  return walletErrorCopy(error, whatFailed)
+}

@@ -2,10 +2,18 @@ import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 
-/** Whether the new transaction form is open over the current screen. App.vue renders it. */
+/** The transaction form over the current screen, for a new one or a change. App.vue renders it. */
 export const useTransactionFormStore = defineStore('transactionForm', () => {
-  const overlay = useOverlay()
+  const overlay = useOverlay<{ editId?: string }>()
   const isOpen = computed(() => overlay.isOpen)
 
-  return { isOpen, open: () => overlay.open(), close: () => overlay.close() }
+  /** The id of the transaction being changed; none for a new one. */
+  const editId = computed(() => overlay.payload?.editId)
+
+  return {
+    isOpen,
+    editId,
+    open: (id?: string) => overlay.open({ editId: id }),
+    close: () => overlay.close(),
+  }
 })

@@ -17,37 +17,53 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
-import { newTransactionData } from '@/features/transaction/data/prototype/newTransaction'
-import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import { rowOf } from '@/features/transaction/presentation/transactionEntry'
+import { transactionErrorCopy } from '@/features/transaction/presentation/transactionErrorCopy'
 import {
   useTransactionFiltersStore,
   type TransactionFilters,
 } from '@/features/transaction/presentation/stores/transactionFilters'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
-import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
+import {
+  scopesOf,
+  useTransactionsStore,
+} from '@/features/transaction/presentation/stores/transactions'
 import {
   dateParts,
   formatDayMonth,
   formatRelativeDay,
-  formatShortDate,
   FULL_MONTH_NAMES,
+  today as deviceToday,
   type IsoDate,
 } from '@/core/common/date'
 import { formatSignedRupiah } from '@/core/common/rupiah'
 
-const { today, years } = newTransactionData
+const today = deviceToday()
 const transactions = useTransactionsStore()
+// They name the transactions' wallets and draw their categories.
+void useWalletsStore().load()
+void useCategoriesStore().load()
 const filters = useTransactionFiltersStore()
 const transactionForm = useTransactionFormStore()
-const detail = useOverlay<LedgerEntry>()
+/** The id of the transaction whose details are open. */
+const detail = useOverlay<string>()
+const detailEntry = computed(() =>
+  detail.isOpen && detail.payload ? transactions.find(detail.payload) : undefined,
+)
+// It was deleted, here or on another device.
+watch(
+  () => detail.isOpen && !detailEntry.value,
+  (gone) => gone && detail.close(),
+)
 const filter = useOverlay()
 
 /** While filters are in force, their results take the calendar's place. */
 const filtering = computed(() => filters.chips.length > 0)
 /** The matches, the latest first. */
-const results = computed(() =>
-  transactions.entries.filter(filters.matches).sort((a, b) => b.date.localeCompare(a.date)),
-)
+const results = computed(() => transactions.entries.filter(filters.matches))
 
 const filterButton = useTemplateRef('filterButton')
 
@@ -65,13 +81,34 @@ function search(chosen: TransactionFilters) {
 
 /** The form takes the detail sheet's place. */
 function edit() {
+  const id = detail.payload
   detail.close()
-  transactionForm.open()
+  transactionForm.open(id)
 }
 
-function remove() {
-  if (detail.payload) transactions.remove(detail.payload.id)
-  detail.close()
+const removing = ref(false)
+/** Why the last deletion failed. */
+const failure = ref('')
+
+function openDetail(id: string) {
+  failure.value = ''
+  detail.open(id)
+}
+
+async function remove() {
+  const id = detail.payload
+  const transaction = id && transactions.get(id)
+  if (!transaction || removing.value) return
+  removing.value = true
+  failure.value = ''
+  try {
+    await transactions.remove(transaction)
+  } catch (error) {
+    // Another one's details may be open by now.
+    if (detail.payload === id) failure.value = transactionErrorCopy(error, 'delete the transaction')
+  } finally {
+    removing.value = false
+  }
 }
 
 const year = ref(dateParts(today).year)
@@ -80,6 +117,20 @@ const month = ref(dateParts(today).month)
 const day = ref<IsoDate | undefined>(today)
 
 watch(year, () => (day.value = undefined))
+
+/** What the screen needs read: the year on show, or the filters' dates. */
+const scopes = computed(() =>
+  filtering.value ? scopesOf(filters.applied.from, filters.applied.to) : [year.value],
+)
+watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
+const status = computed(() => transactions.statusOf(scopes.value))
+
+const overline = computed(() => {
+  const count = filtering.value ? results.value.length : inMonth.value.length
+  const shown = filtering.value ? 'Filtered' : `${monthName.value} ${year.value}`
+  if (status.value !== 'ready') return shown
+  return `${shown} · ${count} ${count === 1 ? 'transaction' : 'transactions'}`
+})
 
 const monthName = computed(() => FULL_MONTH_NAMES[month.value]!)
 const inMonth = computed(() => {
@@ -120,15 +171,8 @@ const emptyText = computed(() => {
   <OraPageShell>
     <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
       <div class="mx-auto flex max-w-310 flex-col gap-5 max-sm:gap-4">
-        <OraPageHeader
-          :overline="
-            filtering
-              ? `Filtered · ${results.length} of ${transactions.entries.length} transactions`
-              : `${monthName} ${year} · ${inMonth.length} transactions`
-          "
-          title="Transactions"
-        >
-          <TransactionTotals :entries="filtering ? results : inMonth" />
+        <OraPageHeader :overline="overline" title="Transactions">
+          <TransactionTotals v-if="status === 'ready'" :entries="filtering ? results : inMonth" />
         </OraPageHeader>
 
         <div class="flex items-center gap-2.5">
@@ -159,11 +203,23 @@ const emptyText = computed(() => {
           </OraIconButton>
         </div>
 
+        <div
+          v-if="filtering && status !== 'ready'"
+          class="flex min-h-60 flex-col items-center justify-center gap-3 rounded-card bg-surface-container-low p-7"
+        >
+          <template v-if="status === 'error'">
+            <span role="alert" class="text-body-medium text-on-surface-variant">
+              Couldn't load your transactions
+            </span>
+            <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
+          </template>
+          <OraLoadingIndicator v-else label="Loading transactions" />
+        </div>
         <FilteredTransactions
-          v-if="filtering"
+          v-else-if="filtering"
           :entries="results"
-          :selected-id="detail.isOpen ? detail.payload?.id : undefined"
-          @open="detail.open($event)"
+          :selected-id="detailEntry?.id"
+          @open="openDetail($event.id)"
           @edit-filters="filter.open()"
         />
 
@@ -173,7 +229,7 @@ const emptyText = computed(() => {
             v-model:month="month"
             v-model:day="day"
             class="max-w-115 flex-[1_1_340px] split:sticky split:top-6"
-            :years="years"
+            :years="transactions.years"
             :today="today"
             :entries="transactions.entries"
           />
@@ -223,17 +279,29 @@ const emptyText = computed(() => {
                 <TransactionRow
                   v-for="entry in group.entries"
                   :key="entry.id"
-                  v-bind="entry"
+                  v-bind="rowOf(entry)"
                   :data-motion-key="entry.id"
-                  :date="formatShortDate(entry.date)"
-                  :selected="detail.isOpen && detail.payload?.id === entry.id"
-                  @click="detail.open(entry)"
+                  :selected="detailEntry?.id === entry.id"
+                  @click="openDetail(entry.id)"
                 />
               </OraList>
             </div>
 
+            <div
+              v-if="status !== 'ready'"
+              data-motion-key="status"
+              class="flex min-h-30 flex-col items-center justify-center gap-3 rounded-list-outer bg-surface-container-lowest p-7"
+            >
+              <template v-if="status === 'error'">
+                <span role="alert" class="text-body-medium text-on-surface-variant">
+                  Couldn't load your transactions
+                </span>
+                <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
+              </template>
+              <OraLoadingIndicator v-else label="Loading transactions" />
+            </div>
             <p
-              v-if="!groups.length"
+              v-else-if="!groups.length"
               data-motion-key="empty"
               class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
             >
@@ -247,8 +315,12 @@ const emptyText = computed(() => {
 
   <OraOverlay>
     <TransactionDetailSheet
-      v-if="detail.isOpen && detail.payload"
-      :entry="detail.payload"
+      v-if="detailEntry"
+      :key="detailEntry.id"
+      :entry="detailEntry"
+      :unreadable="detailEntry.unreadable"
+      :removing="removing"
+      :failure="failure"
       @close="detail.close()"
       @edit="edit"
       @remove="remove"

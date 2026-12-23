@@ -5,11 +5,21 @@ import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
-import type { LedgerEntry } from '@/features/transaction/data/prototype/transactions'
+import type { TransactionDetail } from '@/core/layout/transactionDetail'
 import { formatLongDate } from '@/core/common/date'
 import { formatDigits } from '@/core/common/rupiah'
 
-const props = defineProps<{ entry: LedgerEntry }>()
+const props = defineProps<{
+  entry: TransactionDetail
+  /** One of the prototype's screens: there is nothing behind it to change. */
+  sample?: boolean
+  /** It did not open: it has no amount, and cannot be changed. */
+  unreadable?: boolean
+  /** The deletion is on its way. */
+  removing?: boolean
+  /** Why the deletion failed. */
+  failure?: string
+}>()
 
 const emit = defineEmits<{
   close: []
@@ -46,6 +56,7 @@ const rowClasses =
   >
     <div class="flex flex-col gap-4.5 px-6 pt-2 pb-4">
       <div
+        v-if="!unreadable"
         class="relative flex flex-col gap-1 overflow-hidden rounded-corner-xl bg-surface-container-lowest px-6 py-5"
       >
         <ShapeScallop
@@ -64,7 +75,7 @@ const rowClasses =
       </div>
 
       <dl class="flex flex-col gap-0.75">
-        <div :class="rowClasses">
+        <div v-if="!unreadable" :class="rowClasses">
           <dt class="text-body-large">Type</dt>
           <dd
             class="inline-flex h-8 items-center gap-1.5 rounded-full pr-3 pl-2 text-label-large"
@@ -90,7 +101,9 @@ const rowClasses =
         </div>
         <div :class="rowClasses">
           <dt class="text-body-large">Category</dt>
-          <dd class="text-title-small font-semibold">{{ entry.categoryName }}</dd>
+          <dd class="text-title-small font-semibold">
+            {{ [entry.categoryName, entry.subCategoryName].filter(Boolean).join(' · ') }}
+          </dd>
         </div>
         <div :class="rowClasses">
           <dt class="text-body-large">Date</dt>
@@ -110,8 +123,21 @@ const rowClasses =
 
     <template #footer>
       <footer ref="actions" class="flex flex-col gap-3 px-6 pt-2 pb-6">
+        <p v-if="failure" role="alert" class="px-1 text-body-medium font-semibold text-error">
+          {{ failure }}
+        </p>
+        <p
+          v-if="sample || unreadable"
+          class="rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium text-on-surface-variant"
+        >
+          {{
+            sample
+              ? "Sample data: this isn't one of your transactions."
+              : "This transaction can't be changed here, because it didn't open with your keys."
+          }}
+        </p>
         <div
-          v-if="confirming"
+          v-else-if="confirming"
           role="alertdialog"
           :aria-labelledby="confirmId"
           class="flex flex-col gap-3 rounded-corner-lg-inc bg-error-container p-4 text-on-error-container"
@@ -123,11 +149,18 @@ const rowClasses =
             <OraButton
               variant="text"
               class="text-on-error-container!"
+              :disabled="removing"
               @click="confirmDelete(false)"
             >
               Keep it
             </OraButton>
-            <OraButton class="bg-error! text-on-error!" @click="emit('remove')">Delete</OraButton>
+            <OraButton
+              class="bg-error! text-on-error!"
+              :disabled="removing"
+              @click="emit('remove')"
+            >
+              {{ removing ? 'Deleting…' : 'Delete' }}
+            </OraButton>
           </div>
         </div>
         <div v-else class="flex gap-2.5">

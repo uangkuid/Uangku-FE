@@ -10,7 +10,6 @@ import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useAccountSheetStore } from '@/core/layout/accountSheet'
 import { useTransactionDetailStore } from '@/core/layout/transactionDetail'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
-import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { usePendingFamilyKit } from '@/features/family/presentation/composables/usePendingFamilyKit'
 import { wireSession } from './sessionWiring'
@@ -19,18 +18,6 @@ const overlays = useOverlayStore()
 const transactionForm = useTransactionFormStore()
 const accountSheet = useAccountSheetStore()
 const transactionDetail = useTransactionDetailStore()
-const transactions = useTransactionsStore()
-
-/** The form takes the detail sheet's place. */
-function editDetail() {
-  transactionDetail.close()
-  transactionForm.open()
-}
-
-function removeDetail() {
-  if (transactionDetail.entry) transactions.remove(transactionDetail.entry.id)
-  transactionDetail.close()
-}
 const session = useSessionStore()
 
 onUnmounted(wireSession(useRouter()))
@@ -50,15 +37,19 @@ usePendingFamilyKit()
     <RouterView />
   </div>
   <OraOverlay>
-    <NewTransactionSheet v-if="transactionForm.isOpen" @close="transactionForm.close()" />
+    <NewTransactionSheet
+      v-if="transactionForm.isOpen"
+      :edit-id="transactionForm.editId"
+      @close="transactionForm.close()"
+    />
   </OraOverlay>
+  <!-- Only prototype screens open this one; the transactions screen has its own. -->
   <OraOverlay>
     <TransactionDetailSheet
       v-if="transactionDetail.isOpen && transactionDetail.entry"
       :entry="transactionDetail.entry"
+      sample
       @close="transactionDetail.close()"
-      @edit="editDetail"
-      @remove="removeDetail"
     />
   </OraOverlay>
   <OraOverlay>
