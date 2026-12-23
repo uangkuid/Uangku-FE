@@ -97,7 +97,16 @@ export class FamilyMemberRepositoryImpl implements FamilyMemberRepository {
 
   async leaveFamily(familyId: string): Promise<void> {
     const owner = currentOwner()
-    await this.write(owner, () => familyApi.leave(familyId))
+    checkOwner(owner)
+    try {
+      await familyApi.leave(familyId)
+    } catch (error) {
+      // The answer may have been lost after the server took it (or an earlier try's was): a 409 is a
+      // refusal, anything else asks whether the user is still a member.
+      if (isConflict(error) || !(await hasLeft(familyId))) throw toLockedFailure(error)
+    }
+    // Another account may have signed in while this ran: its key stays.
+    checkOwner(owner)
     familyKeyring.forget(familyId)
   }
 
@@ -257,6 +266,16 @@ function openKey(owner: Owner, familyId: string): FamilyKey {
   const key = familyKeyring.get(familyId)
   if (!key) throw new FamilyKeyError({ reason: 'keysChanged' })
   return key
+}
+
+/** A member can read the family, anyone else gets 403 or 404. */
+async function hasLeft(familyId: string): Promise<boolean> {
+  try {
+    await familyApi.get(familyId)
+    return false
+  } catch (error) {
+    return error instanceof ApiError && (error.status === 403 || error.status === 404)
+  }
 }
 
 function isConflict(error: unknown): boolean {

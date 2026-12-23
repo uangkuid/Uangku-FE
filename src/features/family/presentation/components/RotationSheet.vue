@@ -93,8 +93,12 @@ async function cancelRotation() {
         <OraLinearProgress :value="percent" label="Rotation progress" />
       </div>
       <p v-if="message" role="alert" class="text-body-medium text-error">{{ message }}</p>
+      <p v-if="blocked && cancelling" class="text-body-medium text-on-surface-variant">
+        This cancels whichever rotation is running when you confirm, even one started since the
+        message above.
+      </p>
       <OraButton v-if="blocked" variant="outlined" class="self-start" @click="cancelRotation">
-        {{ cancelling ? 'Yes, cancel that rotation' : 'Cancel the running rotation' }}
+        {{ cancelling ? 'Yes, cancel the running rotation' : 'Cancel the running rotation' }}
       </OraButton>
     </div>
 

@@ -15,6 +15,7 @@ import {
 } from '@/features/family/presentation/__tests__/fakeFamily'
 import type { FamilyRole } from '@/core/model'
 import { familySecrets } from '@/features/family/presentation/familySecrets'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
@@ -181,7 +182,7 @@ describe('FamilyPage, real data', () => {
 
     await click('Cancel the running rotation')
     expect(family.familyKeyUseCases.abortRotation).not.toHaveBeenCalled()
-    await click('Yes, cancel that rotation')
+    await click('Yes, cancel the running rotation')
     expect(family.familyKeyUseCases.abortRotation).toHaveBeenCalledWith('f1')
   })
 
@@ -203,7 +204,7 @@ describe('FamilyPage, real data', () => {
     expect(document.body.textContent).toContain('The family was renamed.')
   })
 
-  it('takes a new Family Secret Key to its kit', async () => {
+  it('keeps a new Family Secret Key for its kit', async () => {
     await mountPage()
     await openSettings('Edit family')
     await click('New Family Secret Key')
@@ -211,7 +212,35 @@ describe('FamilyPage, real data', () => {
 
     expect(familySecrets.secretKey).toBe('UANGKU-N3WK-EY000-00000-00000-00000')
     expect(familySecrets.replaced).toBe(true)
-    expect(router.push).toHaveBeenCalledWith({ name: 'family-kit' })
+    // The app opens the kit (`usePendingFamilyKit`).
+    expect(useFamilyStore().secretWaiting).toBe(true)
+  })
+
+  it('says so and offers a retry when a saved change cannot be read back', async () => {
+    await mountPage()
+    family.familyMemberUseCases.getFamily.mockRejectedValueOnce(new Error('offline'))
+    await useFamilyStore().rename('New name')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('may be out of date')
+    await click('Retry')
+    expect(document.body.textContent).not.toContain('may be out of date')
+  })
+
+  it('ignores a leave answered after the account signed in again', async () => {
+    await mountPage('Member')
+    const session = useSessionStore()
+    let answer = () => {}
+    family.familyMemberUseCases.leaveFamily.mockReturnValue(
+      new Promise<void>((resolve) => (answer = resolve)),
+    )
+    const leaving = useFamilyStore().leave()
+    const user = session.user!
+    session.setFamily(user.id, { id: 'f2', role: 'Member' })
+    answer()
+    await leaving
+
+    expect(session.user?.family?.id).toBe('f2')
   })
 
   it('lets a member leave, after asking', async () => {

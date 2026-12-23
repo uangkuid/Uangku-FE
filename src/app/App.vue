@@ -12,6 +12,7 @@ import { useTransactionDetailStore } from '@/core/layout/transactionDetail'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { usePendingFamilyKit } from '@/features/family/presentation/composables/usePendingFamilyKit'
 import { wireSession } from './sessionWiring'
 
 const overlays = useOverlayStore()
@@ -33,6 +34,7 @@ function removeDetail() {
 const session = useSessionStore()
 
 onUnmounted(wireSession(useRouter()))
+usePendingFamilyKit()
 </script>
 
 <template>

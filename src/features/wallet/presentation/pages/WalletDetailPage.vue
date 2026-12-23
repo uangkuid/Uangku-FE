@@ -156,15 +156,20 @@ function askRemove(member: WalletPerson) {
   removing.open()
 }
 
+/** Members whose removal is on its way: their rows stay until the list is read again. */
+const leaving = new Set<string>()
 async function removeMember() {
   const member = leaver.value
   removing.close()
-  if (!member) return
+  if (!member || leaving.has(member.id)) return
+  leaving.add(member.id)
   try {
     await roster.remove(member.id)
     notice.value = `${member.name} removed from this wallet`
   } catch (cause) {
     removeFailure.value = walletErrorCopy(cause, 'remove them')
+  } finally {
+    leaving.delete(member.id)
   }
 }
 

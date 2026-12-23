@@ -45,6 +45,10 @@ export const useFamilyStore = defineStore('family', () => {
   /** A rotation is running from this tab; `progress` is null until the first records are sealed. */
   const rotating = ref(false)
   const progress = shallowRef<RotationProgress | null>(null)
+  /** The Family Secret Key is being replaced: the only copy of the new one is on its way. */
+  const replacingSecret = ref(false)
+  /** A change was saved but reading the family again failed: what is shown may be out of date. */
+  const stale = ref(false)
   /** A new Family Secret Key waits in `familySecrets` for its Family Kit. */
   const secretWaiting = ref(false)
 
@@ -64,6 +68,8 @@ export const useFamilyStore = defineStore('family', () => {
     rotating.value = false
     progress.value = null
     secretWaiting.value = false
+    replacingSecret.value = false
+    stale.value = false
   }
 
   // A scanned invitation, or a Family Secret Key waiting for its kit, belongs to one account.
@@ -130,6 +136,17 @@ export const useFamilyStore = defineStore('family', () => {
     details.value = family
     members.value = list
     ownName.value = own
+    stale.value = false
+  }
+
+  /** Reads again after a change the server took: a failure here is not the change's. */
+  async function reread(read: () => Promise<void>): Promise<void> {
+    const asked = generation
+    try {
+      await read()
+    } catch {
+      if (asked === generation) stale.value = true
+    }
   }
 
   /**
@@ -139,6 +156,7 @@ export const useFamilyStore = defineStore('family', () => {
    */
   function load(): Promise<void> {
     if (pending) return pending
+    if (status.value === 'ready' && stale.value) return refresh().catch(() => undefined)
     if (status.value === 'ready' || status.value === 'locked') return Promise.resolve()
     return run((id) => openAndRead(id, () => familyKeyUseCases.openFamilyKey(id)))
   }
@@ -183,6 +201,7 @@ export const useFamilyStore = defineStore('family', () => {
     if (asked !== generation || read !== membersReads) return
     details.value = family
     members.value = list
+    stale.value = false
   }
 
   /**
@@ -285,7 +304,7 @@ export const useFamilyStore = defineStore('family', () => {
         })
         return result.newSecretKey
       })
-      await refresh().catch(() => undefined)
+      await reread(refresh)
     } finally {
       if (asked === generation) rotating.value = false
     }
@@ -294,7 +313,14 @@ export const useFamilyStore = defineStore('family', () => {
   /** Replaces the Family Secret Key without rotating. Admins only. */
   async function changeSecretKey(): Promise<void> {
     const id = requireFamily()
-    await withNewSecret(() => familyKeyUseCases.changeSecretKey(id))
+    if (replacingSecret.value) return
+    const asked = generation
+    replacingSecret.value = true
+    try {
+      await withNewSecret(() => familyKeyUseCases.changeSecretKey(id))
+    } finally {
+      if (asked === generation) replacingSecret.value = false
+    }
   }
 
   /** Cancels whichever rotation is running; only on the user's confirmation. */
@@ -304,14 +330,17 @@ export const useFamilyStore = defineStore('family', () => {
 
   async function rename(name: string): Promise<void> {
     await familyMemberUseCases.renameFamily(requireFamily(), name)
-    await refresh().catch(() => undefined)
+    await reread(refresh)
   }
 
   /** Leaves the family: the session says so at once, and every store starts over. */
   async function leave(): Promise<void> {
     const id = requireFamily()
     const userId = session.user!.id
+    const asked = generation
     await familyMemberUseCases.leaveFamily(id)
+    // Signed in again or in another family meanwhile: the answer is about neither.
+    if (asked !== generation) return
     familyKeyring.forget(id)
     session.setFamily(userId, null)
   }
@@ -319,12 +348,12 @@ export const useFamilyStore = defineStore('family', () => {
   /** Takes a member out; the caller rotates the key next. */
   async function removeMember(userId: string): Promise<void> {
     await familyMemberUseCases.removeMember(requireFamily(), userId)
-    await refresh().catch(() => undefined)
+    await reread(refresh)
   }
 
   async function setAdmin(userId: string, admin: boolean): Promise<void> {
     await familyMemberUseCases.setAdmin(requireFamily(), userId, admin)
-    await refreshMembers().catch(() => undefined)
+    await reread(refreshMembers)
   }
 
   /**
@@ -405,6 +434,8 @@ export const useFamilyStore = defineStore('family', () => {
     rotating,
     progress,
     secretWaiting,
+    replacingSecret,
+    stale,
     refresh,
     rotate,
     changeSecretKey,

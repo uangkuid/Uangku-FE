@@ -16,7 +16,6 @@ import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { sealedNameText } from '@/features/family/presentation/memberName'
 import FamilySettingsSheet from '@/features/family/presentation/components/FamilySettingsSheet.vue'
 import RotationSheet from '@/features/family/presentation/components/RotationSheet.vue'
-import { useUnloadWarning } from '@/features/auth/presentation/composables/useUnloadWarning'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useSessionStore } from '@/core/session/sessionStore'
 import InviteMemberSheet from '@/features/family/presentation/components/InviteMemberSheet.vue'
@@ -92,18 +91,6 @@ watch(
     if (left) void router.replace({ name: 'family-start' })
   },
 )
-
-// A new Family Secret Key is shown in its kit as soon as no sheet is in the way.
-watch(
-  () => family.secretWaiting && !overlays.isOpen,
-  async (show) => {
-    if (!show) return
-    const failed = await router.push({ name: 'family-kit' })
-    if (!failed) family.secretWaiting = false
-  },
-  { immediate: true },
-)
-useUnloadWarning(() => family.rotating || family.secretWaiting)
 
 /*
  * Prototype: `?scenario=family-key` draws the screen locked, as on Home (see `scenario.ts`), whatever
@@ -252,6 +239,15 @@ const avatarColors = [
       </div>
 
       <template v-else>
+        <div
+          v-if="family.stale"
+          class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
+        >
+          <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
+            Saved, but the family couldn't be read again, so this may be out of date.
+          </span>
+          <OraButton variant="tonal" size="s" @click="family.load()">Retry</OraButton>
+        </div>
         <OraBanner v-if="nameUnverified" tone="warning" role="status">
           The family's name was written by someone you haven't verified yet. Verify the members
           below to read it.

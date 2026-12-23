@@ -161,6 +161,25 @@ describe('WalletDetailPage, a family wallet', () => {
     expect(wrapper.text()).toContain('Members · 1')
   })
 
+  it('sends one removal for a member confirmed twice', async () => {
+    uc.getMembers.mockResolvedValue([OWNER, UTAMI])
+    uc.removeMember.mockReturnValue(new Promise<void>(() => {}))
+    await open()
+    for (let time = 0; time < 2; time++) {
+      document.body
+        .querySelector<HTMLButtonElement>('[aria-label="Remove Utami from this wallet"]')!
+        .click()
+      await flushPromises()
+      ;[...document.body.querySelectorAll('button')]
+        .filter((item) => item.textContent?.trim() === 'Remove')
+        .reverse()[0]!
+        .click()
+      await flushPromises()
+    }
+
+    expect(uc.removeMember).toHaveBeenCalledTimes(1)
+  })
+
   it('lets only the wallet admin add members', async () => {
     await open(false)
 
