@@ -9,6 +9,8 @@ const keys = vi.hoisted(() => ({
   session: { publicKeyBase64: 'PUB', signPublicKeyBase64: 'SIGN_PUB' } as object,
   /** Runs while something is being sealed: the account can change in that time. */
   onSeal: undefined as (() => void) | undefined,
+  /** Holds an envelope that is being opened until it is done. */
+  onOpen: undefined as (() => Promise<unknown>) | undefined,
 }))
 vi.mock('@/core/crypto/keyring', () => ({
   keyring: {
@@ -42,6 +44,7 @@ vi.mock('@/core/crypto/uangkuCrypto', () => ({
     },
     envelopeSigner: async (sealed: string) => sealed.split('~')[0],
     openEnvelope: async (_: unknown, sealed: string, context: object, signKey: string) => {
+      await keys.onOpen?.()
       const [, for_, text] = sealed.split('~')
       if (for_ !== String(context) || signKey !== 'SIGN_PUB') throw new Error('SIGNATURE_INVALID')
       return text
@@ -94,6 +97,7 @@ beforeEach(() => {
   useSessionStore().setAccessToken('token')
   keys.session = { publicKeyBase64: 'PUB', signPublicKeyBase64: 'SIGN_PUB' }
   keys.onSeal = undefined
+  keys.onOpen = undefined
   balances.read.mockReset().mockResolvedValue({ amount: 100_000, snapshotId: 'n4', revision: 4 })
   balances.stored.mockReset()
   repository = new TransactionRepositoryImpl(balances)
@@ -167,6 +171,19 @@ describe('reading', () => {
     backend([dto('t1', field('t1', 'amount', '1'), null)])
     const [found] = await repository.getTransactions('2026-01-01', '2026-12-31')
     expect(found!.amount).toBeNull()
+  })
+
+  it('reads again when a newer revision was seen while an older one was opening', async () => {
+    const { reads } = backend([dto('t1', field('t1', 'amount', '1'), null)])
+    keys.onOpen = () => {
+      keys.onOpen = undefined
+      // Another read finds the change first.
+      backend([dto('t1', field('t1', 'amount', '2', 2), null, { revision: 2 })])
+      return repository.getTransactions('1970-01-01', '9999-12-31')
+    }
+    const [found] = await repository.getTransactions('2026-01-01', '2026-12-31')
+    expect(reads).toHaveLength(1)
+    expect(found).toMatchObject({ amount: 2, revision: 2 })
   })
 })
 

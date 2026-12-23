@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Category, SubCategory } from '@/core/model'
+import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
+import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
@@ -18,6 +20,7 @@ import type {
 import { TransactionError } from '@/features/transaction/domain/TransactionError'
 import type { SavedTransaction } from '@/features/transaction/domain/TransactionRepository'
 import { useTransactionsStore } from '../../stores/transactions'
+import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
 const useCases = vi.hoisted(() => ({
@@ -274,7 +277,49 @@ describe('NewTransactionSheet', () => {
 
     expect(transactionUseCases.record).toHaveBeenCalledTimes(1)
     expect(button(wrapper, 'Saving…').attributes('disabled')).toBeDefined()
+    // Nothing can be typed that the answer would then clear.
+    expect(wrapper.get('form').attributes('inert')).toBeDefined()
+    wrapper.getComponent(OraSheet).vm.$emit('dismiss')
     expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('stays open on Back until the save is answered, but not when the session ends', async () => {
+    transactionUseCases.record.mockReturnValueOnce(new Promise(() => {}))
+    const form = useTransactionFormStore()
+    const overlays = useOverlayStore()
+    form.open()
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await press(wrapper, 'Save')
+
+    overlays.closeTop()
+    expect(form.isOpen).toBe(true)
+    overlays.closeAll()
+    expect(form.isOpen).toBe(false)
+
+    wrapper.unmount()
+    form.open()
+    overlays.closeTop()
+    expect(form.isOpen).toBe(false)
+  })
+
+  it('confirms, and can undo, one whose answer was lost', async () => {
+    transactionUseCases.record
+      .mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+      .mockRejectedValueOnce(new TransactionError('alreadySaved'))
+    transactionUseCases.remove.mockResolvedValue(1_250_000)
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await saveAndAddAnother(wrapper)
+    await saveAndAddAnother(wrapper)
+
+    expect(status(wrapper).text()).toContain('Expense Rp 50.000 saved')
+    expect(document.activeElement).toBe(amount(wrapper).element)
+    await press(wrapper, 'Undo')
+    const [draft] = transactionUseCases.record.mock.calls[0]!
+    expect(transactionUseCases.remove).toHaveBeenCalledWith(
+      expect.objectContaining({ id: draft.id, amount: 50_000, revision: 1 }),
+    )
   })
 
   it('keeps the draft and its id when saving fails, in our own words', async () => {

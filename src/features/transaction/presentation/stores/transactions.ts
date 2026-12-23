@@ -52,7 +52,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const stored = shallowRef<UserTransaction[]>([])
   const statuses = reactive(new Map<Scope, ScopeStatus>())
   const pending = new Map<Scope, Promise<void>>()
-  /** Counts the changes made here, so that a list read around one is read again. */
+  /** Counts the changes tried here, so that a list read around one is read again. */
   let writes = 0
   /** Counts the accounts seen, so that an answer for the previous one is dropped. */
   let generation = 0
@@ -178,6 +178,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
       if (asked === generation) apply(result)
       return result
     } catch (error) {
+      // It may have reached the backend all the same: a read from before it is out of date.
+      writes++
       if (asked === generation) resync(walletId)
       throw error
     }

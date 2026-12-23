@@ -151,7 +151,10 @@ const groups = computed(() => {
     return {
       date,
       label: formatRelativeDay(date, today),
-      total: entries.reduce((sum, entry) => sum + entry.amount, 0),
+      // One that did not open has no known amount, and so neither has its day.
+      total: entries.some((entry) => entry.unreadable)
+        ? null
+        : entries.reduce((sum, entry) => sum + entry.amount, 0),
       entries,
     }
   })
@@ -265,6 +268,7 @@ const emptyText = computed(() => {
               <div class="flex items-center justify-between gap-3 px-2.5">
                 <h2 class="text-title-medium font-semibold">{{ group.label }}</h2>
                 <span
+                  v-if="group.total !== null"
                   class="inline-flex h-6 items-center rounded-full px-2.5 text-label-medium font-semibold tabular-nums"
                   :class="
                     group.total >= 0

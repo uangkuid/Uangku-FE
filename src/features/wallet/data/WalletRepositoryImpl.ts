@@ -206,19 +206,29 @@ export class WalletRepositoryImpl implements WalletRepository {
 
   async readBalance(id: string): Promise<WalletBalance> {
     const owner = this.owner()
+    // A transaction may store a newer balance while one is being read: that one is read instead. A
+    // server that keeps answering with an old one gets no second chance.
+    const balance = (await this.currentBalance(owner, id)) ?? (await this.currentBalance(owner, id))
+    if (!balance) throw new Error('The balance is not open')
+    return balance
+  }
+
+  /** Null when a newer snapshot than the one answered is known by the time it is open. */
+  private async currentBalance(owner: Owner, id: string): Promise<WalletBalance | null> {
     const snapshot = (await walletApi.snapshot(id)).data
     checkOwner(owner)
     if (snapshot) {
-      const opened = this.raise(this.highestSnapshot, id, snapshot.revision)
-        ? await open(owner, snapshot.balance, snapshotContext(id, snapshot.revision))
-        : null
+      if (!this.raise(this.highestSnapshot, id, snapshot.revision)) return null
+      const opened = await open(owner, snapshot.balance, snapshotContext(id, snapshot.revision))
+      if (!this.isCurrent(this.highestSnapshot, id, snapshot.revision)) return null
       const amount = parseRupiah(opened)
       if (amount === null) throw new Error('The balance is not open')
       return { amount, snapshotId: snapshot.id, revision: snapshot.revision }
     }
     // A snapshot seen before is being held back: the starting balance would be an older amount.
-    if (this.highestSnapshot.has(id)) throw new Error('The balance is not open')
+    if (this.highestSnapshot.has(id)) return null
     if (!this.states.has(id)) await this.reload(owner, id, null)
+    if (this.highestSnapshot.has(id)) return null
     const amount = parseRupiah(this.states.get(id)?.amount ?? null)
     if (amount === null) throw new Error('The balance is not open')
     return { amount, snapshotId: null, revision: 0 }

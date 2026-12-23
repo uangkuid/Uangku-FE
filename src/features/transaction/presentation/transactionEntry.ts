@@ -42,6 +42,12 @@ export function toTransactionEntry(
   }
 }
 
+/** Says how many amounts a total leaves out because they did not open; empty when it has them all. */
+export function uncountedText(entries: { unreadable: boolean }[]): string {
+  const count = entries.filter((entry) => entry.unreadable).length
+  return count ? `Not counting ${count} that can't be opened` : ''
+}
+
 /** The props of an entry's `TransactionRow`: the row passes anything more on to its button. */
 export function rowOf(entry: TransactionEntry) {
   const { category, categoryName, iconUrl, notes, amount, wallet, family, unreadable } = entry

@@ -36,6 +36,7 @@ import {
   type IsoDate,
 } from '@/core/common/date'
 import { formatRupiah } from '@/core/common/rupiah'
+import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 
 type DateChoice = 'yesterday' | 'today' | 'pick'
@@ -138,6 +139,10 @@ const categoryError = computed(() =>
 )
 
 const saving = ref(false)
+// Back closes the form from outside; a failure would then go unseen.
+const formStore = useTransactionFormStore()
+watch(saving, (now) => (formStore.saving = now), { flush: 'sync' })
+onUnmounted(() => (formStore.saving = false))
 /** Why the last try to save failed. */
 const failure = ref('')
 /** The transaction just saved with "Save & add another", until the form is used again. */
@@ -231,15 +236,10 @@ function filledIn() {
 async function record(another: boolean) {
   const form = filledIn()
   if (!form?.typeId || !wallet.value) return
-  const draft = {
-    id: draftId,
-    walletId: wallet.value,
-    type: type.value,
-    typeId: form.typeId,
-    ...form.changes,
-  }
+  const fields = { id: draftId, walletId: wallet.value, type: type.value, ...form.changes }
+  const draft = { ...fields, typeId: form.typeId }
   const sent = JSON.stringify(draft)
-  let transaction: UserTransaction | undefined
+  let transaction: UserTransaction
   try {
     transaction = await transactions.record(draft)
   } catch (error) {
@@ -247,6 +247,7 @@ async function record(another: boolean) {
     if (!stored) tries.add(sent)
     // Only an answer was lost, and nothing else was ever sent: this very transaction is stored.
     if (!stored || tries.size !== 1 || !tries.has(sent)) throw error
+    transaction = { ...fields, revision: 1 }
   }
   if (!another) return emit('close')
   draftId = crypto.randomUUID()
@@ -258,12 +259,12 @@ async function record(another: boolean) {
   // After the form's own changes, which take the confirmation away.
   await nextTick()
   saved.value = transaction
-  amountField.value?.focus()
 }
 
 /** Runs one request at a time and shows why it failed. */
 async function send(whatFailed: string, request: () => Promise<unknown>) {
   if (saving.value) return
+  const focused = document.activeElement
   saving.value = true
   failure.value = ''
   try {
@@ -273,6 +274,10 @@ async function send(whatFailed: string, request: () => Promise<unknown>) {
   } finally {
     saving.value = false
   }
+  // The fields and buttons lost the focus while they were off.
+  await nextTick()
+  if (saved.value) amountField.value?.focus()
+  else if (failure.value && focused instanceof HTMLElement) focused.focus()
 }
 
 function save(another = false) {
@@ -357,7 +362,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       class="w-[min(580px,calc(100%-32px))] [transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial)] max-sm:origin-top max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:origin-right sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
       :class="categoriesOpen && 'max-sm:scale-95 sm:-translate-x-10 sm:scale-94'"
       @uncover="categoriesOpen = false"
-      @dismiss="emit('close')"
+      @dismiss="close"
     >
       <template #action>
         <OraIconButton
@@ -370,7 +375,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         </OraIconButton>
       </template>
 
-      <form class="flex flex-col gap-5.5 px-6 pt-2 pb-6" novalidate @submit.prevent="save()">
+      <!-- What is typed while it is being saved would be lost, so nothing can be. -->
+      <form
+        class="flex flex-col gap-5.5 px-6 pt-2 pb-6"
+        novalidate
+        :inert="saving || undefined"
+        @submit.prevent="save()"
+      >
         <p
           v-if="original"
           class="rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium text-on-surface-variant"

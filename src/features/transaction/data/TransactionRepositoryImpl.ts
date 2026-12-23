@@ -48,8 +48,13 @@ export class TransactionRepositoryImpl implements TransactionRepository {
 
   async getTransactions(from: string, to: string): Promise<UserTransaction[]> {
     const owner = this.owner()
-    const dtos = await this.list(owner, { from, to })
-    return Promise.all(dtos.map((dto) => this.openTransaction(owner, dto)))
+    for (let attempt = 1; ; attempt++) {
+      const dtos = await this.list(owner, { from, to })
+      const found = await Promise.all(dtos.map((dto) => this.openTransaction(owner, dto)))
+      // A change or another read may have seen a newer revision meanwhile. Reading once more tells
+      // that from a server that keeps serving an old one, which stays unopened.
+      if (attempt === 2 || dtos.every((dto) => this.isCurrent(dto.id, dto.revision))) return found
+    }
   }
 
   async record(draft: TransactionDraft): Promise<SavedTransaction> {
@@ -193,6 +198,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       open(owner, dto.amount, context('amount')),
       dto.note ? open(owner, dto.note, context('note')) : '',
     ])
+    if (!this.isCurrent(dto.id, dto.revision)) return toUserTransaction(dto, null, null)
     return toUserTransaction(dto, parseRupiah(amount), notes)
   }
 
@@ -207,9 +213,13 @@ export class TransactionRepositoryImpl implements TransactionRepository {
 
   /** Records `revision` for `id` and tells whether it is at least the highest seen so far. */
   private raise(id: string, revision: number): boolean {
-    if (revision < (this.highest.get(id) ?? 0)) return false
+    if (!this.isCurrent(id, revision)) return false
     this.highest.set(id, revision)
     return true
+  }
+
+  private isCurrent(id: string, revision: number): boolean {
+    return revision >= (this.highest.get(id) ?? 0)
   }
 
   /** The signed-in user's keys; the revisions start over when the account changes. */

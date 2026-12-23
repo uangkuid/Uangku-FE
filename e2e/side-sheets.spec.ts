@@ -69,6 +69,7 @@ test('changes a transaction, and shows it opened again from the backend', async 
   await expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('45.000')
   await form.getByRole('textbox', { name: 'Amount' }).fill('60000')
   await form.getByRole('textbox', { name: /Notes/ }).fill('Padang')
+  await form.getByRole('radio', { name: 'Shopping' }).click()
   await form.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Rp 60\.000.*Padang/ })).toBeVisible()
@@ -80,7 +81,7 @@ test('changes a transaction, and shows it opened again from the backend', async 
   await sheet.getByRole('checkbox', { name: 'Expense' }).click()
   await sheet.getByRole('button', { name: 'Search' }).click()
   await expect(page.getByRole('heading', { name: 'Showing 2 transactions' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Rp 60\.000.*Padang/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Shopping.*Rp 60\.000.*Padang/ })).toBeVisible()
 })
 
 test('closes the dialog, then the sheet, then leaves the page on Back', async ({ page }) => {

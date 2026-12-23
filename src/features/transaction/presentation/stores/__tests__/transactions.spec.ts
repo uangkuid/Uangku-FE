@@ -114,6 +114,24 @@ describe('transactions store', () => {
     expect(useWalletsStore().find('w-cash')?.balance).toBe(1_295_000)
   })
 
+  it('drops a read from before a failed change that went through all the same', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    readBalance.mockResolvedValue(1_295_000)
+    uc.remove.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getTransactions
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue([LATER])
+    await expect(store.remove(FIRST)).rejects.toThrow('Failed to fetch')
+    await expect(store.remove(FIRST)).rejects.toThrow('Failed to fetch')
+    await flushPromises()
+
+    answer([FIRST, LATER])
+    await flushPromises()
+    expect(ids()).toEqual(['t2'])
+  })
+
   it('reads the list and the balance again after a failed change', async () => {
     const store = useTransactionsStore()
     await store.load([2025])

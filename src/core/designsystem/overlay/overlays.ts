@@ -3,6 +3,8 @@ import { defineStore } from 'pinia'
 
 interface Layer {
   close: () => void
+  /** While true, Back leaves it open. */
+  held?: () => boolean
 }
 
 /**
@@ -14,19 +16,21 @@ export const useOverlayStore = defineStore('overlays', () => {
   const isOpen = computed(() => layers.value.length > 0)
 
   /** Adds a layer and returns the function that removes it, which `close` should end up calling. */
-  function push(close: () => void) {
-    const layer = { close }
+  function push(close: () => void, held?: () => boolean) {
+    const layer = { close, held }
     layers.value = [...layers.value, layer]
     return () => {
       layers.value = layers.value.filter((other) => other !== layer)
     }
   }
 
+  /** What Back does; a layer that is held stays. */
   function closeTop() {
-    layers.value[layers.value.length - 1]?.close()
+    const top = layers.value[layers.value.length - 1]
+    if (!top?.held?.()) top?.close()
   }
 
-  /** Closes every layer, top first, e.g. before a navigation that must not be held back. */
+  /** Closes every layer, held or not, top first, e.g. before a navigation that must not be held back. */
   function closeAll() {
     for (const layer of [...layers.value].reverse()) layer.close()
   }

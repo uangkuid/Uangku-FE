@@ -138,6 +138,11 @@ function transactionRecord(fields: Fields & { category: string; type: string }) 
   } as Fields
 }
 
+/** Its id is made of the category's id and its own name. */
+function subCategoryRecord(id: unknown) {
+  return id ? { id, name: String(id).split('-').pop() } : null
+}
+
 let sealedTransactions: Promise<Fields[]> | null = null
 
 /** The transactions as the backend keeps them: sealed in the scope of their wallet, revision 1. */
@@ -360,7 +365,10 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         return reply(409, { revision: known.revision }, 'The transaction was changed.')
       }
       if (!storeSnapshot(body)) return reply(400, null, STALE)
+      if ('sub_category_id' in body) known.sub_categories = subCategoryRecord(body.sub_category_id)
+      const category = CATEGORIES.find(({ id }) => id === body.category)!
       Object.assign(known, {
+        categories: { id: category.id, name: category.name, icon: null },
         amount: body.amount,
         note: body.description,
         transaction_date: body.transaction_date,
@@ -402,10 +410,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
             note: body.description,
             transaction_date: body.transaction_date,
             revision: 1,
-            sub_categories: body.sub_category_id && {
-              id: body.sub_category_id,
-              name: String(body.sub_category_id).split('-').pop(),
-            },
+            sub_categories: subCategoryRecord(body.sub_category_id),
           }),
           wallet: { id: body.wallet, name: 'sealed' },
         })

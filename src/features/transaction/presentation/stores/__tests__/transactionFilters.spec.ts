@@ -50,6 +50,11 @@ describe('transaction filters', () => {
     ])
   })
 
+  it('searches across the category and the notes', () => {
+    useTransactionFiltersStore().search = 'food warteg'
+    expect(matching()).toEqual(['t1'])
+  })
+
   it('takes a range without an end as that one day', () => {
     useTransactionFiltersStore().apply({ ...noFilters(), from: '2025-01-03' })
 

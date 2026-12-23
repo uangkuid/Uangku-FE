@@ -15,6 +15,7 @@ const uc = vi.hoisted(() => ({
   createWallet: vi.fn<(name: string, familyId?: string) => Promise<UserWallet>>(),
   renameWallet: vi.fn<(id: string, name: string) => Promise<void>>(),
   setWalletSleeping: vi.fn<(id: string, sleeping: boolean) => Promise<void>>(),
+  readBalance: vi.fn<(id: string) => Promise<number>>(),
 }))
 const getWallets = uc.getWallets
 
@@ -102,6 +103,36 @@ describe('wallets store', () => {
         unreadable: true,
       },
     ])
+  })
+
+  it('reads the wallets again when a balance changed while they were on their way', async () => {
+    let answer: (list: UserWallet[]) => void = () => {}
+    getWallets
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce([wallet('w1', 'Cash', 80)])
+    const store = useWalletsStore()
+    const loading = store.load()
+    store.setBalance('w1', 80)
+    answer([wallet('w1', 'Cash', 100)])
+    await loading
+
+    expect(store.find('w1')?.balance).toBe(80)
+  })
+
+  it('does not put an older balance over the one a transaction left', async () => {
+    getWallets.mockResolvedValue([wallet('w1', 'Cash', 100)])
+    let answer: (balance: number) => void = () => {}
+    uc.readBalance
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce(80)
+    const store = useWalletsStore()
+    await store.load()
+    const refreshing = store.refreshBalance('w1')
+    store.setBalance('w1', 80)
+    answer(100)
+    await refreshing
+
+    expect(store.find('w1')?.balance).toBe(80)
   })
 
   it('turns to error, and tries again on the next load', async () => {

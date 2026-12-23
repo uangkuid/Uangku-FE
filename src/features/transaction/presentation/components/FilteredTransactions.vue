@@ -7,7 +7,11 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
-import { rowOf, type TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
+import {
+  rowOf,
+  uncountedText,
+  type TransactionEntry,
+} from '@/features/transaction/presentation/transactionEntry'
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
@@ -38,6 +42,7 @@ const income = computed(() =>
 const spending = computed(() =>
   props.entries.reduce((sum, entry) => sum - Math.min(entry.amount, 0), 0),
 )
+const uncounted = computed(() => uncountedText(props.entries))
 const net = computed(() => income.value - spending.value)
 const summary = computed(() => filters.chips.map((chip) => chip.label).join(' · '))
 
@@ -129,6 +134,7 @@ function clearEverything() {
           <span class="font-display text-headline-medium font-bold tabular-nums">
             {{ net ? formatSignedRupiah(net) : formatRupiah(0) }}
           </span>
+          <span v-if="uncounted" class="text-body-small">{{ uncounted }}</span>
         </div>
         <dl
           class="flex flex-col gap-0.75 text-on-surface *:flex *:items-center *:justify-between *:gap-3 *:rounded-list-inner *:bg-surface-container-lowest *:px-4.5 *:py-3 [&>*:first-child]:rounded-t-corner-lg-inc [&>*:last-child]:rounded-b-corner-lg-inc"

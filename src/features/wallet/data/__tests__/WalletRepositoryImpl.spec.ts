@@ -523,6 +523,17 @@ describe('WalletRepositoryImpl', () => {
     expect((await repository.readBalance('w1')).amount).toBe(80)
   })
 
+  it('reads the balance again when a transaction stored one meanwhile', async () => {
+    const repository = newRepository()
+    let reads = 0
+    stubFetch(() => {
+      if (++reads > 1) return { body: envelope(snapshot('w1', '80', 4)) }
+      repository.balanceStored('w1', 4)
+      return { body: envelope(snapshot('w1', '100', 3)) }
+    })
+    expect(await repository.readBalance('w1')).toMatchObject({ amount: 80, revision: 4 })
+  })
+
   it('makes no request while the keys are locked', async () => {
     keys.unlocked = false
     const fetchMock = stubFetch(() => ({ body: envelope(null) }))

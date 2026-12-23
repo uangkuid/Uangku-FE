@@ -100,8 +100,12 @@ describe('TransactionsPage', () => {
   it('shows no amount and no way to change one that did not open', async () => {
     uc.getTransactions.mockResolvedValue([
       userTransaction('t1', { date: '2025-01-05', amount: null, notes: null }),
+      userTransaction('t2', { date: '2025-01-05', notes: 'Grab' }),
     ])
     await open()
+    // The day's total is unknown, and the month's says what it leaves out.
+    expect(wrapper.text()).toContain("Not counting 1 that can't be opened")
+    expect(wrapper.text().match(/−Rp 45\.000/g)).toHaveLength(1)
     expect(wrapper.get('[aria-label="Transaction list"]').text()).toContain("Can't be opened")
 
     await press("Can't be opened")

@@ -128,6 +128,7 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     const query = search.value.trim().toLowerCase()
     if (!query) return true
     return [entry.categoryName, entry.subCategoryName, entry.notes, entry.wallet]
+      .filter(Boolean)
       .join(' ')
       .toLowerCase()
       .includes(query)
