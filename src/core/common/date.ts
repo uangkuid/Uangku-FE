@@ -117,6 +117,12 @@ export function formatLongDate(date: IsoDate) {
   return `${FULL_WEEKDAY_NAMES[weekday(date)]}, ${formatDayMonth(date)} ${dateParts(date).year}`
 }
 
+/** `2025-01-05` → `Sunday, 5 January 2025` */
+export function formatFullDate(date: IsoDate) {
+  const { year, month, day } = dateParts(date)
+  return `${FULL_WEEKDAY_NAMES[weekday(date)]}, ${day} ${FULL_MONTH_NAMES[month]} ${year}`
+}
+
 /** "Today", "Yesterday" or `Saturday, 11 Jan`. */
 export function formatRelativeDay(date: IsoDate, today: IsoDate) {
   if (date === today) return 'Today'

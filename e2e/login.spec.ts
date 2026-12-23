@@ -1,7 +1,8 @@
 import { ACCOUNT, accountKeys, mockBackend, signIn, unlock } from './support/mockApi'
 import { test, expect } from './support/test'
 
-const greeting = 'Good evening, Orata'
+// It follows the time of day.
+const greeting = /^Good (morning|afternoon|evening), Orata$/
 
 test('sends a signed-out visitor to login, then back to the page they opened', async ({ page }) => {
   await mockBackend(page)

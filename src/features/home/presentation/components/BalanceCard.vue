@@ -12,14 +12,14 @@ import OraTag from '@/core/designsystem/tag/OraTag.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import type { Wallet } from '@/core/model'
-import { formatRupiah } from '@/core/common/rupiah'
+import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
 defineProps<{
   /** Null while the wallets are not read yet, or could not be. */
   total: number | null
   /** The total leaves out wallets that did not open. */
   partial?: boolean
-  /** Null for a new account, which has nothing to compare yet: the tag is left out. */
+  /** What the month added or took. Null when that is not known, or nothing was recorded: no tag. */
   monthlyChange: number | null
   /** The wallets previewed on the card. */
   wallets: (Wallet & { id: string })[]
@@ -106,7 +106,7 @@ const hidden = ref(false)
         size="m"
         class="self-start max-sm:col-span-full max-sm:row-start-3 max-sm:mt-3 max-sm:justify-self-start"
       >
-        +{{ formatRupiah(monthlyChange) }} this month
+        {{ formatSignedRupiah(monthlyChange) }} this month
       </OraTag>
     </div>
 

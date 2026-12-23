@@ -84,6 +84,19 @@ test('changes a transaction, and shows it opened again from the backend', async 
   await expect(page.getByRole('button', { name: /Shopping.*Rp 60\.000.*Padang/ })).toBeVisible()
 })
 
+test('opens a recent transaction on home and deletes it', async ({ page }) => {
+  await signIn(page, '/')
+  const recent = page.getByRole('region', { name: 'Recent transactions' })
+  await recent.getByRole('button', { name: /Warteg/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Transaction Detail' })
+  await sheet.getByRole('button', { name: 'Delete' }).click()
+  await sheet.getByRole('button', { name: 'Delete' }).click()
+
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(recent.getByRole('button', { name: /Warteg/ })).toHaveCount(0)
+  await expect(page.getByTestId('total-balance')).toHaveText('Rp 1.795.000')
+})
+
 test('closes the dialog, then the sheet, then leaves the page on Back', async ({ page }) => {
   // Opening the wallet from the list leaves a page of the app to go back to.
   await signIn(page, '/wallets')

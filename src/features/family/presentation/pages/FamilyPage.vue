@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
-import { homeScenario } from '@/features/home/data/prototype/scenario'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import FamilyMemberList from '@/features/family/presentation/components/FamilyMemberList.vue'
 import OwnNameBanner from '@/features/family/presentation/components/OwnNameBanner.vue'
@@ -92,12 +91,7 @@ watch(
   },
 )
 
-/*
- * Prototype: `?scenario=family-key` draws the screen locked, as on Home (see `scenario.ts`), whatever
- * the family's real state is.
- */
-const route = useRoute()
-const locked = computed(() => family.locked || homeScenario(route.query.scenario) === 'family-key')
+const locked = computed(() => family.locked)
 const opening = computed(() => !locked.value && ['idle', 'loading'].includes(family.status))
 /** Takes focus after a key is entered, when the panel's button that opened the sheet is gone. */
 const heading = useTemplateRef('heading')

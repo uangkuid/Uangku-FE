@@ -25,6 +25,8 @@ test('adds a transaction in a sheet over the current page', async ({ page }) => 
   await expect(page).toHaveURL(atHome)
   // Cash went from 1.250.000 to 1.205.000, next to Bank Jago's 500.000.
   await expect(page.getByTestId('total-balance')).toHaveText('Rp 1.705.000')
+  // Home counts it at once, next to the 545.000 spent before.
+  await expect(page.getByRole('region', { name: /so far$/ })).toContainText('Rp 590.000')
   // What left the device is sealed.
   const [sent] = backend.createdTransactions
   expect(JSON.parse(String(sent!.amount)).v).toBe(3)
