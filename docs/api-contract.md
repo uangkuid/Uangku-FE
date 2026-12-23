@@ -192,6 +192,7 @@ pencurian token, dan server mencabut **semua** sesi user, termasuk di HP-nya.
 | Respons `POST /auth/refresh-token` (web)                       | Tindakan client                                                  |
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `200`                                                          | Simpan `data.token`                                              |
+| `200`, tapi `sub` token bukan user tab ini                     | Buang token dan sesi tab ini, jangan ulangi request, lalu §2.2   |
 | `401` (cookie tidak ada, expired, dicabut, atau dipakai ulang) | Cookie sudah dihapus server, tampilkan login                     |
 | `403` akun diblokir                                            | Cookie sudah dihapus, tampilkan login + `message`                |
 | `403 "Origin not allowed"`                                     | Salah konfigurasi server/proxy (bukan salah user), jangan logout |

@@ -32,7 +32,7 @@ export async function apiRequest<T>(
     if (userChanged()) throw error
     // Another request may have refreshed the token while this one was in flight.
     if (!session.accessToken || session.accessToken === usedToken) {
-      if ((await refreshAccessToken()) === 'signedOut') throw error
+      if ((await refreshAccessToken()) !== 'refreshed') throw error
       if (userChanged()) throw error
     }
     return sendRequest<T>(path, withBearer(options, session.accessToken))

@@ -10,6 +10,7 @@ import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/
  * - a sign-out in another tab signs this one out too;
  * - a sign-in to another account in another tab drops this tab's user and keys, then asks the
  *   server again, which now answers for the new account (locked);
+ * - a token refresh that finds another account's cookie, before that message came, does the same;
  * - whenever the session stops being unlocked on a signed-in screen (expired, revoked, blocked,
  *   locked), the login screen takes over and comes back here afterwards.
  */
@@ -28,8 +29,9 @@ export function wireSession(router: Router): () => void {
   const stopWatching = watch(
     () => session.status,
     (status) => {
+      if (status === 'unknown') return void ensureSessionRestored()
       const route = router.currentRoute.value
-      if (status === 'unlocked' || status === 'unknown' || route.meta.public) return
+      if (status === 'unlocked' || route.meta.public) return
       if (!route.matched.length) return
       // An open sheet would hold the navigation back (Back closes it instead), so it goes first.
       useOverlayStore().closeAll()

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { keyring } from '@/core/crypto/keyring'
-import { envelope, headersOf, stubFetch } from '@/core/network/__tests__/fakeFetch'
+import { envelope, headersOf, stubFetch, tokenFor } from '@/core/network/__tests__/fakeFetch'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../domain/model/AuthError'
 import { AuthRepositoryImpl } from '../AuthRepositoryImpl'
@@ -253,6 +253,18 @@ describe('signOut', () => {
     await new AuthRepositoryImpl().signOut()
 
     expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it('leaves another account signed in when the refresh finds its cookie', async () => {
+    const fetchMock = backend({
+      '/auth/logout': { status: 401, body: envelope(null, 401, 'Unauthenticated.') },
+      '/auth/refresh-token': { body: envelope({ token: tokenFor('someone-else') }) },
+    })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(useSessionStore()).toMatchObject({ user: null, accessToken: null })
   })
 
   it('keeps the session when the server cannot be reached', async () => {

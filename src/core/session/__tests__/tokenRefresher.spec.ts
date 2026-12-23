@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { envelope, headersOf, stubFetch } from '@/core/network/__tests__/fakeFetch'
+import { envelope, headersOf, stubFetch, tokenFor } from '@/core/network/__tests__/fakeFetch'
 import { useSessionStore } from '../sessionStore'
 import { refreshAccessToken } from '../tokenRefresher'
 
@@ -36,6 +36,24 @@ describe('refreshAccessToken', () => {
     expect(init?.body).toBeUndefined()
     expect(headersOf(init)['X-Client-Type']).toBe('web')
     expect(useSessionStore().accessToken).toBe('fresh')
+  })
+
+  it("keeps a token for the tab's own user", async () => {
+    refreshAnswers(200, envelope({ token: tokenFor('u1') }))
+    await expect(refreshAccessToken()).resolves.toBe('refreshed')
+    expect(useSessionStore().accessToken).toBe(tokenFor('u1'))
+  })
+
+  it("drops a token for another account and this tab's user with it", async () => {
+    refreshAnswers(200, envelope({ token: tokenFor('u2') }))
+    await expect(refreshAccessToken()).resolves.toBe('otherAccount')
+    expect(useSessionStore()).toMatchObject({ accessToken: null, user: null, status: 'unknown' })
+  })
+
+  it('takes a token for any account while the tab has no user', async () => {
+    useSessionStore().reset()
+    refreshAnswers(200, envelope({ token: tokenFor('u2') }))
+    await expect(refreshAccessToken()).resolves.toBe('refreshed')
   })
 
   it('signs out on 401', async () => {
