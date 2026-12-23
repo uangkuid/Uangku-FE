@@ -21,6 +21,7 @@ describe('getWalletsUseCase', () => {
       getFamilyWallets: async () => [],
       getMembers: async () => [],
       addMember: async () => {},
+      removeMember: async () => {},
       getWallets: async () => [
         wallet('b', '2026-11-30T10:00:00+07:00'),
         wallet('c', '2026-11-29T16:30:36.000000Z'),

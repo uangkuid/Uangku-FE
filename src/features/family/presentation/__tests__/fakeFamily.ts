@@ -4,6 +4,8 @@ import type {
   FamilyKeyState,
   MemberSafetyNumber,
   OwnSafetyNumber,
+  RotationOptions,
+  RotationResult,
 } from '../../domain/model/familyKeys'
 import type {
   FamilyInvitation,
@@ -111,6 +113,19 @@ export function fakeFamilyUseCases() {
         .fn<(userId: string, safetyNumber: string) => boolean>()
         .mockReturnValue(true),
       grantPendingMembers: vi.fn<(familyId: string) => Promise<string[]>>().mockResolvedValue([]),
+      rotateFamilyKey: vi
+        .fn<
+          (
+            familyId: string,
+            memberIds: string[],
+            options?: RotationOptions,
+          ) => Promise<RotationResult>
+        >()
+        .mockResolvedValue({ keyVersion: 2, rotatedAgain: false, newSecretKey: null }),
+      changeSecretKey: vi
+        .fn<(familyId: string) => Promise<string>>()
+        .mockResolvedValue('UANGKU-N3WK-EY000-00000-00000-00000'),
+      abortRotation: vi.fn<(familyId: string) => Promise<void>>().mockResolvedValue(undefined),
       openFamilyKeyWithSecret: vi
         .fn<(familyId: string, secretKey: string) => Promise<FamilyKeyState>>()
         .mockResolvedValue(KEY_STATE),
@@ -134,6 +149,16 @@ export function fakeFamilyUseCases() {
       refreshOwnName: vi
         .fn<(familyId: string) => Promise<'current' | 'resealed' | 'nameNeeded'>>()
         .mockResolvedValue('current'),
+      renameFamily: vi
+        .fn<(familyId: string, name: string) => Promise<void>>()
+        .mockResolvedValue(undefined),
+      leaveFamily: vi.fn<(familyId: string) => Promise<void>>().mockResolvedValue(undefined),
+      removeMember: vi
+        .fn<(familyId: string, userId: string) => Promise<void>>()
+        .mockResolvedValue(undefined),
+      setAdmin: vi
+        .fn<(familyId: string, userId: string, admin: boolean) => Promise<void>>()
+        .mockResolvedValue(undefined),
     },
   }
 }

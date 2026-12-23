@@ -1,10 +1,12 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { familyKeyring } from '@/core/crypto/familyKeyring'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { familyInviteUseCases, familyKeyUseCases, familyMemberUseCases } from '../../di'
 import { FamilyInviteError, type JoinedFamily } from '../../domain/model/familyInvites'
 import { FamilyKeyError, type FamilyKeyState } from '../../domain/model/familyKeys'
 import type { FamilyDetails, FamilyMember, OwnNameState } from '../../domain/model/familyMembers'
+import type { RotationProgress } from '../../domain/model/familyKeys'
 import { familySecrets } from '../familySecrets'
 import { scannedInvite } from '../scannedInvite'
 
@@ -40,6 +42,15 @@ export const useFamilyStore = defineStore('family', () => {
   /** What stopped the load, for `familyErrorCopy`. */
   const failure = shallowRef<unknown>(null)
   const locked = computed(() => status.value === 'locked')
+  /** A rotation is running from this tab; `progress` is null until the first records are sealed. */
+  const rotating = ref(false)
+  const progress = shallowRef<RotationProgress | null>(null)
+  /** The Family Secret Key is being replaced: the only copy of the new one is on its way. */
+  const replacingSecret = ref(false)
+  /** A change was saved but reading the family again failed: what is shown may be out of date. */
+  const stale = ref(false)
+  /** A new Family Secret Key waits in `familySecrets` for its Family Kit. */
+  const secretWaiting = ref(false)
 
   let pending: Promise<void> | null = null
   /** Counts the families seen, so that an answer for the previous one is dropped. */
@@ -54,6 +65,11 @@ export const useFamilyStore = defineStore('family', () => {
     members.value = []
     ownName.value = null
     failure.value = null
+    rotating.value = false
+    progress.value = null
+    secretWaiting.value = false
+    replacingSecret.value = false
+    stale.value = false
   }
 
   // A scanned invitation, or a Family Secret Key waiting for its kit, belongs to one account.
@@ -120,6 +136,17 @@ export const useFamilyStore = defineStore('family', () => {
     details.value = family
     members.value = list
     ownName.value = own
+    stale.value = false
+  }
+
+  /** Reads again after a change the server took: a failure here is not the change's. */
+  async function reread(read: () => Promise<void>): Promise<void> {
+    const asked = generation
+    try {
+      await read()
+    } catch {
+      if (asked === generation) stale.value = true
+    }
   }
 
   /**
@@ -129,6 +156,7 @@ export const useFamilyStore = defineStore('family', () => {
    */
   function load(): Promise<void> {
     if (pending) return pending
+    if (status.value === 'ready' && stale.value) return refresh().catch(() => undefined)
     if (status.value === 'ready' || status.value === 'locked') return Promise.resolve()
     return run((id) => openAndRead(id, () => familyKeyUseCases.openFamilyKey(id)))
   }
@@ -173,6 +201,7 @@ export const useFamilyStore = defineStore('family', () => {
     if (asked !== generation || read !== membersReads) return
     details.value = family
     members.value = list
+    stale.value = false
   }
 
   /**
@@ -204,6 +233,127 @@ export const useFamilyStore = defineStore('family', () => {
       // Also after a failure partway: earlier members may have been given the key already.
       await refreshMembers().catch(() => undefined)
     }
+  }
+
+  /** Reads the key and the family again without a loading screen, e.g. after a rotation. */
+  async function refresh(): Promise<void> {
+    const id = familyId.value
+    if (!id) return
+    if (status.value !== 'ready') return reload()
+    await openAndRead(id, () => familyKeyUseCases.openFamilyKey(id))
+  }
+
+  function requireFamily(): string {
+    const id = familyId.value
+    if (!id) throw new Error('The user has no family.')
+    return id
+  }
+
+  /** Keeps a new Family Secret Key for the Family Kit: it exists nowhere else. */
+  function keepSecret(secretKey: string) {
+    const name = details.value?.name
+    familySecrets.secretKey = secretKey
+    familySecrets.familyName = name?.state === 'shown' ? name.text : 'Your family'
+    familySecrets.replaced = true
+    secretWaiting.value = true
+  }
+
+  /**
+   * Runs a step that may make a new Family Secret Key. It is kept for the kit even when the step
+   * then fails for this device (`storageUnavailable` after the server took it).
+   */
+  async function withNewSecret(step: () => Promise<string | null>) {
+    const asked = generation
+    try {
+      const secretKey = await step()
+      if (secretKey && asked === generation) keepSecret(secretKey)
+    } catch (error) {
+      if (
+        error instanceof FamilyKeyError &&
+        error.failure.reason === 'storageUnavailable' &&
+        error.failure.newSecretKey &&
+        asked === generation
+      ) {
+        keepSecret(error.failure.newSecretKey)
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Rotates the family key, keeping it for the members who hold it now; who waits for the key still
+   * does afterwards. Admins only.
+   */
+  async function rotate(): Promise<void> {
+    const id = requireFamily()
+    if (rotating.value) return
+    const asked = generation
+    rotating.value = true
+    progress.value = null
+    try {
+      await withNewSecret(async () => {
+        // Read now: whoever was just removed must not be given the new key.
+        const list = await familyMemberUseCases.getMembers(id)
+        const kept = list
+          .filter((member) => member.keyStatus === 'granted' && member.userId !== session.user?.id)
+          .map((member) => member.userId)
+        const result = await familyKeyUseCases.rotateFamilyKey(id, kept, {
+          onProgress: (now) => {
+            if (asked === generation) progress.value = now
+          },
+        })
+        return result.newSecretKey
+      })
+      await reread(refresh)
+    } finally {
+      if (asked === generation) rotating.value = false
+    }
+  }
+
+  /** Replaces the Family Secret Key without rotating. Admins only. */
+  async function changeSecretKey(): Promise<void> {
+    const id = requireFamily()
+    if (replacingSecret.value) return
+    const asked = generation
+    replacingSecret.value = true
+    try {
+      await withNewSecret(() => familyKeyUseCases.changeSecretKey(id))
+    } finally {
+      if (asked === generation) replacingSecret.value = false
+    }
+  }
+
+  /** Cancels whichever rotation is running; only on the user's confirmation. */
+  async function abortRotation(): Promise<void> {
+    await familyKeyUseCases.abortRotation(requireFamily())
+  }
+
+  async function rename(name: string): Promise<void> {
+    await familyMemberUseCases.renameFamily(requireFamily(), name)
+    await reread(refresh)
+  }
+
+  /** Leaves the family: the session says so at once, and every store starts over. */
+  async function leave(): Promise<void> {
+    const id = requireFamily()
+    const userId = session.user!.id
+    const asked = generation
+    await familyMemberUseCases.leaveFamily(id)
+    // Signed in again or in another family meanwhile: the answer is about neither.
+    if (asked !== generation) return
+    familyKeyring.forget(id)
+    session.setFamily(userId, null)
+  }
+
+  /** Takes a member out; the caller rotates the key next. */
+  async function removeMember(userId: string): Promise<void> {
+    await familyMemberUseCases.removeMember(requireFamily(), userId)
+    await reread(refresh)
+  }
+
+  async function setAdmin(userId: string, admin: boolean): Promise<void> {
+    await familyMemberUseCases.setAdmin(requireFamily(), userId, admin)
+    await reread(refreshMembers)
   }
 
   /**
@@ -281,6 +431,19 @@ export const useFamilyStore = defineStore('family', () => {
     refreshMembers,
     saveOwnName,
     grantPending,
+    rotating,
+    progress,
+    secretWaiting,
+    replacingSecret,
+    stale,
+    refresh,
+    rotate,
+    changeSecretKey,
+    abortRotation,
+    rename,
+    leave,
+    removeMember,
+    setAdmin,
     create,
     join,
     joinWithQr,

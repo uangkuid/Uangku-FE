@@ -61,5 +61,16 @@ export function useWalletMembers(walletId: () => string | null) {
     }
   }
 
-  return { members, status, load, add }
+  /** Takes someone off the wallet, then reads the list again. */
+  async function remove(userId: string) {
+    const id = walletId()
+    if (!id) return
+    try {
+      await walletUseCases.removeMember(id, userId)
+    } finally {
+      await load()
+    }
+  }
+
+  return { members, status, load, add, remove }
 }

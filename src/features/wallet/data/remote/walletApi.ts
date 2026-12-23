@@ -23,6 +23,13 @@ export const walletApi = {
     return apiRequest<WalletMemberDto[]>(`${walletPath(walletId)}/member?page=${page}`)
   },
 
+  removeMember(walletId: string, userId: string) {
+    return apiRequest<null>(
+      `/wallet/${encodeURIComponent(walletId)}/member/${encodeURIComponent(userId)}/revoke`,
+      { method: 'POST' },
+    )
+  },
+
   addMember(walletId: string, body: { user_id: string }) {
     return apiRequest<null>(`${walletPath(walletId)}/member`, { method: 'POST', body })
   },

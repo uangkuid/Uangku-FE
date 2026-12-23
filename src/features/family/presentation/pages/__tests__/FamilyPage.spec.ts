@@ -14,6 +14,8 @@ import {
   fakeFamilyUseCases,
 } from '@/features/family/presentation/__tests__/fakeFamily'
 import type { FamilyRole } from '@/core/model'
+import { familySecrets } from '@/features/family/presentation/familySecrets'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
@@ -21,10 +23,14 @@ vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
 
+const router = vi.hoisted(() => ({
+  push: vi.fn<(to: unknown) => Promise<void>>(() => Promise.resolve()),
+  replace: vi.fn<(to: unknown) => Promise<void>>(() => Promise.resolve()),
+}))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ query: {} }),
-  useRouter: () => ({ push: vi.fn<() => void>() }),
+  useRouter: () => router,
 }))
 
 async function mountPage(role: FamilyRole = 'Owner') {
@@ -39,6 +45,7 @@ async function mountPage(role: FamilyRole = 'Owner') {
     family: { id: 'f1', role },
   })
   const wrapper = mount(FamilyPage, {
+    attachTo: document.body,
     global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
   })
   await flushPromises()
@@ -46,6 +53,10 @@ async function mountPage(role: FamilyRole = 'Owner') {
 }
 
 beforeEach(() => {
+  router.push.mockClear()
+  router.replace.mockClear()
+  familySecrets.clear()
+  document.body.innerHTML = ''
   getWallets.mockReset().mockResolvedValue(WALLETS)
   Object.assign(family, fakeFamilyUseCases())
 })
@@ -119,8 +130,131 @@ describe('FamilyPage, real data', () => {
       rotationRequired: true,
     })
 
-    expect((await mountPage('Admin')).text()).toContain('rotate the family key')
-    expect((await mountPage('Member')).text()).not.toContain('rotate the family key')
+    expect((await mountPage('Admin')).text()).toContain('Rotate the family key')
+    expect((await mountPage('Member')).text()).not.toContain('Rotate the family key')
+  })
+
+  // Sheets are teleported to the end of the body: theirs comes after one of the page's own.
+  const button = (text: string) =>
+    [...document.body.querySelectorAll('button')]
+      .reverse()
+      .find((item) => item.textContent?.trim() === text)
+  const click = async (text: string) => {
+    button(text)!.click()
+    await flushPromises()
+  }
+  const openSettings = async (label: string) => {
+    document.body.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
+    await flushPromises()
+  }
+
+  it('removes a member, then rotates the key without them', async () => {
+    const wrapper = await mountPage()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Manage')!
+      .trigger('click')
+    await flushPromises()
+    await click('Remove from family')
+    expect(family.familyMemberUseCases.removeMember).not.toHaveBeenCalled()
+    family.familyMemberUseCases.getMembers.mockResolvedValue([MEMBERS[0]!])
+    await click('Remove')
+
+    expect(family.familyMemberUseCases.removeMember).toHaveBeenCalledWith('f1', 'u2')
+    expect(document.body.textContent).toContain('Utami was removed')
+    await click('Rotate key')
+    expect(family.familyKeyUseCases.rotateFamilyKey.mock.calls[0]!.slice(0, 2)).toEqual(['f1', []])
+    expect(document.body.textContent).toContain('The family key was rotated.')
+  })
+
+  it('offers to cancel a rotation that is already running, and asks twice', async () => {
+    family.familyKeyUseCases.openFamilyKey.mockResolvedValue({
+      ...KEY_STATE,
+      rotationRequired: true,
+    })
+    family.familyKeyUseCases.rotateFamilyKey.mockRejectedValue(
+      new FamilyKeyError({ reason: 'rotationInProgress', startedBy: null, expiresAt: null }),
+    )
+    await mountPage()
+    await openSettings('Edit family')
+    await click('Rotate family key')
+    await click('Rotate key')
+
+    await click('Cancel the running rotation')
+    expect(family.familyKeyUseCases.abortRotation).not.toHaveBeenCalled()
+    await click('Yes, cancel the running rotation')
+    expect(family.familyKeyUseCases.abortRotation).toHaveBeenCalledWith('f1')
+  })
+
+  it('renames the family from its own sheet', async () => {
+    await mountPage()
+    await openSettings('Edit family')
+    const row = [...document.body.querySelectorAll('button')].find((item) =>
+      item.textContent?.trim().startsWith('Family name'),
+    )!
+    row.click()
+    await flushPromises()
+    const input = document.body.querySelector('input')!
+    input.value = 'New name'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    await click('Save')
+
+    expect(family.familyMemberUseCases.renameFamily).toHaveBeenCalledWith('f1', 'New name')
+    expect(document.body.textContent).toContain('The family was renamed.')
+  })
+
+  it('keeps a new Family Secret Key for its kit', async () => {
+    await mountPage()
+    await openSettings('Edit family')
+    await click('New Family Secret Key')
+    await click('Make new key')
+
+    expect(familySecrets.secretKey).toBe('UANGKU-N3WK-EY000-00000-00000-00000')
+    expect(familySecrets.replaced).toBe(true)
+    // The app opens the kit (`usePendingFamilyKit`).
+    expect(useFamilyStore().secretWaiting).toBe(true)
+  })
+
+  it('says so and offers a retry when a saved change cannot be read back', async () => {
+    await mountPage()
+    family.familyMemberUseCases.getFamily.mockRejectedValueOnce(new Error('offline'))
+    await useFamilyStore().rename('New name')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('may be out of date')
+    await click('Retry')
+    expect(document.body.textContent).not.toContain('may be out of date')
+  })
+
+  it('ignores a leave answered after the account signed in again', async () => {
+    await mountPage('Member')
+    const session = useSessionStore()
+    let answer = () => {}
+    family.familyMemberUseCases.leaveFamily.mockReturnValue(
+      new Promise<void>((resolve) => (answer = resolve)),
+    )
+    const leaving = useFamilyStore().leave()
+    const user = session.user!
+    session.setFamily(user.id, { id: 'f2', role: 'Member' })
+    answer()
+    await leaving
+
+    expect(session.user?.family?.id).toBe('f2')
+  })
+
+  it('lets a member leave, after asking', async () => {
+    await mountPage('Member')
+    await openSettings('Family settings')
+    expect(button('Rotate family key')).toBeUndefined()
+
+    await click('Leave family')
+    expect(family.familyMemberUseCases.leaveFamily).not.toHaveBeenCalled()
+    await click('Leave')
+
+    expect(family.familyMemberUseCases.leaveFamily).toHaveBeenCalledWith('f1')
+    expect(useSessionStore().user?.family).toBeNull()
+    expect(router.replace).toHaveBeenCalledWith({ name: 'family-start' })
   })
 
   it('shows the Family Key panel, not the family, while the key is pending', async () => {

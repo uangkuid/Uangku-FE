@@ -5,11 +5,17 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import type { FamilyMember } from '@/features/family/domain/model/familyMembers'
+import ManageMemberSheet from '@/features/family/presentation/components/ManageMemberSheet.vue'
 import MemberVerifySheet from '@/features/family/presentation/components/MemberVerifySheet.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { sealedNameText } from '@/features/family/presentation/memberName'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { useSessionStore } from '@/core/session/sessionStore'
+
+const emit = defineEmits<{
+  /** A member was taken out of the family. */
+  removed: [name: string]
+}>()
 
 const family = useFamilyStore()
 const session = useSessionStore()
@@ -26,6 +32,17 @@ const canVerify = (member: FamilyMember) => !isMe(member)
 /** Someone whose keys matter right now: they wait for the key, or their name could not be trusted. */
 const needsVerifying = (member: FamilyMember) =>
   member.keyStatus === 'pending' || member.name.state === 'unverified'
+/** Admins manage everyone but the owner and themself (they leave from the family's settings). */
+const canManage = (member: FamilyMember) =>
+  family.isAdmin && !isMe(member) && member.role !== 'Owner'
+const manage = useOverlay()
+const managing = ref<FamilyMember | null>(null)
+
+function openManage(member: FamilyMember) {
+  managing.value = member
+  manage.open()
+}
+
 const waiting = computed(() => family.members.filter((member) => member.keyStatus === 'pending'))
 
 function open(member: FamilyMember) {
@@ -105,10 +122,21 @@ async function grant() {
         >
           Verify
         </OraButton>
+        <OraButton v-if="canManage(member)" variant="text" size="s" @click="openManage(member)">
+          Manage
+        </OraButton>
       </li>
     </ul>
   </section>
 
+  <OraOverlay>
+    <ManageMemberSheet
+      v-if="manage.isOpen && managing"
+      :member="managing"
+      @close="manage.close()"
+      @removed="emit('removed', $event)"
+    />
+  </OraOverlay>
   <OraOverlay>
     <MemberVerifySheet
       v-if="verify.isOpen && checking"

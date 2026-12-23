@@ -17,6 +17,8 @@ import WalletMembers from '@/features/wallet/presentation/components/WalletMembe
 import WalletRecentTransactions from '@/features/wallet/presentation/components/WalletRecentTransactions.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
+import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
+import { useSessionStore } from '@/core/session/sessionStore'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
@@ -138,6 +140,37 @@ function openAdd() {
   // Someone may have joined since the family was read.
   void family.refreshMembers().catch(() => undefined)
   adding.open()
+}
+
+const session = useSessionStore()
+const removing = useOverlay()
+/** Who is being asked about. */
+const leaver = ref<WalletPerson | null>(null)
+/** Why removing failed. */
+const removeFailure = ref('')
+
+function askRemove(member: WalletPerson) {
+  notice.value = ''
+  removeFailure.value = ''
+  leaver.value = member
+  removing.open()
+}
+
+/** Members whose removal is on its way: their rows stay until the list is read again. */
+const leaving = new Set<string>()
+async function removeMember() {
+  const member = leaver.value
+  removing.close()
+  if (!member || leaving.has(member.id)) return
+  leaving.add(member.id)
+  try {
+    await roster.remove(member.id)
+    notice.value = `${member.name} removed from this wallet`
+  } catch (cause) {
+    removeFailure.value = walletErrorCopy(cause, 'remove them')
+  } finally {
+    leaving.delete(member.id)
+  }
 }
 
 async function addMembers(userIds: string[]) {
@@ -296,8 +329,17 @@ async function addMembers(userIds: string[]) {
           />
         </div>
 
+        <p
+          v-if="wallet.family && tab === 'member' && removeFailure"
+          role="alert"
+          class="mb-3 text-body-medium text-error"
+        >
+          {{ removeFailure }}
+        </p>
         <WalletMembers
-          v-else
+          v-if="wallet.family && tab === 'member'"
+          :self-id="session.user?.id"
+          @remove="askRemove"
           :members="members"
           :status="roster.status.value"
           :can-add="wallet.canManage"
@@ -334,6 +376,15 @@ async function addMembers(userIds: string[]) {
       :wallets="wallets"
       @close="editing.close()"
     />
+  </OraOverlay>
+  <OraOverlay>
+    <OraDialog v-if="removing.isOpen && leaver" title="Remove member?" @close="removing.close()">
+      {{ leaver.name }} can no longer open this wallet. You can add them again later.
+      <template #actions>
+        <OraButton variant="outlined" @click="removing.close()">Cancel</OraButton>
+        <OraButton class="bg-error! text-on-error!" @click="removeMember">Remove</OraButton>
+      </template>
+    </OraDialog>
   </OraOverlay>
   <OraOverlay>
     <AddMemberSheet

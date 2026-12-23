@@ -13,9 +13,11 @@ defineProps<{
   status: 'idle' | 'loading' | 'ready' | 'error'
   /** The user is this wallet's admin. */
   canAdd: boolean
+  /** The signed-in user, who is not offered to remove themself. */
+  selfId?: string
 }>()
 
-defineEmits<{ add: []; retry: [] }>()
+defineEmits<{ add: []; retry: []; remove: [member: WalletPerson] }>()
 </script>
 
 <template>
@@ -65,6 +67,16 @@ defineEmits<{ add: []; retry: [] }>()
           >
             {{ member.admin ? 'Wallet admin' : 'Member' }}
           </span>
+          <OraButton
+            v-if="canAdd && member.id !== selfId"
+            variant="text"
+            size="s"
+            class="text-error!"
+            :aria-label="`Remove ${member.name} from this wallet`"
+            @click="$emit('remove', member)"
+          >
+            Remove
+          </OraButton>
         </template>
       </OraListItem>
     </OraList>

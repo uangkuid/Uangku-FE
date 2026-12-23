@@ -72,6 +72,64 @@ export class FamilyMemberRepositoryImpl implements FamilyMemberRepository {
     )
   }
 
+  async renameFamily(familyId: string, name: string): Promise<void> {
+    const owner = currentOwner()
+    for (let attempt = 1; ; attempt++) {
+      await this.keys.openFamilyKey(familyId)
+      const revision = (await familyApi.get(familyId)).data.revision + 1
+      const key = openKey(owner, familyId)
+      const sealed = await uangkuCrypto().sealEnvelope(
+        owner.session,
+        owner.userId,
+        key.publicKeyBase64,
+        new EnvelopeContextInput('families', familyId, 'name', familyId, revision),
+        name,
+      )
+      checkOwner(owner)
+      try {
+        await familyApi.rename(familyId, { name: sealed, revision, key_version: key.keyVersion })
+        return
+      } catch (error) {
+        if (!isConflict(error) || attempt >= WRITE_ATTEMPTS) throw toLockedFailure(error)
+      }
+    }
+  }
+
+  async leaveFamily(familyId: string): Promise<void> {
+    const owner = currentOwner()
+    checkOwner(owner)
+    try {
+      await familyApi.leave(familyId)
+    } catch (error) {
+      // The answer may have been lost after the server took it (or an earlier try's was): a 409 is a
+      // refusal, anything else asks whether the user is still a member.
+      if (isConflict(error) || !(await hasLeft(familyId))) throw toLockedFailure(error)
+    }
+    // Another account may have signed in while this ran: its key stays.
+    checkOwner(owner)
+    familyKeyring.forget(familyId)
+  }
+
+  async removeMember(familyId: string, userId: string): Promise<void> {
+    await this.write(currentOwner(), () => familyApi.revokeMember(familyId, userId))
+  }
+
+  async setAdmin(familyId: string, userId: string, admin: boolean): Promise<void> {
+    await this.write(currentOwner(), () =>
+      admin ? familyApi.grantAdmin(familyId, userId) : familyApi.revokeAdmin(familyId, userId),
+    )
+  }
+
+  /** A membership change, which needs no family key: a locked member can still leave. */
+  private async write(owner: Owner, request: () => Promise<unknown>) {
+    checkOwner(owner)
+    try {
+      await request()
+    } catch (error) {
+      throw toLockedFailure(error)
+    }
+  }
+
   async setDisplayName(familyId: string, name: string): Promise<void> {
     const owner = currentOwner()
     for (let attempt = 1; ; attempt++) {
@@ -208,6 +266,16 @@ function openKey(owner: Owner, familyId: string): FamilyKey {
   const key = familyKeyring.get(familyId)
   if (!key) throw new FamilyKeyError({ reason: 'keysChanged' })
   return key
+}
+
+/** A member can read the family, anyone else gets 403 or 404. */
+async function hasLeft(familyId: string): Promise<boolean> {
+  try {
+    await familyApi.get(familyId)
+    return false
+  } catch (error) {
+    return error instanceof ApiError && (error.status === 403 || error.status === 404)
+  }
 }
 
 function isConflict(error: unknown): boolean {

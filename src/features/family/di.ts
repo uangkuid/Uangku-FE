@@ -22,6 +22,10 @@ import {
 import {
   getFamilyUseCase,
   getMembersUseCase,
+  leaveFamilyUseCase,
+  removeMemberUseCase,
+  renameFamilyUseCase,
+  setAdminUseCase,
   refreshOwnNameUseCase,
   setDisplayNameUseCase,
 } from './domain/usecase/familyMembers'
@@ -56,6 +60,10 @@ export const familyMemberUseCases = {
   getMembers: getMembersUseCase(familyMemberRepository),
   setDisplayName: setDisplayNameUseCase(familyMemberRepository),
   refreshOwnName: refreshOwnNameUseCase(familyMemberRepository),
+  renameFamily: renameFamilyUseCase(familyMemberRepository),
+  leaveFamily: leaveFamilyUseCase(familyMemberRepository),
+  removeMember: removeMemberUseCase(familyMemberRepository),
+  setAdmin: setAdminUseCase(familyMemberRepository),
 }
 
 export type FamilyKeyUseCases = typeof familyKeyUseCases

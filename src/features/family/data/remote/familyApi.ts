@@ -13,6 +13,7 @@ import type {
   JoinFamilyRequest,
   MyFamilyKeyDto,
   PendingMemberKeyDto,
+  RenameFamilyRequest,
   RotationDto,
   RotationRecordPageDto,
   SecretWrapDto,
@@ -28,8 +29,7 @@ const familyPath = (familyId: string) => `/family/${encodeURIComponent(familyId)
 export const ROTATION_BATCH = 200
 
 /**
- * The family endpoints that carry crypto, like a Retrofit service interface. The others (roles,
- * revoke, leave) are added with the screens that use them.
+ * The family endpoints, like a Retrofit service interface.
  */
 export const familyApi = {
   create(body: CreateFamilyRequest) {
@@ -46,6 +46,33 @@ export const familyApi = {
 
   admins(familyId: string, page: number) {
     return apiRequest<FamilyMemberDto[]>(`${familyPath(familyId)}/admin?page=${page}`)
+  },
+
+  rename(familyId: string, body: RenameFamilyRequest) {
+    return apiRequest<{ revision: number }>(familyPath(familyId), { method: 'PUT', body })
+  },
+
+  leave(familyId: string) {
+    return apiRequest<null>(`${familyPath(familyId)}/leave`, { method: 'POST' })
+  },
+
+  revokeMember(familyId: string, userId: string) {
+    return apiRequest<null>(`${familyPath(familyId)}/member/${encodeURIComponent(userId)}/revoke`, {
+      method: 'POST',
+    })
+  },
+
+  grantAdmin(familyId: string, userId: string) {
+    return apiRequest<null>(`${familyPath(familyId)}/admin`, {
+      method: 'POST',
+      body: { user_id: userId },
+    })
+  },
+
+  revokeAdmin(familyId: string, userId: string) {
+    return apiRequest<null>(`${familyPath(familyId)}/admin/${encodeURIComponent(userId)}/revoke`, {
+      method: 'POST',
+    })
   },
 
   updateProfile(familyId: string, body: UpdateProfileRequest) {

@@ -1,6 +1,6 @@
 # Plan: fitur Family dengan data real
 
-Status: plan disetujui (16 Des 2026). **Fase 1 selesai** (PR #19, `feat/family-real-data`); **fase 2 selesai** (branch `feat/family-create`, bertumpuk di atas fase 1); **fase 3 selesai** (branch `feat/family-page`, bertumpuk di atas fase 2); fase 4 dan 5 selesai; fase 6 dan 7 belum. Keputusan scope ada di §2. Dasar: `docs/api-contract.md` §3.4, §4.12, §5.6, §7; kode `features/family`; backend `Uangku-BE` (`routes/api.php`, `docs/family-membership.md`); `@uangku/core-crypto`.
+Status: plan disetujui (16 Des 2026). **Fase 1 selesai** (PR #19, `feat/family-real-data`); **fase 2 selesai** (branch `feat/family-create`, bertumpuk di atas fase 1); **fase 3 selesai** (branch `feat/family-page`, bertumpuk di atas fase 2); fase 4, 5, dan 6 selesai; fase 7 terhalang BE (lihat §3). Keputusan scope ada di §2. Dasar: `docs/api-contract.md` §3.4, §4.12, §5.6, §7; kode `features/family`; backend `Uangku-BE` (`routes/api.php`, `docs/family-membership.md`); `@uangku/core-crypto`.
 
 ## 1. Kondisi sekarang
 
@@ -77,10 +77,14 @@ Bentuk sederhana untuk layar yang belum ada di desain: daftar anggota di `Family
 
 - Catatan hasil: wallet family dibuka dengan key family; envelope tulisan anggota lain hanya dibuka bila key-nya sudah diverifikasi di perangkat ini (kalau tidak: "Unverified wallet"). Wallet baru hanya bisa diakses pembuatnya, jadi **menambah anggota wallet** ikut dibuat (tab Member di halaman wallet); **mengeluarkan** anggota wallet belum (fase 6). Kartu "Spending by member" dan undangan lewat email di tab Member (prototype) dihapus. Form transaksi baru tetap menawarkan wallet family seperti desain, tapi belum ada transaksi yang dikirim. Diuji dengan library asli dan backend tiruan (`familyFlow.spec.ts`); belum diuji ke backend asli.
 
-### Fase 6: aksi admin
+### Fase 6: aksi admin, selesai
 Belum ada di data layer: `leave`, `revoke` anggota, tambah/cabut admin, ganti nama family (`PUT /family/{id}`). Tambahkan di repository/use case/DTO, lalu UI: tombol "Edit family", keluarkan anggota (**revoke dulu, lalu rotasi**; `rotateFamilyKey` dengan progres), `changeSecretKey` dengan Kit baru, `abortRotation` dengan konfirmasi.
 
+- Catatan hasil: belum ada di desain, jadi dibuat sheet sederhana (`FamilySettingsSheet`, `ManageMemberSheet`, `RotationSheet`). Rotasi mempertahankan key untuk anggota yang sudah memegangnya; yang masih menunggu tetap menunggu. Keluarkan anggota wallet ada di tab Member. Diuji dengan library asli dan backend tiruan; belum diuji ke backend asli atau dilihat di browser.
+
 ### Fase 7: transaksi/grafik family
+Dicek ulang 23 Des 2026 (BE `origin/main`): gap §7 no. 1, 3, dan 4 belum diperbaiki.
+
 Ditunda sampai keputusan BE (§2 butir 1). Sementara, blok grafik dan Top transactions tetap prototype dengan label "contoh data".
 
 ## 4. Risiko

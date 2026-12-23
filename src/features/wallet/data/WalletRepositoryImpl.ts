@@ -226,6 +226,10 @@ export class WalletRepositoryImpl implements WalletRepository {
     await walletApi.addMember(walletId, { user_id: userId })
   }
 
+  async removeMember(walletId: string, userId: string): Promise<void> {
+    await walletApi.removeMember(walletId, userId)
+  }
+
   private async rename(owner: Owner, id: string, name: string) {
     const state = this.states.get(id)
     // Without the starting amount's plaintext, renaming would make it unreadable for good.
