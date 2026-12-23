@@ -16,7 +16,7 @@ const uc = vi.hoisted(() => ({
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
-const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
+const readBalance = vi.hoisted(() => vi.fn<(id: string) => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: { getWallets: async () => WALLETS, readBalance },
 }))
@@ -169,6 +169,41 @@ describe('transactions store', () => {
     expect(useWalletsStore().find('w-cash')?.balance).toBe(0)
     expect(ids()).toEqual([])
     expect(store.outOfDate).toBe(false)
+  })
+
+  it("says that a wallet's read failed while another's is still on its way", async () => {
+    const other = WALLETS.find((wallet) => wallet.id !== FIRST.walletId)!.id
+    const elsewhere = userTransaction('t3', { date: '2025-02-01', walletId: other })
+    uc.getTransactions.mockResolvedValue([FIRST, LATER, elsewhere])
+    const store = useTransactionsStore()
+    await store.load([2025])
+    readBalance.mockImplementation((id) =>
+      id === other ? new Promise(() => {}) : Promise.reject(new ApiError(0, 'Failed to fetch')),
+    )
+    uc.remove.mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+    await expect(store.remove(elsewhere)).rejects.toThrow('Failed to fetch')
+    await flushPromises()
+    expect(store.outOfDate).toBe(false)
+
+    let answerSecond: (balance: number) => void = () => {}
+    uc.remove
+      .mockResolvedValueOnce(-20)
+      .mockReturnValueOnce(new Promise((resolve) => (answerSecond = resolve)))
+    const both = [store.remove(FIRST), store.remove(LATER)]
+    await both[0]
+    answerSecond(0)
+    await both[1]
+    await flushPromises()
+    expect(store.outOfDate).toBe(true)
+
+    // Reading it again settles it, whatever became of the other wallet's.
+    readBalance.mockImplementation((id) =>
+      id === other ? new Promise(() => {}) : Promise.resolve(0),
+    )
+    void store.reconcile()
+    await flushPromises()
+    expect(store.outOfDate).toBe(false)
+    expect(useWalletsStore().find(FIRST.walletId)?.balance).toBe(0)
   })
 
   it("does not let the previous account's reads hide what is out of date", async () => {
