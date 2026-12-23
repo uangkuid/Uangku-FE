@@ -184,6 +184,17 @@ describe('HomePage', () => {
     wrapper.unmount()
   })
 
+  it('claims no month without spending when an entry does not open', async () => {
+    recorded([userTransaction('t1', { date: '2025-01-02', amount: null, notes: null })])
+    const wrapper = mountHome()
+    await flushPromises()
+
+    const top = wrapper.get('[aria-labelledby="top-title"]').text()
+    expect(top).toContain("Not counting 1 that can't be opened.")
+    expect(top).not.toContain('No spending yet')
+    expect(top).not.toContain('first expense')
+  })
+
   it('fills the list from last year only, whatever else was read', async () => {
     const old = ['a', 'b', 'c', 'd', 'e'].map((id) => userTransaction(id, { date: '2023-05-01' }))
     recorded([...RECORDED, ...old])

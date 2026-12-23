@@ -200,6 +200,7 @@ const previewed = computed(() =>
           <TopSpending
             class="w-[calc(100%-0.5rem)] flex-none snap-center"
             :categories="summary?.topSpending ?? null"
+            :uncounted="summary?.uncounted"
             :failed="monthFailed"
           />
         </div>
@@ -217,6 +218,7 @@ const previewed = computed(() =>
             v-if="!isPhone"
             class="flex-[1_1_320px]"
             :categories="summary?.topSpending ?? null"
+            :uncounted="summary?.uncounted"
             :failed="monthFailed"
           />
         </div>

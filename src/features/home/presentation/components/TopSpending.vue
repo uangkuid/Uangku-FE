@@ -15,6 +15,8 @@ defineProps<{
   /** Sorted from the largest share to the smallest. Null while they are not read yet, or could not be. */
   categories: SpendingCategory[] | null
   failed?: boolean
+  /** Says how many transactions the amounts leave out; empty when they have them all. */
+  uncounted?: string
 }>()
 
 /** A small share still shows as something. */
@@ -38,8 +40,10 @@ const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
     </div>
     <OraEmptyState
       v-else-if="!categories.length"
-      title="No spending yet"
-      description="Your top categories appear after your first expense."
+      :title="uncounted ? 'No spending to show' : 'No spending yet'"
+      :description="
+        uncounted ? `${uncounted}.` : 'Your top categories appear after your first expense.'
+      "
     >
       <template #icon><IconReport /></template>
     </OraEmptyState>

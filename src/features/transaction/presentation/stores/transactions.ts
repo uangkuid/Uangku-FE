@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { dateParts, today, type IsoDate } from '@/core/common/date'
 import { useSessionStore } from '@/core/session/sessionStore'
@@ -55,7 +55,10 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** What a failed change left in doubt, until it is read again: wallets' balances, and scopes. */
   const staleWallets = reactive(new Map<string, symbol>())
   const staleScopes = reactive(new Set<Scope>())
-  const reconciling = ref(0)
+  /** This account's reads on their way to settle that. */
+  const reconciling = reactive(new Set<symbol>())
+  /** Counts the changes to each wallet that got an answer, or failed. */
+  const answered = new Map<string, number>()
   /** Counts the changes tried here, so that a list read around one is read again. */
   let writes = 0
   /** Counts the accounts seen, so that an answer for the previous one is dropped. */
@@ -71,6 +74,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
       pending.clear()
       staleWallets.clear()
       staleScopes.clear()
+      reconciling.clear()
+      answered.clear()
     },
     { flush: 'sync' },
   )
@@ -175,11 +180,12 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   /** The list and the balances may not agree: a failed change could not be followed up. */
-  const outOfDate = computed(() => !reconciling.value && staleWallets.size + staleScopes.size > 0)
+  const outOfDate = computed(() => !reconciling.size && staleWallets.size + staleScopes.size > 0)
 
   /** Reads again what a failed change left in doubt. */
   async function reconcile(): Promise<void> {
-    reconciling.value++
+    const token = Symbol()
+    reconciling.add(token)
     await Promise.allSettled([
       ...[...staleWallets].map(async ([id, mark]) => {
         await wallets.refreshBalance(id)
@@ -188,31 +194,50 @@ export const useTransactionsStore = defineStore('transactions', () => {
       }),
       ...[...staleScopes].map(read),
     ])
-    reconciling.value--
+    reconciling.delete(token)
   }
 
   /** The balance a change that went through left the wallet with. */
-  function settle(walletId: string, balance: number) {
+  function settle(walletId: string, balance: number, overtaken: boolean) {
+    if (overtaken) {
+      // The answers need not arrive in the order of the changes, so only the backend knows.
+      staleWallets.set(walletId, Symbol())
+      void reconcile()
+      return
+    }
     wallets.setBalance(walletId, balance)
     staleWallets.delete(walletId)
   }
 
-  /** Sends a change, then runs `apply` with its outcome unless the account changed meanwhile. */
+  /**
+   * Sends a change, then runs `apply` with its outcome unless the account changed meanwhile. `apply`
+   * updates the list and returns the wallet's new balance.
+   */
   async function write<Result>(
     walletId: string,
     send: () => Promise<Result>,
-    apply: (result: Result) => void,
+    apply: (result: Result) => number,
   ): Promise<Result> {
     const asked = generation
+    const before = answered.get(walletId) ?? 0
+    /** Tells whether another change to the wallet was answered since this one was sent. */
+    const answer = () => {
+      const count = answered.get(walletId) ?? 0
+      answered.set(walletId, count + 1)
+      return count !== before
+    }
     try {
       const result = await send()
       writes++
-      if (asked === generation) apply(result)
+      if (asked === generation) settle(walletId, apply(result), answer())
       return result
     } catch (error) {
       // It may have reached the backend all the same: a read from before it is out of date.
       writes++
-      if (asked === generation) resync(walletId)
+      if (asked === generation) {
+        answer()
+        resync(walletId)
+      }
       throw error
     }
   }
@@ -224,7 +249,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
       (saved) => {
         const others = stored.value.filter(({ id }) => id !== saved.transaction.id)
         stored.value = [saved.transaction, ...others]
-        settle(draft.walletId, saved.balance)
+        return saved.balance
       },
     )
     return transaction
@@ -238,7 +263,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
         stored.value = stored.value.map((transaction) =>
           transaction.id === original.id ? saved.transaction : transaction,
         )
-        settle(original.walletId, saved.balance)
+        return saved.balance
       },
     )
   }
@@ -249,7 +274,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
       () => transactionUseCases.remove(original),
       (balance) => {
         stored.value = stored.value.filter(({ id }) => id !== original.id)
-        settle(original.walletId, balance)
+        return balance
       },
     )
   }

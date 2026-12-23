@@ -146,4 +146,45 @@ describe('transactions store', () => {
     expect(ids()).toEqual(['t2'])
     expect(useWalletsStore().find('w-cash')?.balance).toBe(1_295_000)
   })
+
+  it('reads the balance again when the answers of two changes to a wallet cross', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answerFirst: (balance: number) => void = () => {}
+    uc.remove
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce(0)
+    readBalance.mockResolvedValue(0)
+
+    const first = store.remove(FIRST)
+    await store.remove(LATER)
+    expect(readBalance).not.toHaveBeenCalled()
+    // From before the other deletion.
+    answerFirst(-20)
+    await first
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(0)
+    await flushPromises()
+
+    expect(readBalance).toHaveBeenCalledOnce()
+    expect(useWalletsStore().find('w-cash')?.balance).toBe(0)
+    expect(ids()).toEqual([])
+    expect(store.outOfDate).toBe(false)
+  })
+
+  it("does not let the previous account's reads hide what is out of date", async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    uc.remove.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+    // The first account's read stays on its way.
+    readBalance.mockReturnValueOnce(new Promise(() => {}))
+    await expect(store.remove(FIRST)).rejects.toThrow('Failed to fetch')
+    expect(store.outOfDate).toBe(false)
+
+    useSessionStore().clear()
+    useSessionStore().unlock(user('other'))
+    readBalance.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+    await expect(store.remove(FIRST)).rejects.toThrow('Failed to fetch')
+    await flushPromises()
+    expect(store.outOfDate).toBe(true)
+  })
 })
