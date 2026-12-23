@@ -12,23 +12,16 @@ import IconTransactions from '@/core/designsystem/icons/IconTransactions.vue'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
-import type { Transaction } from '@/core/model'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { formatSignedRupiah } from '@/core/common/rupiah'
-import { MONTH_NAMES } from '@/core/common/date'
-import { useTransactionDetailStore } from '@/core/layout/transactionDetail'
+import { formatDayMonth } from '@/core/common/date'
+import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
+import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 
-defineProps<{ transactions: Transaction[] }>()
+defineProps<{ transactions: TransactionEntry[]; status: ScopeStatus }>()
+defineEmits<{ open: [id: string]; retry: [] }>()
 
 const transactionForm = useTransactionFormStore()
-const transactionDetail = useTransactionDetailStore()
-
-/** The prototype's rows read `5 Jan`, and its "today" is in January 2025. */
-function openDetail(transaction: Transaction, index: number) {
-  const [day = '1', month = 'Jan'] = transaction.date.split(' ')
-  const monthIndex = Math.max(0, MONTH_NAMES.indexOf(month))
-  const date = `2025-${String(monthIndex + 1).padStart(2, '0')}-${day.padStart(2, '0')}`
-  transactionDetail.open({ ...transaction, id: `home-${index}`, date })
-}
 </script>
 
 <template>
@@ -39,7 +32,7 @@ function openDetail(transaction: Transaction, index: number) {
     <div class="flex flex-wrap items-center justify-between gap-3 px-2">
       <h2 id="recent-title" class="text-title-large font-medium">Recent transactions</h2>
       <OraButton
-        v-if="transactions.length"
+        v-if="status === 'ready' && transactions.length"
         :as="RouterLink"
         :to="{ name: 'transactions' }"
         variant="tonal"
@@ -50,7 +43,19 @@ function openDetail(transaction: Transaction, index: number) {
       </OraButton>
     </div>
 
-    <OraList v-if="!transactions.length">
+    <div
+      v-if="status !== 'ready'"
+      class="flex min-h-30 flex-col items-center justify-center gap-3 rounded-list-outer bg-surface-container-lowest p-7"
+    >
+      <template v-if="status === 'error'">
+        <span role="alert" class="text-body-medium text-on-surface-variant">
+          Couldn't load your transactions
+        </span>
+        <OraButton variant="tonal" @click="$emit('retry')">Retry</OraButton>
+      </template>
+      <OraLoadingIndicator v-else label="Loading transactions" />
+    </div>
+    <OraList v-else-if="!transactions.length">
       <li class="list-none rounded-list-outer bg-surface-container-lowest">
         <OraEmptyState
           title="No transactions yet"
@@ -66,23 +71,26 @@ function openDetail(transaction: Transaction, index: number) {
     </OraList>
     <OraList v-else>
       <OraListItem
-        v-for="(transaction, index) in transactions"
-        :key="index"
+        v-for="transaction in transactions"
+        :key="transaction.id"
         as="button"
         aria-haspopup="dialog"
-        @click="openDetail(transaction, index)"
+        @click="$emit('open', transaction.id)"
       >
         <template #leading>
-          <CategoryIcon :category="transaction.category" />
+          <CategoryIcon :category="transaction.category" :src="transaction.iconUrl" />
         </template>
         <template #headline>{{ transaction.categoryName }}</template>
         <template #supporting>
-          <span class="max-sm:basis-full">{{ transaction.notes }} · {{ transaction.date }}</span>
+          <span class="max-sm:basis-full">
+            {{ [transaction.notes, formatDayMonth(transaction.date)].filter(Boolean).join(' · ') }}
+          </span>
           <OraTag>{{ transaction.wallet }}</OraTag>
           <FamilyIcon v-if="transaction.family" />
         </template>
         <template #trailing>
           <span
+            v-if="!transaction.unreadable"
             class="text-[16px] leading-6 font-bold whitespace-nowrap tabular-nums max-sm:text-[15px]"
             :class="transaction.amount < 0 ? 'text-error' : 'text-success'"
           >

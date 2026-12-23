@@ -7,11 +7,18 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraLinearProgress from '@/core/designsystem/linear-progress/OraLinearProgress.vue'
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
-import type { SpendingCategory } from '@/features/home/data/prototype/home'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
+import type { SpendingCategory } from '../monthSummary'
 import { formatRupiah } from '@/core/common/rupiah'
 
-/** Sorted from the largest share to the smallest. */
-defineProps<{ categories: SpendingCategory[] }>()
+defineProps<{
+  /** Sorted from the largest share to the smallest. Null while they are not read yet, or could not be. */
+  categories: SpendingCategory[] | null
+  failed?: boolean
+}>()
+
+/** A small share still shows as something. */
+const percentText = (percent: number) => (percent < 1 ? '<1%' : `${Math.round(percent)}%`)
 
 const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
 </script>
@@ -23,17 +30,23 @@ const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
       <p class="text-body-medium text-on-surface-variant">Top spending this month.</p>
     </div>
 
+    <p v-if="failed" class="text-body-medium text-on-surface-variant">
+      Your spending couldn't be loaded.
+    </p>
+    <div v-else-if="!categories" class="flex min-h-30 items-center justify-center">
+      <OraLoadingIndicator label="Loading your spending" />
+    </div>
     <OraEmptyState
-      v-if="!categories.length"
+      v-else-if="!categories.length"
       title="No spending yet"
       description="Your top categories appear after your first expense."
     >
       <template #icon><IconReport /></template>
     </OraEmptyState>
     <ul v-else class="flex flex-col gap-4">
-      <li v-for="(item, index) in categories" :key="item.category" class="flex flex-col gap-2">
+      <li v-for="(item, index) in categories" :key="item.name" class="flex flex-col gap-2">
         <div class="flex items-center gap-2.5">
-          <CategoryIcon :category="item.category" />
+          <CategoryIcon :category="item.category" :src="item.iconUrl" />
           <span class="min-w-0 flex-1 text-[14px] leading-5 font-semibold">{{ item.name }}</span>
           <span class="text-[14px] leading-5 font-bold tabular-nums">
             {{ formatRupiah(item.amount) }}
@@ -49,7 +62,7 @@ const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
             track-class="bg-surface-container-high"
           />
           <span class="w-9 text-right text-[12px] font-semibold text-on-surface-variant">
-            {{ item.percent }}%
+            {{ percentText(item.percent) }}
           </span>
         </div>
       </li>
@@ -57,7 +70,7 @@ const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
 
     <!-- A phone has the report in its bottom navigation. -->
     <OraButton
-      v-if="categories.length"
+      v-if="categories?.length"
       :as="RouterLink"
       :to="{ name: 'report' }"
       class="self-start max-sm:hidden"

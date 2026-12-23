@@ -2,16 +2,39 @@
 import { computed } from 'vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraCircularProgress from '@/core/designsystem/circular-progress/OraCircularProgress.vue'
-import { formatRupiah } from '@/core/common/rupiah'
+import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
+import type { MonthSummary } from '../monthSummary'
 
 const props = defineProps<{
   month: string
-  income: number
-  spending: number
-  spentPercent: number
+  /** Null while the month is not read yet, or could not be. */
+  summary: MonthSummary | null
+  failed?: boolean
 }>()
 
-const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')}%`)
+const empty = computed(() => !props.summary?.income && !props.summary?.spending)
+const description = computed(() => {
+  if (props.failed) return "This month couldn't be loaded."
+  if (!props.summary) return 'Adding up this month…'
+  if (props.summary.uncounted) return `${props.summary.uncounted}.`
+  return empty.value ? 'Nothing recorded this month yet.' : 'Income and spending this month.'
+})
+
+const amount = (value?: number) => (value === undefined ? 'Rp –' : formatRupiah(value))
+const left = computed(() => (props.summary ? props.summary.income - props.summary.spending : 0))
+
+/** Spending without any income fills the ring, though there is nothing to be a share of. */
+const ring = computed(() => props.summary?.spentPercent ?? (props.summary?.spending ? 100 : 0))
+const percentText = computed(() => {
+  if (!props.summary) return '–'
+  const percent = props.summary.spentPercent ?? (empty.value ? 0 : null)
+  if (percent === null) return '–'
+  if (percent > 999) return '>999%'
+  return `${percent.toLocaleString('id-ID', { maximumFractionDigits: percent < 100 ? 1 : 0 })}%`
+})
+const ringLabel = computed(() =>
+  percentText.value === '–' ? 'No share of income to show' : `${percentText.value} of income spent`,
+)
 </script>
 
 <template>
@@ -19,11 +42,7 @@ const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')
     <div class="flex flex-col gap-1">
       <h2 id="month-title" class="text-title-medium font-semibold">{{ month }} so far</h2>
       <p class="text-body-medium">
-        {{
-          income === 0 && spending === 0
-            ? 'Nothing recorded this month yet.'
-            : 'Income and spending this month.'
-        }}
+        {{ description }}
       </p>
     </div>
 
@@ -32,20 +51,20 @@ const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')
         <div class="flex flex-col gap-0.5">
           <dt class="text-[12px] leading-4 font-medium">Income</dt>
           <dd class="font-display text-[20px] leading-7 font-bold text-success tabular-nums">
-            {{ formatRupiah(income) }}
+            {{ amount(summary?.income) }}
           </dd>
         </div>
         <div class="flex flex-col gap-0.5">
           <dt class="text-[12px] leading-4 font-medium">Spending</dt>
           <dd class="font-display text-[20px] leading-7 font-bold text-error tabular-nums">
-            {{ formatRupiah(spending) }}
+            {{ amount(summary?.spending) }}
           </dd>
         </div>
       </dl>
 
       <OraCircularProgress
-        :value="spentPercent"
-        :label="`${percentText} of income spent`"
+        :value="ring"
+        :label="ringLabel"
         :size="124"
         :thickness="12"
         :gap="6"
@@ -53,9 +72,7 @@ const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')
         :amplitude="4"
         :wavelength="22"
         indicator-class="stroke-error"
-        :track-class="
-          income === 0 && spending === 0 ? 'stroke-surface-container-lowest' : 'stroke-success'
-        "
+        :track-class="empty ? 'stroke-surface-container-lowest' : 'stroke-success'"
       >
         <span class="font-display text-[20px] leading-6.5 font-bold">{{ percentText }}</span>
         <span class="text-[11px] leading-3.5">spent</span>
@@ -67,7 +84,7 @@ const percentText = computed(() => `${props.spentPercent.toLocaleString('id-ID')
     >
       <span class="text-[13px] leading-4.5 font-medium">Left to use</span>
       <span class="text-[16px] leading-6 font-bold tabular-nums">
-        {{ formatRupiah(income - spending) }}
+        {{ !summary ? 'Rp –' : left < 0 ? formatSignedRupiah(left) : formatRupiah(left) }}
       </span>
     </div>
   </OraCard>

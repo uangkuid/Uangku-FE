@@ -5,7 +5,7 @@ import OraPageHeader from '@/core/layout/OraPageHeader.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
 import FilteredTransactions from '@/features/transaction/presentation/components/FilteredTransactions.vue'
 import TransactionCalendar from '@/features/transaction/presentation/components/TransactionCalendar.vue'
-import TransactionDetailSheet from '@/features/transaction/presentation/components/TransactionDetailSheet.vue'
+import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import TransactionFilterSheet from '@/features/transaction/presentation/components/TransactionFilterSheet.vue'
 import TransactionRow from '@/features/transaction/presentation/components/TransactionRow.vue'
 import TransactionTotals from '@/features/transaction/presentation/components/TransactionTotals.vue'
@@ -21,12 +21,11 @@ import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadin
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { rowOf } from '@/features/transaction/presentation/transactionEntry'
-import { transactionErrorCopy } from '@/features/transaction/presentation/transactionErrorCopy'
+import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
 import {
   useTransactionFiltersStore,
   type TransactionFilters,
 } from '@/features/transaction/presentation/stores/transactionFilters'
-import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import {
   scopesOf,
   useTransactionsStore,
@@ -47,17 +46,7 @@ const transactions = useTransactionsStore()
 void useWalletsStore().load()
 void useCategoriesStore().load()
 const filters = useTransactionFiltersStore()
-const transactionForm = useTransactionFormStore()
-/** The id of the transaction whose details are open. */
-const detail = useOverlay<string>()
-const detailEntry = computed(() =>
-  detail.isOpen && detail.payload ? transactions.find(detail.payload) : undefined,
-)
-// It was deleted, here or on another device.
-watch(
-  () => detail.isOpen && !detailEntry.value,
-  (gone) => gone && detail.close(),
-)
+const details = useTransactionDetails()
 const filter = useOverlay()
 
 /** While filters are in force, their results take the calendar's place. */
@@ -77,38 +66,6 @@ watch(filtering, async (on) => {
 function search(chosen: TransactionFilters) {
   filters.apply(chosen)
   filter.close()
-}
-
-/** The form takes the detail sheet's place. */
-function edit() {
-  const id = detail.payload
-  detail.close()
-  transactionForm.open(id)
-}
-
-const removing = ref(false)
-/** Why the last deletion failed. */
-const failure = ref('')
-
-function openDetail(id: string) {
-  failure.value = ''
-  detail.open(id)
-}
-
-async function remove() {
-  const id = detail.payload
-  const transaction = id && transactions.get(id)
-  if (!transaction || removing.value) return
-  removing.value = true
-  failure.value = ''
-  try {
-    await transactions.remove(transaction)
-  } catch (error) {
-    // Another one's details may be open by now.
-    if (detail.payload === id) failure.value = transactionErrorCopy(error, 'delete the transaction')
-  } finally {
-    removing.value = false
-  }
 }
 
 const year = ref(dateParts(today).year)
@@ -221,8 +178,8 @@ const emptyText = computed(() => {
         <FilteredTransactions
           v-else-if="filtering"
           :entries="results"
-          :selected-id="detailEntry?.id"
-          @open="openDetail($event.id)"
+          :selected-id="details.entry?.id"
+          @open="details.open($event.id)"
           @edit-filters="filter.open()"
         />
 
@@ -285,8 +242,8 @@ const emptyText = computed(() => {
                   :key="entry.id"
                   v-bind="rowOf(entry)"
                   :data-motion-key="entry.id"
-                  :selected="detailEntry?.id === entry.id"
-                  @click="openDetail(entry.id)"
+                  :selected="details.entry?.id === entry.id"
+                  @click="details.open(entry.id)"
                 />
               </OraList>
             </div>
@@ -317,19 +274,7 @@ const emptyText = computed(() => {
     </main>
   </OraPageShell>
 
-  <OraOverlay>
-    <TransactionDetailSheet
-      v-if="detailEntry"
-      :key="detailEntry.id"
-      :entry="detailEntry"
-      :unreadable="detailEntry.unreadable"
-      :removing="removing"
-      :failure="failure"
-      @close="detail.close()"
-      @edit="edit"
-      @remove="remove"
-    />
-  </OraOverlay>
+  <TransactionDetails :details="details" />
   <OraOverlay>
     <TransactionFilterSheet v-if="filter.isOpen" @close="filter.close()" @search="search" />
   </OraOverlay>

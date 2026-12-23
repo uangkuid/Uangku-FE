@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -10,6 +10,10 @@ import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
 import type { User } from '@/core/model'
+import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({
@@ -22,22 +26,53 @@ vi.mock('@/features/family/di', () => family)
 /** A member of a family whose key opens, unless a test says otherwise. */
 const IN_FAMILY: User['family'] = { id: 'f1', role: 'Owner' }
 
-/** The query of the page, which picks the prototype's account state. */
-const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => ({ query: route.query }),
   useRouter: () => ({ push: vi.fn<() => void>() }),
 }))
 
+vi.mock('@/features/category/di', () => ({
+  categoryUseCases: { getCategories: async () => CATEGORIES },
+}))
+const transactionUseCases = vi.hoisted(() => ({
+  getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  remove: vi.fn<() => Promise<number>>(),
+}))
+vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
+
+const RECORDED = [
+  userTransaction('t1', { date: '2025-01-05', amount: 300_000 }),
+  userTransaction('t2', {
+    date: '2025-01-04',
+    type: 'income',
+    categoryName: 'Salary',
+    amount: 1e6,
+  }),
+  userTransaction('t3', { date: '2025-01-03', categoryName: 'Transportation', amount: 100_000 }),
+  userTransaction('t4', { date: '2024-12-31', notes: 'New year', amount: 70_000 }),
+]
+/** The backend: what was recorded from the first to the last day asked for. */
+function recorded(transactions: UserTransaction[]) {
+  transactionUseCases.getTransactions.mockImplementation(async (from, to) =>
+    transactions.filter(({ date }) => date >= from && date <= to),
+  )
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 19) })
+  transactionUseCases.getTransactions.mockReset()
+  recorded(RECORDED)
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 /** `firstRead` answers the read made on mount; every later read finds the wallets. */
 function mountHome(
-  query: Record<string, string> = {},
   firstRead?: () => Promise<UserWallet[]>,
   userFamily: User['family'] = IN_FAMILY,
   keyPending = false,
 ) {
-  route.query = query
   Object.assign(family, fakeFamilyUseCases())
   if (keyPending) {
     family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
@@ -75,67 +110,117 @@ describe('HomePage', () => {
     // The card previews the wallets that are awake.
     expect(wrapper.text()).toContain('Family Cash')
     expect(wrapper.text()).not.toContain('Gopay')
-    expect(wrapper.text()).toContain('−Rp 460.000')
-    expect(wrapper.text()).toContain('+Rp 2.500.000')
+    expect(wrapper.text()).toContain('Sunday, 5 January 2025')
+    expect(wrapper.text()).toContain('−Rp 300.000')
+    expect(wrapper.text()).toContain('+Rp 1.000.000')
   })
 
   it('draws a new account with empty states and no comparison', async () => {
-    const wrapper = mountHome({ scenario: 'new-account' })
+    recorded([])
+    const wrapper = mountHome()
     await flushPromises()
 
     expect(wrapper.text()).toContain('No transactions yet')
     expect(wrapper.text()).toContain('No spending yet')
     expect(wrapper.text()).toContain('Nothing recorded this month yet.')
     // There is nothing to compare with yet, so the monthly change tag is left out.
-    expect(wrapper.text()).not.toMatch(/\+Rp [\d.]+ this month/)
+    expect(wrapper.text()).not.toMatch(/Rp [\d.]+ this month/)
+  })
+
+  it('adds up this month and lists the latest, from last year too when there are few', async () => {
+    const wrapper = mountHome(undefined, null)
+    await flushPromises()
+
+    const month = wrapper.get('[aria-labelledby="month-title"]').text()
+    expect(month).toContain('January so far')
+    expect(month).toContain('Rp 1.000.000')
+    expect(month).toContain('Rp 400.000')
+    expect(month).toContain('40%')
+    expect(month).toContain('Rp 600.000')
+    const top = wrapper.findAll('[aria-labelledby="top-title"] li').map((item) => item.text())
+    expect(top).toEqual([
+      expect.stringMatching(/Food.*Rp 300\.000.*75%/),
+      expect.stringMatching(/Transportation.*Rp 100\.000.*25%/),
+    ])
+    const recent = wrapper.findAll('[aria-labelledby="recent-title"] li')
+    expect(recent.map((item) => item.text())).toHaveLength(4)
+    expect(recent[3]!.text()).toContain('New year · 31 Dec')
+  })
+
+  it('leaves the change out next to a family wallet, whose others are not listed', async () => {
+    const personal = mountHome(undefined, null)
+    // The fixtures' family wallet is out of the list without a family.
+    await flushPromises()
+    expect(personal.text()).toContain('+Rp 600.000 this month')
+
+    const shared = mountHome()
+    await flushPromises()
+    expect(shared.text()).not.toMatch(/Rp [\d.]+ this month/)
+  })
+
+  it('follows what is recorded meanwhile, and drops what is deleted from its details', async () => {
+    transactionUseCases.remove.mockResolvedValue(0)
+    const wrapper = mountHome()
+    await flushPromises()
+
+    await wrapper.get('[aria-labelledby="recent-title"] li button').trigger('click')
+    const press = async (text: string) => {
+      const buttons = [...document.body.querySelectorAll('button')].reverse()
+      buttons.find((item) => item.textContent?.trim() === text)!.click()
+      await flushPromises()
+    }
+    expect(document.body.textContent).toContain('Edit Transaction')
+    await press('Delete')
+    await press('Delete')
+
+    expect(useTransactionsStore().find('t1')).toBeUndefined()
+    expect(wrapper.get('[aria-labelledby="month-title"]').text()).toContain('10%')
+    expect(wrapper.get('[aria-labelledby="recent-title"]').text()).not.toContain('−Rp 300.000')
+    wrapper.unmount()
+  })
+
+  it('claims no empty month when the transactions cannot be read, and tries again', async () => {
+    transactionUseCases.getTransactions.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe("Couldn't load your transactions")
+    expect(wrapper.text()).toContain("This month couldn't be loaded.")
+    expect(wrapper.text()).not.toContain('No spending yet')
+    expect(wrapper.text()).not.toContain('Nothing recorded')
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Retry')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('−Rp 300.000')
   })
 
   it('keeps the family out while the member holds no key yet', async () => {
-    const wrapper = mountHome({}, undefined, IN_FAMILY, true)
+    const wrapper = mountHome(undefined, IN_FAMILY, true)
     await flushPromises()
 
     expect(wrapper.text()).toContain('Family data unavailable')
     expect(wrapper.text()).toContain('Enter Family Key')
-    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
-  })
-
-  it('shows personal data only for a user who has no family', async () => {
-    const wrapper = mountHome({}, undefined, null)
-    await flushPromises()
-
-    expect(family.familyKeyUseCases.openFamilyKey).not.toHaveBeenCalled()
-    expect(wrapper.text()).not.toContain('Family data unavailable')
-    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
-    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 6.000.000')
-  })
-
-  it('keeps the family out until its key is entered', async () => {
-    const wrapper = mountHome({ scenario: 'family-key' })
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Family data unavailable')
-    expect(wrapper.text()).toContain('Enter Family Key')
-    // Personal data only: the family salary and the recalculated month.
-    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
-    expect(wrapper.text()).toContain('50%')
+    expect(wrapper.text()).not.toContain('Family Cash')
 
     await wrapper.get('[aria-label="Dismiss"]').trigger('click')
     expect(wrapper.text()).not.toContain('Family data unavailable')
   })
 
-  it('shows personal data only for an account without a family', async () => {
-    const wrapper = mountHome({ scenario: 'no-family' })
+  it('shows personal data only for a user who has no family', async () => {
+    const wrapper = mountHome(undefined, null)
     await flushPromises()
 
+    expect(family.familyKeyUseCases.openFamilyKey).not.toHaveBeenCalled()
     expect(wrapper.text()).not.toContain('Family data unavailable')
-    expect(wrapper.text()).not.toContain('+Rp 2.500.000')
-    // The family's wallet is out of the total and the preview.
-    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 6.000.000')
     expect(wrapper.text()).not.toContain('Family Cash')
+    expect(wrapper.get('[data-testid="total-balance"]').text()).toBe('Rp 6.000.000')
   })
 
   it('offers a Retry when the wallets cannot be read', async () => {
-    const wrapper = mountHome({}, () => Promise.reject(new Error('offline')))
+    const wrapper = mountHome(() => Promise.reject(new Error('offline')))
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toBe("Couldn't load your wallets")
@@ -154,7 +239,7 @@ describe('HomePage', () => {
   })
 
   it('calls the total partial when a wallet does not open', async () => {
-    const wrapper = mountHome({}, () =>
+    const wrapper = mountHome(() =>
       Promise.resolve([...WALLETS.slice(0, 1), { ...WALLETS[1]!, name: null, balance: null }]),
     )
     await flushPromises()

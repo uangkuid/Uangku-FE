@@ -29,7 +29,6 @@ const router = vi.hoisted(() => ({
 }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => ({ query: {} }),
   useRouter: () => router,
 }))
 
