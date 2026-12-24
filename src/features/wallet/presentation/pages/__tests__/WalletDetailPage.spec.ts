@@ -20,7 +20,7 @@ const uc = vi.hoisted(() => ({
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: uc }))
 
 vi.mock('@/features/transaction/di', () => ({
-  transactionUseCases: { getTransactions: async () => [] },
+  transactionUseCases: { getTransactions: async () => [], getFamilyTransactions: async () => [] },
 }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: { getCategories: async () => [] } }))
 

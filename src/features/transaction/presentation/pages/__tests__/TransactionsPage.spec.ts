@@ -11,6 +11,7 @@ import TransactionsPage from '../TransactionsPage.vue'
 
 const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
+  getFamilyTransactions: async () => [],
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))

@@ -344,6 +344,24 @@ describe('wallets store with a family', () => {
     expect(store.list.map((item) => item.name)).toEqual(['Cash', 'House', 'Trip'])
   })
 
+  it('reads the balances again that other members changed, and keeps them when that fails', async () => {
+    const store = useWalletsStore()
+    await store.refreshFamily()
+    expect(uc.getFamilyWallets).not.toHaveBeenCalled()
+
+    await loaded()
+    uc.getFamilyWallets.mockResolvedValueOnce([{ ...shared('f-1', 'House'), balance: 7 }])
+    const refreshing = store.refreshFamily()
+    expect(store.familyStatus).toBe('ready')
+    await refreshing
+    expect(store.find('f-1')?.balance).toBe(7)
+
+    uc.getFamilyWallets.mockRejectedValueOnce(new Error('offline'))
+    await store.refreshFamily()
+    expect(store.familyStatus).toBe('ready')
+    expect(store.find('f-1')?.balance).toBe(7)
+  })
+
   it('forgets the family wallets when the family is left', async () => {
     const store = await loaded()
 

@@ -72,14 +72,9 @@ const ready = computed(() => wallets.status === 'ready')
 const shown = computed(() =>
   personalOnly.value ? wallets.list.filter((wallet) => !wallet.family) : wallets.list,
 )
-/**
- * What this month did to the total. Left out next to a family wallet, whose other members' entries
- * are not in the user's list, and when an entry does not open.
- */
+/** What this month did to the total. Left out when an entry does not open. */
 const monthlyChange = computed(() => {
-  if (!summary.value || summary.value.uncounted || shown.value.some((wallet) => wallet.family)) {
-    return null
-  }
+  if (!summary.value || summary.value.uncounted) return null
   return summary.value.income - summary.value.spending || null
 })
 /** The family's wallets come after the personal ones, and fail on their own. */

@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import FamilyPage from '../FamilyPage.vue'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
+import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import type { FamilyMember } from '@/features/family/domain/model/familyMembers'
@@ -18,7 +22,20 @@ import { familySecrets } from '@/features/family/presentation/familySecrets'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
 
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
-vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
+vi.mock('@/features/wallet/di', () => ({
+  walletUseCases: {
+    getWallets,
+    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
+  },
+}))
+vi.mock('@/features/category/di', () => ({
+  categoryUseCases: { getCategories: async () => CATEGORIES },
+}))
+const transactionUseCases = vi.hoisted(() => ({
+  getTransactions: async () => [],
+  getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
+}))
+vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
 
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
@@ -56,7 +73,8 @@ beforeEach(() => {
   router.replace.mockClear()
   familySecrets.clear()
   document.body.innerHTML = ''
-  getWallets.mockReset().mockResolvedValue(WALLETS)
+  getWallets.mockReset().mockResolvedValue(WALLETS.filter((wallet) => !wallet.family))
+  transactionUseCases.getFamilyTransactions.mockReset().mockResolvedValue([])
   Object.assign(family, fakeFamilyUseCases())
 })
 
@@ -361,12 +379,6 @@ describe('FamilyPage, members', () => {
     expect(wrapper.findAll('button').filter((b) => b.text() === 'Verify')).toHaveLength(1)
   })
 
-  it('labels the weekly figures, the chart and the top transactions as sample data', async () => {
-    const wrapper = await mountPage()
-
-    expect(wrapper.text().match(/sample data/gi)).toHaveLength(3)
-  })
-
   it('shows the user’s own safety number even while the family is locked', async () => {
     family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
       new FamilyKeyError({ reason: 'pending' }),
@@ -435,5 +447,66 @@ describe('FamilyPage, members', () => {
     await flushPromises()
 
     expect(family.familyKeyUseCases.memberSafetyNumber).toHaveBeenCalledWith('u3')
+  })
+})
+
+describe('FamilyPage, transactions', () => {
+  const shared = (id: string, fields: Partial<UserTransaction>) =>
+    userTransaction(id, { walletId: 'w-family', family: true, recordedBy: 'u2', ...fields })
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 20, 12) })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const top = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
+    wrapper.get('[aria-labelledby="top-title"]')
+
+  it('adds up the last days and lists the biggest of the month', async () => {
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([
+      shared('a', { date: '2025-01-20', amount: 30_000, notes: 'Small' }),
+      shared('b', { date: '2025-01-14', amount: 200_000, type: 'income', notes: 'Middle' }),
+      shared('c', { date: '2025-01-02', amount: 900_000, notes: 'Big' }),
+      shared('d', { date: '2025-01-19', amount: null, notes: null, unverified: true }),
+    ])
+    const wrapper = await mountPage('Member')
+
+    const balance = wrapper.get('[aria-label="Family balance"]').text()
+    expect(balance).toMatch(/In Rp 200\.000.*Out Rp 30\.000.*last 7 days/)
+    const rows = top(wrapper).findAll('li')
+    expect(rows.map((row) => /Big|Middle|Small/.exec(row.text())?.[0])).toEqual([
+      'Big',
+      'Middle',
+      'Small',
+    ])
+    expect(top(wrapper).text()).toContain("someone you haven't verified yet")
+    expect(wrapper.text()).toContain("Not counting 1 that can't be opened")
+
+    await rows[0]!.get('button').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Recorded byUtami',
+    )
+  })
+
+  it('opens the transactions screen on the family wallets', async () => {
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([
+      shared('a', { date: '2025-01-20' }),
+    ])
+    const wrapper = await mountPage()
+    await top(wrapper).getComponent(RouterLinkStub).trigger('click')
+    expect(useTransactionFiltersStore().applied.wallets).toEqual(['w-family'])
+  })
+
+  it('says so when there are none, or when they cannot be read', async () => {
+    transactionUseCases.getFamilyTransactions.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountPage()
+    const chart = wrapper.get('[aria-labelledby="chart-title"]')
+    expect(chart.get('[role="alert"]').text()).toBe("Couldn't load the family's transactions")
+    expect(wrapper.text()).not.toContain('No transactions in the family wallets')
+
+    await chart.get('button').trigger('click')
+    await flushPromises()
+    expect(top(wrapper).text()).toContain('No transactions in the family wallets this month.')
   })
 })

@@ -5,6 +5,22 @@ import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeyS
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
+import { addDays, toIso, type IsoDate } from '@/core/common/date'
+import { useClock } from '@/core/common/useClock'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
+import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
+import {
+  noFilters,
+  useTransactionFiltersStore,
+} from '@/features/transaction/presentation/stores/transactionFilters'
+import {
+  scopesOf,
+  useTransactionsStore,
+} from '@/features/transaction/presentation/stores/transactions'
+import { rowOf } from '@/features/transaction/presentation/transactionEntry'
+import { lastDays } from '@/features/wallet/presentation/walletMonth'
+import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import FamilyMemberList from '@/features/family/presentation/components/FamilyMemberList.vue'
 import OwnNameBanner from '@/features/family/presentation/components/OwnNameBanner.vue'
@@ -38,7 +54,6 @@ import OraMaskedAmount from '@/core/designsystem/masked-amount/OraMaskedAmount.v
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraSleepingIcon from '@/core/designsystem/sleeping-icon/OraSleepingIcon.vue'
-import { familyData } from '@/features/family/data/prototype/family'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { formatRupiah } from '@/core/common/rupiah'
 
@@ -110,7 +125,45 @@ const total = computed(() =>
 )
 const partialTotal = computed(() => shared.value.some((wallet) => wallet.unreadable))
 const unverifiedWallets = computed(() => shared.value.some((wallet) => wallet.unverified))
-const { week, topTransactions } = familyData
+
+/* What everyone did in the family's wallets: the last days, and the biggest of the month. */
+const DAYS = 7
+const TOP = 5
+const now = useClock()
+const today = computed(() => toIso(now.value))
+const monthStart = computed(() => `${today.value.slice(0, 7)}-01`)
+const transactions = useTransactionsStore()
+void useCategoriesStore().load()
+const details = useTransactionDetails()
+const scopes = computed(() => {
+  const from: IsoDate = addDays(today.value, 1 - DAYS)
+  return scopesOf(from < monthStart.value ? from : monthStart.value, today.value)
+})
+// Other members may have written since they were read.
+void transactions.refreshFamily()
+void wallets.refreshFamily()
+watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
+const activity = computed(() => transactions.statusOf(scopes.value, ['family']))
+const entries = computed(() => transactions.entries.filter((entry) => entry.family))
+/** Null until they are read. */
+const recent = computed(() =>
+  activity.value === 'ready' ? lastDays(entries.value, today.value, DAYS) : null,
+)
+const topTransactions = computed(() =>
+  entries.value
+    .filter((entry) => !entry.unreadable && entry.date.startsWith(today.value.slice(0, 7)))
+    .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+    .slice(0, TOP),
+)
+const unverifiedEntries = computed(() => entries.value.some((entry) => entry.unverified))
+
+const filters = useTransactionFiltersStore()
+/** The transactions screen opens on the family wallets'. */
+function filterByFamily() {
+  filters.search = ''
+  const open = shared.value.filter((wallet) => !wallet.unreadable)
+  filters.apply({ ...noFilters(), wallets: open.map((wallet) => wallet.id) })
+}
 
 /* The name only shows when it opened and its writer is trusted here (`name.state`). */
 const familyName = computed(() => {
@@ -138,9 +191,6 @@ const avatars = computed(() =>
 const showRotation = computed(
   () => family.isAdmin && (family.keyState?.rotationRequired || family.details?.rotationRequired),
 )
-/* The totals are cumulative, so the last day holds the week's. */
-const weekIncome = week.income[week.income.length - 1]!
-const weekSpending = week.spending[week.spending.length - 1]!
 const avatarColors = [
   '',
   'bg-tertiary! text-on-tertiary!',
@@ -286,10 +336,13 @@ const avatarColors = [
                 <IconEye :off="hidden" />
               </OraIconButton>
             </div>
-            <span class="flex flex-wrap items-center gap-3 text-body-medium opacity-90">
-              <span><span aria-hidden="true">↑</span> In {{ amount(weekIncome) }}</span>
-              <span><span aria-hidden="true">↓</span> Out {{ amount(weekSpending) }}</span>
-              <span>this week · sample data</span>
+            <span
+              v-if="recent"
+              class="flex flex-wrap items-center gap-3 text-body-medium opacity-90"
+            >
+              <span><span aria-hidden="true">↑</span> In {{ amount(recent.income) }}</span>
+              <span><span aria-hidden="true">↓</span> Out {{ amount(recent.spending) }}</span>
+              <span>last {{ DAYS }} days</span>
             </span>
           </div>
           <div class="relative flex flex-col items-end gap-3 max-sm:items-stretch">
@@ -407,7 +460,10 @@ const avatarColors = [
                   Family asset summary
                 </h2>
                 <span class="text-body-medium text-on-surface-variant">
-                  Sample data: income and expenses this week, added up day by day.
+                  Income and expenses of the last {{ DAYS }} days, added up day by day.
+                </span>
+                <span v-if="recent?.uncounted" class="text-body-medium text-on-surface-variant">
+                  {{ recent.uncounted }}
                 </span>
               </div>
               <span
@@ -422,11 +478,24 @@ const avatarColors = [
               </span>
             </div>
             <CumulativeChart
+              v-if="recent"
               class="mt-2"
-              v-bind="week"
+              v-bind="recent.chart"
               :hidden="hidden"
               label="Family income and expenses by day"
             />
+            <div
+              v-else
+              class="flex min-h-60 flex-col items-center justify-center gap-3 rounded-list-outer bg-surface-container-lowest p-7"
+            >
+              <template v-if="activity === 'error'">
+                <span role="alert" class="text-body-medium text-on-surface-variant">
+                  Couldn't load the family's transactions
+                </span>
+                <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
+              </template>
+              <OraLoadingIndicator v-else label="Loading the family's transactions" />
+            </div>
           </OraCard>
 
           <OraCard class="gap-3 px-4 pt-6 pb-4 max-sm:px-2" aria-labelledby="top-title">
@@ -434,30 +503,48 @@ const avatarColors = [
               <div class="flex flex-col gap-0.5">
                 <h2 id="top-title" class="text-title-large font-semibold">Top transactions</h2>
                 <span class="text-body-medium text-on-surface-variant">
-                  Sample data: the biggest moves across family wallets.
+                  The biggest moves across family wallets this month.
                 </span>
               </div>
-              <OraButton :as="RouterLink" :to="{ name: 'transactions' }" variant="text">
+              <OraButton
+                v-if="recent && entries.length"
+                :as="RouterLink"
+                :to="{ name: 'transactions' }"
+                variant="text"
+                @click="filterByFamily"
+              >
                 See all
               </OraButton>
             </div>
-            <OraList>
+            <p
+              v-if="recent && unverifiedEntries"
+              class="px-2 text-body-medium text-on-surface-variant"
+            >
+              Some were written by someone you haven't verified yet. Verify the members above to
+              read them.
+            </p>
+            <OraList v-if="recent && topTransactions.length">
               <TransactionRow
-                v-for="(item, index) in topTransactions"
-                :key="index"
-                v-bind="item"
-                family
-                :as="RouterLink"
-                :to="{ name: 'transactions' }"
+                v-for="entry in topTransactions"
+                :key="entry.id"
+                v-bind="rowOf(entry)"
                 :masked="hidden"
+                @click="details.open(entry.id)"
               />
             </OraList>
+            <p
+              v-else-if="recent"
+              class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
+            >
+              No transactions in the family wallets this month.
+            </p>
           </OraCard>
         </div>
       </template>
     </main>
   </OraPageShell>
 
+  <TransactionDetails :details="details" :hidden="hidden" />
   <OraOverlay>
     <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
   </OraOverlay>

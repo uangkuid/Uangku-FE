@@ -1,22 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import { CATEGORIES, user } from '@/features/category/__tests__/fixtures'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import WalletSummary from '../WalletSummary.vue'
 
+const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
-  walletUseCases: { getWallets: async () => WALLETS, getFamilyWallets: async () => [] },
+  walletUseCases: {
+    getWallets: async () => WALLETS.filter((wallet) => !wallet.family),
+    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
+    readBalance,
+  },
 }))
+const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => familyDi)
 vi.mock('@/features/category/di', () => ({
   categoryUseCases: { getCategories: async () => CATEGORIES },
 }))
 const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
@@ -26,6 +36,20 @@ const RECORDED = [
   userTransaction('t2', { date: '2025-01-04', type: 'income', amount: 1_000_000 }),
   userTransaction('t3', { date: '2025-01-03', walletId: 'w-permata', amount: 77_000 }),
   userTransaction('t4', { date: '2024-12-31', notes: 'New year', amount: 70_000 }),
+]
+
+const inFamily = { walletId: 'w-family', family: true }
+const SHARED = [
+  userTransaction('f1', { ...inFamily, date: '2025-01-05', amount: 120_000, recordedBy: 'u2' }),
+  userTransaction('f2', { ...inFamily, date: '2025-01-04', amount: 80_000, recordedBy: 'u1' }),
+  userTransaction('f3', { ...inFamily, date: '2025-01-03', recordedBy: 'gone', notes: 'Listrik' }),
+  userTransaction('f4', {
+    ...inFamily,
+    date: '2025-01-02',
+    amount: null,
+    notes: null,
+    unverified: true,
+  }),
 ]
 
 let wrapper: VueWrapper
@@ -38,6 +62,9 @@ beforeEach(() => {
       RECORDED.filter(({ date }) => date >= from && date <= to),
     )
   uc.remove.mockReset()
+  uc.getFamilyTransactions.mockReset().mockResolvedValue(SHARED)
+  readBalance.mockReset().mockResolvedValue(2_000_000)
+  Object.assign(familyDi, fakeFamilyUseCases())
 })
 afterEach(() => {
   wrapper.unmount()
@@ -46,8 +73,10 @@ afterEach(() => {
 
 async function open(id = 'w-cash', hidden = false) {
   setActivePinia(createPinia())
+  useSessionStore().unlock({ ...user('u1'), family: { id: 'f1', role: 'Member' } })
   const wallets = useWalletsStore()
   await wallets.load()
+  await flushPromises()
   wrapper = mount(WalletSummary, {
     props: { wallet: wallets.find(id)!, hidden },
     attachTo: document.body,
@@ -139,11 +168,52 @@ describe('WalletSummary', () => {
     expect(dialog?.textContent).not.toMatch(/\d{3}\.\d{3}/)
   })
 
-  it("does not claim to know a family wallet's transactions", async () => {
+  it('adds up what every member did in a family wallet, and says who', async () => {
     await open('w-family')
 
-    expect(list().text()).toContain("can't be shown here yet")
-    expect(wrapper.get('[aria-label="Balance"]').text()).toContain('–')
-    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false)
+    const balance = wrapper.get('[aria-label="Balance"]').text()
+    expect(balance).toContain('−Rp 245.000')
+    expect(wrapper.text()).toContain("Not counting 1 that can't be opened")
+    const rows = list()
+      .findAll('button')
+      .filter((row) => row.attributes('aria-haspopup'))
+    expect(rows).toHaveLength(4)
+    expect(rows[3]!.text()).toContain("Written by someone you haven't verified")
+
+    const dialog = () => document.body.querySelector('[role="dialog"]')?.textContent
+    const close = async () => {
+      document.body.querySelector<HTMLElement>('[aria-label="Close detail"]')!.click()
+      await flushPromises()
+    }
+    for (const [index, name] of ['Utami', 'You', 'Former member'].entries()) {
+      await rows[index]!.trigger('click')
+      await flushPromises()
+      expect(dialog()).toContain(`Recorded by${name}`)
+      await close()
+    }
+    await rows[3]!.trigger('click')
+    await flushPromises()
+    expect(dialog()).toContain('Verify the member who wrote this on the Family page')
+  })
+
+  it('reads a family wallet again when it is opened again', async () => {
+    await open('w-family')
+    // This year and, with so few, the one before.
+    expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(2)
+    expect(readBalance).not.toHaveBeenCalled()
+    readBalance.mockResolvedValue(1_700_000)
+
+    const wallet = useWalletsStore().find('w-cash')!
+    await wrapper.setProps({ wallet })
+    await wrapper.setProps({ wallet: useWalletsStore().find('w-family')! })
+    await flushPromises()
+    expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(4)
+    expect(useWalletsStore().find('w-family')?.balance).toBe(1_700_000)
+  })
+
+  it("does not wait for the family's to show a personal wallet's", async () => {
+    uc.getFamilyTransactions.mockRejectedValue(new Error('offline'))
+    await open()
+    expect(list().text()).toContain('−Rp 300.000')
   })
 })

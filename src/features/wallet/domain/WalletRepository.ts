@@ -20,7 +20,7 @@ export interface WalletRepository {
   /** A sleeping wallet is `inactive` on the backend. */
   setWalletSleeping(id: string, sleeping: boolean): Promise<void>
 
-  /** Reads a personal wallet's balance again; fails when it does not open. */
+  /** Reads a wallet's balance again; fails when it does not open. */
   readBalance(id: string): Promise<WalletBalance>
 
   /** A transaction stored the snapshot with this number: an older one no longer opens. */

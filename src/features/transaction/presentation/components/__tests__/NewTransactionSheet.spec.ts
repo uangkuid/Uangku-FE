@@ -51,7 +51,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   transactionUseCases.getTransactions.mockResolvedValue([])
   transactionUseCases.record.mockImplementation(async ({ typeId: _typeId, ...draft }) => ({
-    transaction: { ...draft, revision: 1 },
+    transaction: { ...userTransaction(draft.id), ...draft },
     balance: 1_200_000,
   }))
   readBalance.mockResolvedValue(1_250_000)
@@ -172,10 +172,38 @@ describe('NewTransactionSheet', () => {
     const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())
     expect(offered).toEqual(expect.arrayContaining(['Cash', 'Bank Permata']))
     expect(offered).not.toContain('Gopay')
-    // Its transactions need the family's key, which the form does not use yet.
-    expect(offered).not.toContain('Family Cash')
-    expect(wrapper.text()).toContain("Family wallets can't take transactions here yet.")
+    expect(offered).toContain('Family Cash')
     expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('starts with a personal wallet, also when the family ones are here first', async () => {
+    getWallets.mockResolvedValue(WALLETS.filter((item) => item.family))
+    const wrapper = await mountForm()
+    expect(button(wrapper, 'Family Cash').attributes('aria-pressed')).toBe('true')
+
+    const store = useWalletsStore()
+    store.list = [
+      ...store.list.map((item) => ({ ...item, id: 'w-cash', name: 'Cash', family: false })),
+      ...store.list,
+    ]
+    await flushPromises()
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+
+    // A wallet that was picked stays, whatever arrives.
+    await button(wrapper, 'Family Cash').trigger('click')
+    store.list = [...store.list]
+    await flushPromises()
+    expect(button(wrapper, 'Family Cash').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('records in a family wallet', async () => {
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await button(wrapper, 'Family Cash').trigger('click')
+    await press(wrapper, 'Save')
+    expect(transactionUseCases.record).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 'w-family' }),
+    )
   })
 
   it('picks another wallet when the one picked is put to sleep', async () => {

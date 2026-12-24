@@ -493,6 +493,7 @@ describe('WalletRepositoryImpl', () => {
     stubFetch(() => ({ body: envelope(snapshot('w1', '1250000', 3)) }))
     expect(await newRepository().readBalance('w1')).toEqual({
       amount: 1_250_000,
+      familyId: null,
       snapshotId: 'snap',
       revision: 3,
     })
@@ -504,6 +505,7 @@ describe('WalletRepositoryImpl', () => {
     )
     expect(await newRepository().readBalance('w1')).toEqual({
       amount: 500,
+      familyId: null,
       snapshotId: null,
       revision: 0,
     })

@@ -1,6 +1,9 @@
 import type { CategoryType } from '@/core/model'
 
-/** A transaction the signed-in user recorded, read from the backend and opened on this device. */
+/**
+ * A transaction from the backend, opened on this device: one the signed-in user recorded in a personal
+ * wallet, or anyone's in a family wallet they were added to.
+ */
 export interface UserTransaction {
   id: string
   walletId: string
@@ -17,6 +20,14 @@ export interface UserTransaction {
   date: string
   /** The version its envelopes are sealed for; a change names the next one. */
   revision: number
+  /** It is in a family wallet. */
+  family: boolean
+  /** The id of the user who recorded it. */
+  recordedBy: string
+  /** ISO 8601, to order the transactions of a day. */
+  recordedAt: string
+  /** A family member whose keys are not verified on this device wrote it: it does not open. */
+  unverified: boolean
 }
 
 /** A transaction as the form fills it in. */

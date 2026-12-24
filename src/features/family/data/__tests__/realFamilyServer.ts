@@ -71,6 +71,22 @@ interface FakeWallet {
   access: string[]
 }
 
+interface FakeTransaction {
+  id: string
+  wallet: string
+  amount: string
+  note: string | null
+  transaction_date: string
+  revision: number
+  recorded_by: string
+}
+
+interface FakeSnapshot {
+  id: string
+  balance: string
+  revision: number
+}
+
 export const server = {
   family: { id: '', name: '', revision: 1 },
   publicKey: '',
@@ -83,12 +99,17 @@ export const server = {
   code: '',
   staged: new Map<string, StagedRecordDto>(),
   wallets: [] as FakeWallet[],
+  transactions: [] as FakeTransaction[],
+  /** Each wallet's last one. */
+  snapshots: new Map<string, FakeSnapshot>(),
 
   install() {
     Object.assign(server, { family: { id: '', name: '', revision: 1 }, keyVersion: 1 })
     Object.assign(server, { secret: null, members: [], invitation: null, code: '' })
     server.wraps.clear()
     server.wallets = []
+    server.transactions = []
+    server.snapshots.clear()
     server.staged.clear()
     installFakeWebLocks()
     stubFetch((url, init) => server.handle(url.replace(/^\/api/, ''), init))
@@ -102,6 +123,8 @@ export const server = {
       server.members,
       server.invitation,
       server.wallets,
+      server.transactions,
+      [...server.snapshots],
     ]),
 
   remove(person: Person) {
@@ -123,6 +146,24 @@ export const server = {
           envelope: wallet[field],
         })),
       ),
+      ...server.transactions.flatMap((item): RotationRecordDto[] =>
+        (['amount', 'note'] as const).flatMap((field) => {
+          const sealed = item[field]
+          if (!sealed) return []
+          const { id: record_id, wallet: scope, revision: at } = item
+          return [
+            { table: 'transactions', record_id, field, scope, revision: at, envelope: sealed },
+          ]
+        }),
+      ),
+      ...[...server.snapshots].map(([wallet, snapshot]): RotationRecordDto => ({
+        table: 'wallet_snapshots',
+        record_id: wallet,
+        field: 'balance',
+        scope: wallet,
+        revision: snapshot.revision,
+        envelope: snapshot.balance,
+      })),
       ...server.members.flatMap((member): RotationRecordDto[] =>
         member.name === null
           ? []
@@ -180,7 +221,7 @@ export const server = {
           })),
       )
     }
-    if (action === 'snapshot') return ok(null)
+    if (action === 'snapshot') return ok(server.snapshots.get(id!) ?? null)
     if (action === 'member' && method === 'POST') {
       wallet!.access.push((body as object as { user_id: string }).user_id)
       return ok(null)
@@ -197,6 +238,57 @@ export const server = {
     const { name, amount, revision } = body as object as FakeWallet
     Object.assign(wallet!, { name, amount, revision })
     return ok({ id, revision })
+  },
+
+  /** Transactions in family wallets, for whoever may use the wallet. */
+  handleTransaction(fullPath: string, method: string, body: Record<string, never>): FakeResponse {
+    const [path, query] = fullPath.split('?')
+    const usable = (walletId: string) =>
+      server.wallets.some((item) => item.id === walletId && item.access.includes(me.id))
+    if (method === 'GET') {
+      const asked = new URLSearchParams(query)
+      const found = server.transactions
+        .filter((item) => usable(item.wallet))
+        .filter((item) => asked.get('family_id') || item.recorded_by === me.id)
+        .map(({ wallet, ...item }) => ({
+          ...item,
+          categories: { id: 'food', name: 'Food' },
+          transaction_type: { id: 'spending', name: 'Spending' },
+          sub_categories: null,
+          wallet: { id: wallet, family_id: server.family.id, key_version: server.keyVersion },
+          created_at: '2026-12-16T10:00:00+07:00',
+        }))
+      return { body: { ...envelope(found), meta: { total_data: found.length } } }
+    }
+    const sent = body as object as Record<string, string> & { revision: number }
+    const wallet = sent.wallet!
+    if (!usable(wallet)) return refuse(403)
+    if (body.key_version !== server.keyVersion)
+      return refuse(409, { key_version: server.keyVersion })
+    const id = path!.split('/')[2]
+    const known = server.transactions.find((item) => item.id === id)
+    if (id && !known) return refuse(400, null, 'Transaction not found')
+    if (method === 'PUT' && sent.revision !== known!.revision + 1) {
+      return refuse(409, { revision: known!.revision })
+    }
+    const last = server.snapshots.get(wallet)
+    if ((last?.id ?? null) !== sent.snapshot_id) return refuse(400, null, 'Snapshot not found')
+    const revision = (last?.revision ?? 0) + 1
+    server.snapshots.set(wallet, { id: `s${revision}`, balance: sent.balance!, revision })
+    const fields = {
+      amount: sent.amount!,
+      note: sent.description ?? null,
+      transaction_date: sent.transaction_date!,
+    }
+    if (method === 'POST') {
+      const made = { id: sent.transaction_id!, wallet, revision: 1, recorded_by: me.id }
+      server.transactions.push({ ...made, ...fields })
+    } else if (method === 'PUT') {
+      Object.assign(known!, fields, { revision: sent.revision })
+    } else {
+      server.transactions = server.transactions.filter((item) => item !== known)
+    }
+    return ok(null)
   },
 
   handle(fullPath: string, init: RequestInit): FakeResponse {
@@ -228,6 +320,9 @@ export const server = {
     }
     if (path === '/wallet' || path!.startsWith('/wallet/')) {
       return server.handleWallet(fullPath, init.method ?? 'GET', body)
+    }
+    if (path!.startsWith('/transaction')) {
+      return server.handleTransaction(fullPath, init.method ?? 'GET', body)
     }
     const revoked = path!.match(/\/member\/([^/]+)\/revoke$/)
     if (revoked) {
@@ -358,6 +453,17 @@ export const server = {
         const staged = server.staged.get(`wallets|${wallet.id}|${field}`)
         if (staged) Object.assign(wallet, { [field]: staged.envelope, revision: staged.revision })
       }
+    }
+    for (const item of server.transactions) {
+      const sealed = (field: string) => server.staged.get(`transactions|${item.id}|${field}`)
+      const { envelope: amount, revision } = sealed('amount')!
+      Object.assign(item, { amount, revision, note: sealed('note')?.envelope ?? null })
+    }
+    for (const wallet of server.snapshots.keys()) {
+      const { envelope: balance, revision } = server.staged.get(
+        `wallet_snapshots|${wallet}|balance`,
+      )!
+      server.snapshots.set(wallet, { id: `s${revision}`, balance, revision })
     }
     for (const member of server.members) {
       const staged = server.staged.get(`family_members|${member.person.id}|display_name`)

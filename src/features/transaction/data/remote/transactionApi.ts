@@ -13,15 +13,18 @@ export interface TransactionQuery {
   from: string
   to: string
   walletId?: string
+  /** With it: what anyone recorded in this family's wallets. Without: what the user did. */
+  familyId?: string
 }
 
 /** The transaction endpoints, like a Retrofit service interface. */
 export const transactionApi = {
-  list({ from, to, walletId }: TransactionQuery, page: number) {
+  list({ from, to, walletId, familyId }: TransactionQuery, page: number) {
     const query = new URLSearchParams({
       start_date: from,
       end_date: to,
       ...(walletId && { wallet_id: walletId }),
+      ...(familyId && { family_id: familyId }),
       per_page: String(TRANSACTION_PAGE_SIZE),
       page: String(page),
     })

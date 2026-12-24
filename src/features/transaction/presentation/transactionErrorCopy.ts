@@ -7,6 +7,8 @@ const COPY: Record<TransactionFailure, string> = {
     'An earlier try was saved, before your last changes. Close this and edit it from the list.',
   busy: 'This wallet is being changed somewhere else. Try again in a moment.',
   tooLarge: 'This would make the wallet’s balance too large.',
+  unverified:
+    'Someone you haven’t verified changed this wallet last. Verify them on the Family page, then try again.',
 }
 
 /** What the user reads when a transaction fails: our own words, never the server's message. */

@@ -41,6 +41,7 @@ vi.mock('@/features/category/di', () => ({
 }))
 const transactionUseCases = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
@@ -66,6 +67,7 @@ function recorded(transactions: UserTransaction[]) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 19) })
   transactionUseCases.getTransactions.mockReset()
+  transactionUseCases.getFamilyTransactions.mockReset().mockResolvedValue([])
   recorded(RECORDED)
 })
 afterEach(() => {
@@ -152,15 +154,25 @@ describe('HomePage', () => {
     expect(recent[3]!.text()).toContain('New year · 31 Dec')
   })
 
-  it('leaves the change out next to a family wallet, whose others are not listed', async () => {
+  it('counts what the family did, with its wallets in the total', async () => {
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([
+      userTransaction('s1', {
+        date: '2025-01-05',
+        walletId: 'w-family',
+        family: true,
+        recordedBy: 'u2',
+        amount: 50_000,
+        notes: 'Listrik',
+      }),
+    ])
     const personal = mountHome(undefined, null)
-    // The fixtures' family wallet is out of the list without a family.
     await flushPromises()
     expect(personal.text()).toContain('+Rp 600.000 this month')
 
     const shared = mountHome()
     await flushPromises()
-    expect(shared.text()).not.toMatch(/Rp [\d.]+ this month/)
+    expect(shared.text()).toContain('+Rp 550.000 this month')
+    expect(shared.get('[aria-labelledby="recent-title"]').text()).toContain('Listrik')
   })
 
   it('follows what is recorded meanwhile, and drops what is deleted from its details', async () => {
