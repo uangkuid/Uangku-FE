@@ -380,6 +380,13 @@ describe('a subcategory', () => {
     await repository.update(stored, { ...stored, amount: 1 })
     expect(writes[0]!.body).not.toHaveProperty('sub_category_id')
   })
+
+  it('goes with its category, also one that is not shown here', async () => {
+    const { writes } = backend()
+    const hidden = { ...stored, subCategory: null }
+    await repository.update(hidden, { ...hidden, categoryId: 'other' })
+    expect(writes[0]!.body).toMatchObject({ category: 'other', sub_category_id: null })
+  })
 })
 
 describe('deleting', () => {

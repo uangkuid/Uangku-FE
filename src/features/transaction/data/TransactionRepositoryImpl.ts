@@ -170,6 +170,10 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     const before = openedAmount(stored)
     const revision = stored.revision + 1
     const subCategoryId = changes.subCategory?.id ?? null
+    // Another member's own subcategory is not shown here, and stays when nothing is sent. It belongs
+    // to its category, though: it goes with that.
+    const newSubCategory =
+      subCategoryId !== (stored.subCategory?.id ?? null) || changes.categoryId !== stored.categoryId
     // `revision` makes the backend refuse this when the stored amount is no longer `before`.
     const delta = signed(stored.type!, changes.amount) - before
     const { balance } = await this.withBalance(owner, walletId, delta, async (body, to) => {
@@ -181,10 +185,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
           category: changes.categoryId,
           revision,
           transaction_date: changes.date,
-          // Another member's own subcategory may stay, but the backend takes it from nobody else.
-          ...(subCategoryId !== (stored.subCategory?.id ?? null) && {
-            sub_category_id: subCategoryId,
-          }),
+          ...(newSubCategory && { sub_category_id: subCategoryId }),
           ...envelopes,
           ...body,
         }),
