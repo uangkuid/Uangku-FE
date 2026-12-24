@@ -132,6 +132,11 @@ describe('WalletSummary', () => {
     await open('w-cash', true)
 
     expect(list().text()).not.toMatch(/\d{3}\.\d{3}/)
+    await list().get('button').trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog?.textContent).toContain('••••')
+    expect(dialog?.textContent).not.toMatch(/\d{3}\.\d{3}/)
   })
 
   it("does not claim to know a family wallet's transactions", async () => {

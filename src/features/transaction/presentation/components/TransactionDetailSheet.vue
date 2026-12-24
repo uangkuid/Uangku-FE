@@ -15,6 +15,8 @@ const props = defineProps<{
   sample?: boolean
   /** It did not open: it has no amount, and cannot be changed. */
   unreadable?: boolean
+  /** Masks the amount, as the screen behind it does. */
+  hidden?: boolean
   /** The deletion is on its way. */
   removing?: boolean
   /** Why the deletion failed. */
@@ -30,7 +32,9 @@ const emit = defineEmits<{
 
 const isIncome = computed(() => props.entry.amount > 0)
 const typeName = computed(() => (isIncome.value ? 'Income' : 'Expense'))
-const amount = computed(() => formatDigits(Math.abs(props.entry.amount)))
+const amount = computed(() =>
+  props.hidden ? '••••••' : formatDigits(Math.abs(props.entry.amount)),
+)
 
 const confirming = ref(false)
 const confirmId = useId()

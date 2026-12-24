@@ -4,6 +4,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { Category } from '@/core/model'
 import { CATEGORIES, category } from '@/features/category/__tests__/fixtures'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import { WALLETS } from '@/features/wallet/__tests__/fixtures'
+import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { ledger } from '@/features/transaction/__tests__/fixtures'
 import {
   describeSelection,
@@ -14,6 +17,8 @@ import {
 
 const getCategories = vi.hoisted(() => vi.fn<() => Promise<Category[]>>())
 vi.mock('@/features/category/di', () => ({ categoryUseCases: { getCategories } }))
+const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
+vi.mock('@/features/wallet/di', () => ({ walletUseCases: { getWallets } }))
 
 describe('transaction filters', () => {
   beforeEach(async () => {
@@ -48,6 +53,21 @@ describe('transaction filters', () => {
       'Expense',
       'Investment',
     ])
+  })
+
+  it('keeps the only wallet in force when it is chosen, but not every one of several', async () => {
+    const filters = useTransactionFiltersStore()
+    getWallets.mockResolvedValueOnce(WALLETS.slice(0, 1))
+    await useWalletsStore().load()
+    filters.apply({ ...noFilters(), wallets: ['w-cash'] })
+    expect(filters.chips.map((chip) => chip.label)).toEqual(['Cash'])
+
+    setActivePinia(createPinia())
+    getWallets.mockResolvedValueOnce(WALLETS)
+    await useWalletsStore().load()
+    const several = useTransactionFiltersStore()
+    several.apply({ ...noFilters(), wallets: WALLETS.map((wallet) => wallet.id) })
+    expect(several.chips).toEqual([])
   })
 
   it('searches across the category and the notes', () => {

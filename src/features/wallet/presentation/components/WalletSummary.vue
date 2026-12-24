@@ -134,6 +134,6 @@ function filterByWallet() {
       </p>
     </OraCard>
 
-    <TransactionDetails :details="details" />
+    <TransactionDetails :details="details" :hidden="hidden" />
   </div>
 </template>
