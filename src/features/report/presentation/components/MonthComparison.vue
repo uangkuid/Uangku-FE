@@ -76,7 +76,11 @@ const rows = computed(() => {
       </span>
     </div>
     <p v-if="!rows.length" class="text-body-medium text-on-surface-variant">
-      Nothing recorded in {{ report.before.name }} to compare with.
+      {{
+        report.before.uncounted
+          ? `What was recorded in ${report.before.name} can't be opened, so there is nothing to compare with.`
+          : `Nothing recorded in ${report.before.name} to compare with.`
+      }}
     </p>
     <div
       v-for="row in rows"

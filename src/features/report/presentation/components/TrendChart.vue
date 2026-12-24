@@ -149,5 +149,8 @@ const expensePath = computed(() => smooth(points.value.map(({ expense }) => expe
         </span>
       </div>
     </div>
+    <p v-if="trend.uncounted" class="text-body-small text-on-surface-variant">
+      {{ trend.uncounted }}.
+    </p>
   </OraCard>
 </template>

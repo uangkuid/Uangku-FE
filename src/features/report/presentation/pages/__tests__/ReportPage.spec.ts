@@ -12,9 +12,10 @@ import type { UserTransaction } from '@/features/transaction/domain/model/UserTr
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 
+const getWallets = vi.hoisted(() => vi.fn<() => Promise<typeof WALLETS>>())
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: {
-    getWallets: async () => WALLETS.filter((wallet) => !wallet.family),
+    getWallets,
     getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
   },
 }))
@@ -58,6 +59,7 @@ const SHARED = userTransaction('shared', {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 19) })
+  getWallets.mockReset().mockResolvedValue(WALLETS.filter((wallet) => !wallet.family))
   transactionUseCases.getTransactions
     .mockReset()
     .mockImplementation(async (from, to) =>
@@ -197,6 +199,43 @@ describe('ReportPage', () => {
     await press('Retry')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('dl').text()).toContain('Rp 800.000')
+  })
+
+  it('keeps the figures when the wallets cannot be read, says so and tries again', async () => {
+    getWallets.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper, part, press } = await mountReport()
+    expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't load your wallets")
+    expect(wrapper.get('dl').text()).toContain('+Rp 600.000')
+
+    await press('Retry')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await press('Wallet')
+    expect(part('breakdown').text()).toContain('Bank Permata')
+  })
+
+  it('claims no change from a period that does not open in full', async () => {
+    const sealed = userTransaction('sealed', { date: '2024-12-02', amount: null, notes: null })
+    transactionUseCases.getTransactions.mockImplementation(async (from, to) =>
+      [...RECORDED, sealed].filter(({ date }) => date >= from && date <= to),
+    )
+    const { wrapper, part } = await mountReport()
+    expect(wrapper.text()).toContain("1–5 Dec: Not counting 1 that can't be opened.")
+    expect(part('insight').text()).toContain('Food is your biggest spend')
+    expect(part('insight').text()).not.toContain('higher than')
+    expect(part('insight').text()).not.toContain('went up')
+    expect(part('trend').text()).toContain('Not counting 1')
+  })
+
+  it('does not call a period empty when nothing in it opens', async () => {
+    transactionUseCases.getTransactions.mockImplementation(async (from, to) =>
+      [
+        userTransaction('now', { date: '2025-01-04', amount: 5 }),
+        userTransaction('sealed', { date: '2024-12-02', amount: null, notes: null }),
+      ].filter(({ date }) => date >= from && date <= to),
+    )
+    const { part } = await mountReport()
+    expect(part('comparison').text()).toContain("can't be opened")
+    expect(part('comparison').text()).not.toContain('Nothing recorded')
   })
 
   it('says that a locked family is not in it', async () => {

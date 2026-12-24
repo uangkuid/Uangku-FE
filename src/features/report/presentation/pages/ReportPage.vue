@@ -98,6 +98,11 @@ const familyFailed = computed(
 )
 const ready = computed(() => status.value === 'ready' || familyFailed.value)
 
+/** The figures stand without the wallets; only their names, and the way to their entries, do not. */
+const walletsFailed = computed(
+  () => wallets.status === 'error' || (!familyFailed.value && wallets.familyStatus === 'error'),
+)
+
 const report = computed(() => {
   if (!ready.value) return null
   // Some of the family's may have been read: a part of them would pass for all.
@@ -268,6 +273,18 @@ function filterByRow({ key }: NamedRow) {
           <p v-if="report.uncounted" class="text-body-medium text-on-surface-variant">
             {{ report.uncounted }}.
           </p>
+          <p v-if="report.before.uncounted" class="text-body-medium text-on-surface-variant">
+            {{ report.before.name }}: {{ report.before.uncounted }}.
+          </p>
+          <div
+            v-if="walletsFailed"
+            class="flex flex-wrap items-center gap-3 rounded-corner-xl bg-surface-container-high px-5 py-3"
+          >
+            <p role="alert" class="flex-1 text-body-medium">
+              Couldn't load your wallets, so some names are missing.
+            </p>
+            <OraButton variant="tonal" size="s" @click="wallets.load()">Retry</OraButton>
+          </div>
           <ReportSummary :report="report" />
           <SmartInsight
             :report="report"
@@ -299,7 +316,7 @@ function filterByRow({ key }: NamedRow) {
               :group="group"
               :kind="kind"
               :rows="rows"
-              :compared="!!report.before.totals"
+              :compared="report.comparable"
               @filter="filterByRow"
             />
             <BiggestExpenses

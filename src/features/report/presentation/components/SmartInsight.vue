@@ -20,13 +20,15 @@ defineEmits<{
 const top = computed(() => props.report.rows.expense.category[0])
 /** How the largest category moved: `8% lower`, `35% higher` or, within half a percent, `same`. */
 const topMove = computed(() => {
-  if (!top.value?.before) return null
+  if (!props.report.comparable || !top.value?.before) return null
   const change = changeOf('expense', top.value.amount, top.value.before)!
   if (change.trend === 'flat') return 'same'
   return `${change.text.slice(2)} ${change.trend === 'good' ? 'lower' : 'higher'}`
 })
 
-const risen = computed(() => largestRise(props.report.rows.expense.category))
+const risen = computed(() =>
+  props.report.comparable ? largestRise(props.report.rows.expense.category) : null,
+)
 const rise = computed(() => {
   const row = risen.value
   if (!row) return null

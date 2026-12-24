@@ -51,13 +51,18 @@ export interface Report {
   totals: Totals
   /** The share of the income that was not spent, below 0 when more went out. Null without income. */
   savingsRate: number | null
-  /** What it is compared with, by name. `totals` is null when nothing was recorded then. */
-  before: { name: string; range: DateRange; totals: Totals | null }
+  /**
+   * What it is compared with, by name. `totals` is null when nothing that opens was recorded then;
+   * `uncounted` is as below.
+   */
+  before: { name: string; range: DateRange; totals: Totals | null; uncounted: string }
+  /** Whether both periods have amounts that are complete, so that a change between them is one. */
+  comparable: boolean
   /** The largest first. */
   rows: Record<CategoryType, Record<ReportGroup, ReportRow[]>>
   biggest: TransactionEntry[]
   /** All the labels of the chart; `points` stop where a year has not got further. */
-  trend: { labels: string[]; points: TrendPoint[] }
+  trend: { labels: string[]; points: TrendPoint[]; uncounted: string }
   /** Says how many transactions the amounts leave out; empty when they have them all. */
   uncounted: string
 }
@@ -125,7 +130,7 @@ export function buildReport(
   today: IsoDate,
 ): Report {
   const within = (days: DateRange) => entries.filter((entry) => contains(days, entry.date))
-  const inPeriod = within(range)
+  const uncounted = uncountedText(within(range))
   const opened = entries.filter((entry) => !entry.unreadable)
   const openedIn = (days: DateRange) => opened.filter((entry) => contains(days, entry.date))
   const now = openedIn(range)
@@ -134,6 +139,7 @@ export function buildReport(
   const until = now.reduce((last, { date }) => (date > last ? date : last), today)
   const compared = comparedPeriod(period, range, until)
   const before = openedIn(compared)
+  const uncountedBefore = uncountedText(within(compared))
 
   const totals = totalsOf(now)
   const ofType = (list: TransactionEntry[], type: CategoryType) =>
@@ -155,7 +161,9 @@ export function buildReport(
       name: periodName(period, compared),
       range: compared,
       totals: before.length ? totalsOf(before) : null,
+      uncounted: uncountedBefore,
     },
+    comparable: before.length > 0 && !uncounted && !uncountedBefore,
     rows: { expense: rowsFor('expense'), income: rowsFor('income') },
     biggest: ofType(now, 'expense')
       .sort((a, b) => a.amount - b.amount)
@@ -165,8 +173,9 @@ export function buildReport(
       points: points
         .filter(({ days }) => days.from <= until)
         .map(({ days, label }) => ({ label, ...totalsOf(openedIn(days)) })),
+      uncounted: uncountedText(points.flatMap(({ days }) => within(days))),
     },
-    uncounted: uncountedText(inPeriod),
+    uncounted,
   }
 }
 

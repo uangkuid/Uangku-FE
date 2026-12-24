@@ -89,6 +89,26 @@ describe('buildReport', () => {
     expect(biggest.map(({ id }) => id)).toEqual(['a'])
   })
 
+  it('says when what it compares with, or charts, is not complete', () => {
+    const sealed = (id: string, date: string) =>
+      toTransactionEntry(userTransaction(id, { date, amount: null }))
+    const whole = report([spent('a', TODAY, 5), spent('b', '2026-11-01', 5)])
+    expect(whole).toMatchObject({ comparable: true, before: { uncounted: '' } })
+    expect(whole.trend.uncounted).toBe('')
+
+    const partly = report([
+      spent('a', TODAY, 5),
+      spent('b', '2026-11-01', 5),
+      sealed('c', '2026-11-02'),
+      sealed('d', '2026-08-02'),
+    ])
+    expect(partly.comparable).toBe(false)
+    expect(partly.uncounted).toBe('')
+    expect(partly.before.uncounted).toBe("Not counting 1 that can't be opened")
+    expect(partly.trend.uncounted).toBe("Not counting 2 that can't be opened")
+    expect(report([spent('a', TODAY, 5), sealed('c', '2026-11-02')]).before.totals).toBeNull()
+  })
+
   it('lists the five largest expenses', () => {
     const amounts = [10, 60, 30, 50, 20, 40]
     const { biggest } = report([
