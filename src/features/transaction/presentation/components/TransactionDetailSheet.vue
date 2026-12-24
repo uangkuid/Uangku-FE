@@ -5,14 +5,12 @@ import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
-import type { TransactionDetail } from '@/core/layout/transactionDetail'
+import type { TransactionDetail } from '../transactionEntry'
 import { formatLongDate } from '@/core/common/date'
 import { formatDigits } from '@/core/common/rupiah'
 
 const props = defineProps<{
   entry: TransactionDetail
-  /** One of the prototype's screens: there is nothing behind it to change. */
-  sample?: boolean
   /** It did not open: it has no amount, and cannot be changed. */
   unreadable?: boolean
   /** That is because the member who wrote it is not verified on this device. */
@@ -139,15 +137,13 @@ const rowClasses =
           {{ failure }}
         </p>
         <p
-          v-if="sample || unreadable"
+          v-if="unreadable"
           class="rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium text-on-surface-variant"
         >
           {{
-            sample
-              ? "Sample data: this isn't one of your transactions."
-              : unverified
-                ? 'Verify the member who wrote this on the Family page to read and change it.'
-                : "This transaction can't be changed here, because it didn't open with your keys."
+            unverified
+              ? 'Verify the member who wrote this on the Family page to read and change it.'
+              : "This transaction can't be changed here, because it didn't open with your keys."
           }}
         </p>
         <div

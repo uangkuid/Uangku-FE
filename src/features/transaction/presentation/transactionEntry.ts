@@ -1,7 +1,6 @@
-import { formatShortDate } from '@/core/common/date'
+import { formatShortDate, type IsoDate } from '@/core/common/date'
 import { categoryKeyFor } from '@/core/designsystem/category-icon/categoryIcons'
-import type { TransactionDetail } from '@/core/layout/transactionDetail'
-import type { Category, CategoryType } from '@/core/model'
+import type { Category, CategoryType, Transaction } from '@/core/model'
 import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import type { UserTransaction } from '../domain/model/UserTransaction'
 
@@ -10,6 +9,13 @@ export const UNREADABLE_TRANSACTION = "Can't be opened on this device"
 
 /** And for one written by a family member whose keys are not verified here. */
 export const UNVERIFIED_TRANSACTION = "Written by someone you haven't verified"
+
+/** A transaction as the detail sheet shows it. */
+export interface TransactionDetail extends Omit<Transaction, 'date'> {
+  id: string
+  date: IsoDate
+  subCategoryName?: string
+}
 
 /** A transaction as the screens draw it. */
 export interface TransactionEntry extends TransactionDetail {

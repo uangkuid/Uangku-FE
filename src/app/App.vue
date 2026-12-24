@@ -2,13 +2,11 @@
 import { onUnmounted } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import AccountSheet from '@/features/auth/presentation/components/AccountSheet.vue'
-import TransactionDetailSheet from '@/features/transaction/presentation/components/TransactionDetailSheet.vue'
 import NewTransactionSheet from '@/features/transaction/presentation/components/NewTransactionSheet.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useAccountSheetStore } from '@/core/layout/accountSheet'
-import { useTransactionDetailStore } from '@/core/layout/transactionDetail'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { usePendingFamilyKit } from '@/features/family/presentation/composables/usePendingFamilyKit'
@@ -17,7 +15,6 @@ import { wireSession } from './sessionWiring'
 const overlays = useOverlayStore()
 const transactionForm = useTransactionFormStore()
 const accountSheet = useAccountSheetStore()
-const transactionDetail = useTransactionDetailStore()
 const session = useSessionStore()
 
 onUnmounted(wireSession(useRouter()))
@@ -42,15 +39,6 @@ usePendingFamilyKit()
       :edit-id="transactionForm.editId"
       :wallet-id="transactionForm.walletId"
       @close="transactionForm.close()"
-    />
-  </OraOverlay>
-  <!-- Only prototype screens open this one; the transactions screen has its own. -->
-  <OraOverlay>
-    <TransactionDetailSheet
-      v-if="transactionDetail.isOpen && transactionDetail.entry"
-      :entry="transactionDetail.entry"
-      sample
-      @close="transactionDetail.close()"
     />
   </OraOverlay>
   <OraOverlay>
