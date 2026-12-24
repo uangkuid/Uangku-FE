@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import { toTransactionEntry } from '@/features/transaction/presentation/transactionEntry'
+import { walletMonth } from '../walletMonth'
+
+const entry = (id: string, fields: Partial<UserTransaction>) =>
+  toTransactionEntry(userTransaction(id, fields))
+
+describe('walletMonth', () => {
+  it('adds up the month day by day, from the 1st to today', () => {
+    const month = walletMonth(
+      [
+        entry('a', { date: '2025-01-03', amount: 30_000 }),
+        entry('b', { date: '2025-01-03', type: 'income', amount: 1_600_000 }),
+        entry('c', { date: '2025-01-01', amount: 50_000 }),
+        entry('d', { date: '2024-12-31', amount: 900_000 }),
+      ],
+      '2025-01-04',
+    )
+
+    expect(month).toMatchObject({ income: 1_600_000, spending: 80_000, uncounted: '' })
+    expect(month.chart.days).toEqual(['1 Jan', '2 Jan', '3 Jan', '4 Jan'])
+    expect(month.chart.income).toEqual([0, 0, 1_600_000, 1_600_000])
+    expect(month.chart.spending).toEqual([50_000, 50_000, 80_000, 80_000])
+    expect(month.chart.initialDay).toBe(3)
+  })
+
+  it('goes on to a transaction dated later in the month, with today selected', () => {
+    const { chart } = walletMonth([entry('a', { date: '2025-01-06' })], '2025-01-04')
+
+    expect(chart.days).toHaveLength(6)
+    expect(chart.initialDay).toBe(3)
+  })
+
+  it('says what it leaves out', () => {
+    const month = walletMonth([entry('a', { amount: null })], '2025-01-04')
+
+    expect(month.spending).toBe(0)
+    expect(month.uncounted).toBe("Not counting 1 that can't be opened")
+  })
+
+  it.each([
+    [0, 10_000, ['10 rb', '7,5 rb', '5 rb', '2,5 rb', '0']],
+    [1_600_000, 2_000_000, ['2 jt', '1,5 jt', '1 jt', '500 rb', '0']],
+    [2_000_001, 4_000_000, ['4 jt', '3 jt', '2 jt', '1 jt', '0']],
+  ])('gives a peak of %d an axis in round steps', (amount, max, ticks) => {
+    const { chart } = walletMonth([entry('a', { amount })], '2025-01-04')
+
+    expect(chart.max).toBe(max)
+    expect(chart.ticks.map((tick) => tick.replace(/\s/g, ' '))).toEqual(ticks)
+  })
+})

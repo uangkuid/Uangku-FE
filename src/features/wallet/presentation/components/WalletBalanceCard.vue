@@ -8,12 +8,15 @@ import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 defineProps<{
   /** Null when the wallet does not open on this device. */
   balance: number | null
-  income: number
-  spending: number
+  /** This month's; null while they are not known. */
+  income: number | null
+  spending: number | null
 }>()
 
 /** Hides the amounts from onlookers. */
 const hidden = defineModel<boolean>('hidden', { required: true })
+
+const signed = (amount: number) => (amount ? formatSignedRupiah(amount) : formatRupiah(0))
 </script>
 
 <template>
@@ -50,9 +53,11 @@ const hidden = defineModel<boolean>('hidden', { required: true })
       >
         <dt class="text-label-medium text-on-surface-variant">In this month</dt>
         <dd class="text-title-medium font-semibold text-success tabular-nums">
+          <span v-if="income === null">–</span>
           <OraMaskedAmount
+            v-else
             class="block"
-            :value="formatSignedRupiah(income)"
+            :value="signed(income)"
             mask="••••••"
             :masked="hidden"
           />
@@ -63,9 +68,11 @@ const hidden = defineModel<boolean>('hidden', { required: true })
       >
         <dt class="text-label-medium text-on-surface-variant">Out this month</dt>
         <dd class="text-title-medium font-semibold text-error tabular-nums">
+          <span v-if="spending === null">–</span>
           <OraMaskedAmount
+            v-else
             class="block"
-            :value="formatSignedRupiah(-spending)"
+            :value="signed(-spending)"
             mask="••••••"
             :masked="hidden"
           />

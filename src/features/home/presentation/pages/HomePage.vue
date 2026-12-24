@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import BalanceCard from '@/features/home/presentation/components/BalanceCard.vue'
 import FamilyKeyBanner from '@/features/home/presentation/components/FamilyKeyBanner.vue'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
 import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
-import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
@@ -17,11 +16,13 @@ import OraPageShell from '@/core/layout/OraPageShell.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { dateParts, formatFullDate, FULL_MONTH_NAMES, toIso } from '@/core/common/date'
-import { useClock } from '@/features/home/presentation/composables/useClock'
+import { useClock } from '@/core/common/useClock'
 import { greetingAt, summarizeMonth } from '@/features/home/presentation/monthSummary'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
+import { useRecentTransactions } from '@/features/transaction/presentation/composables/useRecentTransactions'
 import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
@@ -46,7 +47,6 @@ const personalOnly = computed(() => family.status !== 'ready')
 const now = useClock()
 const today = computed(() => toIso(now.value))
 const greeting = computed(() => greetingAt(now.value.getHours()))
-const year = computed(() => dateParts(today.value).year)
 const monthName = computed(() => FULL_MONTH_NAMES[dateParts(today.value).month]!)
 
 const transactions = useTransactionsStore()
@@ -54,26 +54,8 @@ const transactions = useTransactionsStore()
 void useCategoriesStore().load()
 const details = useTransactionDetails()
 
-const RECENT = 5
-const thisYear = computed(() =>
-  transactions.entries.filter((entry) => dateParts(entry.date).year === year.value),
-)
-const yearStatus = computed(() => transactions.statusOf([year.value]))
-const tooFew = computed(() => yearStatus.value === 'ready' && thisYear.value.length < RECENT)
-/** This year, and the one before while this one has too few to fill the list. */
-const scopes = computed(() => (tooFew.value ? [year.value, year.value - 1] : [year.value]))
-watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
-/** The latest of those years; another screen may have read others. */
-const recent = computed(() =>
-  transactions.entries
-    .filter((entry) => scopes.value.includes(dateParts(entry.date).year))
-    .slice(0, RECENT),
-)
-const scopesStatus = computed(() => transactions.statusOf(scopes.value))
-const recentStatus = computed(() =>
-  yearStatus.value === 'ready' && recent.value.length ? 'ready' : scopesStatus.value,
-)
-if (transactions.outOfDate) void transactions.reconcile()
+const recent = useRecentTransactions(() => today.value, 5)
+const yearStatus = computed(() => recent.yearStatus)
 
 const summary = computed(() =>
   yearStatus.value === 'ready' ? summarizeMonth(transactions.entries, today.value) : null,
@@ -145,15 +127,7 @@ const previewed = computed(() =>
           @dismiss="bannerDismissed = true"
         />
 
-        <div
-          v-if="transactions.outOfDate"
-          class="flex flex-wrap items-center gap-3 rounded-corner-xl bg-surface-container-high px-5 py-3"
-        >
-          <p role="alert" class="flex-1 text-body-medium">
-            Your last change may not show here yet. Balances and transactions could be out of date.
-          </p>
-          <OraButton variant="tonal" size="s" @click="transactions.reconcile()">Refresh</OraButton>
-        </div>
+        <OutOfDateNotice />
 
         <div class="flex flex-wrap items-stretch gap-6">
           <BalanceCard
@@ -208,11 +182,11 @@ const previewed = computed(() =>
         <div class="flex flex-wrap items-start gap-6">
           <RecentTransactions
             class="flex-[2_1_600px]"
-            :transactions="recent"
-            :status="recentStatus"
-            :incomplete="recentStatus === 'ready' && scopesStatus === 'error'"
+            :transactions="recent.entries"
+            :status="recent.status"
+            :incomplete="recent.incomplete"
             @open="details.open"
-            @retry="transactions.load(scopes)"
+            @retry="recent.retry()"
           />
           <TopSpending
             v-if="!isPhone"

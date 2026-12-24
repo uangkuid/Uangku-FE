@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconPencil from '@/core/designsystem/icons/IconPencil.vue'
@@ -10,13 +9,12 @@ import IconSummary from '@/core/designsystem/icons/IconSummary.vue'
 import OraHeaderActions from '@/core/layout/OraHeaderActions.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
 import AddMemberSheet from '@/features/wallet/presentation/components/AddMemberSheet.vue'
-import WalletBalanceCard from '@/features/wallet/presentation/components/WalletBalanceCard.vue'
 import WalletEditSheet from '@/features/wallet/presentation/components/WalletEditSheet.vue'
 import { walletLook } from '@/features/wallet/presentation/components/walletLook'
 import WalletMembers from '@/features/wallet/presentation/components/WalletMembers.vue'
-import WalletRecentTransactions from '@/features/wallet/presentation/components/WalletRecentTransactions.vue'
+import WalletSummary from '@/features/wallet/presentation/components/WalletSummary.vue'
+import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
-import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
 import { useSessionStore } from '@/core/session/sessionStore'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
@@ -27,7 +25,6 @@ import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import OraSleepingIcon from '@/core/designsystem/sleeping-icon/OraSleepingIcon.vue'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraTabs from '@/core/designsystem/tabs/OraTabs.vue'
-import { walletActivity } from '@/features/wallet/data/prototype/wallets'
 import { sealedNameText } from '@/features/family/presentation/memberName'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { useWalletMembers } from '@/features/wallet/presentation/composables/useWalletMembers'
@@ -57,6 +54,13 @@ const isPhone = useIsPhone()
 const panelId = useId()
 
 const wallet = computed(() => wallets.find(props.id))
+// A new transaction starts with this wallet, also from the navigation's button.
+watch(
+  () => props.id,
+  (id) => (transactionForm.currentWallet = id),
+  { immediate: true },
+)
+onUnmounted(() => (transactionForm.currentWallet = undefined))
 const look = computed(
   () => wallet.value && walletLook(wallet.value, wallets.list.indexOf(wallet.value)),
 )
@@ -87,18 +91,6 @@ watch(
   },
   { immediate: true },
 )
-
-/** A wallet with no money in it, such as a new one, has no activity to show. */
-const activity = computed(() => {
-  if (wallet.value?.balance) return walletActivity
-  const nothing = walletActivity.chart.days.map(() => 0)
-  return {
-    income: 0,
-    spending: 0,
-    chart: { ...walletActivity.chart, income: nothing, spending: nothing },
-    transactions: [],
-  }
-})
 
 /* Who is on a family wallet. The names are the family's: the backend only knows their ids. */
 const family = useFamilyStore()
@@ -267,6 +259,8 @@ async function addMembers(userIds: string[]) {
         </div>
       </header>
 
+      <OutOfDateNotice />
+
       <OraTabs
         v-if="wallet.family"
         v-model="tab"
@@ -277,57 +271,11 @@ async function addMembers(userIds: string[]) {
       />
 
       <div :id="panelId" :role="wallet.family ? 'tabpanel' : undefined">
-        <div
+        <WalletSummary
           v-if="!wallet.family || tab === 'summary'"
-          class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]"
-        >
-          <div class="flex min-w-0 flex-col gap-4">
-            <WalletBalanceCard
-              v-model:hidden="hidden"
-              :balance="wallet.unreadable ? null : wallet.balance"
-              :income="activity.income"
-              :spending="activity.spending"
-            />
-
-            <OraCard
-              class="gap-18 pt-6 pr-8 pb-5 pl-7 max-sm:gap-5 max-sm:px-4"
-              aria-labelledby="asset-title"
-            >
-              <div class="flex flex-wrap items-start justify-between gap-4">
-                <div class="flex flex-col gap-1">
-                  <h2 id="asset-title" class="text-title-large font-semibold">Asset Summary</h2>
-                  <p class="text-body-medium text-on-surface-variant">
-                    Track your income and expenses this month.
-                  </p>
-                </div>
-                <div class="flex gap-2 text-label-large">
-                  <span
-                    class="inline-flex h-8 items-center gap-2 rounded-full bg-success-container px-3 text-on-success-container"
-                  >
-                    <span class="h-1 w-3.5 rounded-full bg-success"></span>Income
-                  </span>
-                  <span
-                    class="inline-flex h-8 items-center gap-2 rounded-full bg-error-container px-3 text-on-error-container"
-                  >
-                    <span class="h-1 w-3.5 rounded-full bg-error"></span>Expense
-                  </span>
-                </div>
-              </div>
-              <CumulativeChart
-                v-bind="activity.chart"
-                :tooltip-above="!isPhone"
-                :hidden="hidden"
-                label="Cumulative income and expenses from 22 to 29 July"
-              />
-            </OraCard>
-          </div>
-
-          <WalletRecentTransactions
-            :transactions="activity.transactions"
-            :show-author="wallet.family"
-            :hidden="hidden"
-          />
-        </div>
+          v-model:hidden="hidden"
+          :wallet="wallet"
+        />
 
         <p
           v-if="wallet.family && tab === 'member' && removeFailure"

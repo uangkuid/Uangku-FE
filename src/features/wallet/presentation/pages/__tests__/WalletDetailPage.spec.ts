@@ -19,6 +19,11 @@ const uc = vi.hoisted(() => ({
 }))
 vi.mock('@/features/wallet/di', () => ({ walletUseCases: uc }))
 
+vi.mock('@/features/transaction/di', () => ({
+  transactionUseCases: { getTransactions: async () => [] },
+}))
+vi.mock('@/features/category/di', () => ({ categoryUseCases: { getCategories: async () => [] } }))
+
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
 

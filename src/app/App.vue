@@ -40,6 +40,7 @@ usePendingFamilyKit()
     <NewTransactionSheet
       v-if="transactionForm.isOpen"
       :edit-id="transactionForm.editId"
+      :wallet-id="transactionForm.walletId"
       @close="transactionForm.close()"
     />
   </OraOverlay>

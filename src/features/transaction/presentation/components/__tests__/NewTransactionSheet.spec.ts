@@ -108,6 +108,18 @@ async function pressEscape() {
 }
 
 describe('NewTransactionSheet', () => {
+  it.each([
+    ['w-permata', 'Bank Permata'],
+    // Asleep: it takes no transactions.
+    ['w-gopay', 'Cash'],
+    [undefined, 'Cash'],
+  ])('opened from wallet %s, starts with %s', async (walletId, name) => {
+    const wrapper = mount(NewTransactionSheet, { props: { walletId }, attachTo: document.body })
+    await flushPromises()
+
+    expect(button(wrapper, name).attributes('aria-pressed')).toBe('true')
+  })
+
   it('formats the amount as Rupiah digits and adds quick amounts', async () => {
     const wrapper = await mountForm()
 
