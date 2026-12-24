@@ -9,6 +9,7 @@ import OraLinearProgress from '@/core/designsystem/linear-progress/OraLinearProg
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import type { SpendingCategory } from '../monthSummary'
+import { formatPercent } from '@/core/common/percent'
 import { formatRupiah } from '@/core/common/rupiah'
 
 defineProps<{
@@ -18,9 +19,6 @@ defineProps<{
   /** Says how many transactions the amounts leave out; empty when they have them all. */
   uncounted?: string
 }>()
-
-/** A small share still shows as something. */
-const percentText = (percent: number) => (percent < 1 ? '<1%' : `${Math.round(percent)}%`)
 
 const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
 </script>
@@ -66,7 +64,7 @@ const BAR_COLORS = ['bg-primary', 'bg-logo-blue', 'bg-tertiary']
             track-class="bg-surface-container-high"
           />
           <span class="w-9 text-right text-[12px] font-semibold text-on-surface-variant">
-            {{ percentText(item.percent) }}
+            {{ formatPercent(item.percent) }}
           </span>
         </div>
       </li>

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
-import { useSessionStore } from '@/core/session/sessionStore'
-import { sealedNameText } from '@/features/family/presentation/memberName'
-import { useFamilyStore } from '@/features/family/presentation/stores/family'
+import { useMemberNames } from '@/features/family/presentation/composables/useMemberNames'
 import type { useTransactionDetails } from '../composables/useTransactionDetails'
 import TransactionDetailSheet from './TransactionDetailSheet.vue'
 
@@ -13,16 +11,11 @@ const props = defineProps<{
   hidden?: boolean
 }>()
 
-const session = useSessionStore()
-const family = useFamilyStore()
+const nameOf = useMemberNames()
 /** Only in a family wallet is it someone else's too. */
 const recordedBy = computed(() => {
   const entry = props.details.entry
-  if (!entry?.family) return undefined
-  if (entry.recordedBy === session.user?.id) return 'You'
-  const member = family.members.find(({ userId }) => userId === entry.recordedBy)
-  // Someone missing here left, or joined since the members were read.
-  return member ? sealedNameText(member.name, 'Family member') : 'Family member'
+  return entry?.family ? nameOf(entry.recordedBy) : undefined
 })
 </script>
 

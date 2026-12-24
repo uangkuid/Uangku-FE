@@ -44,19 +44,15 @@ test("shows the backend's wallets on home and in the new transaction form", asyn
 })
 
 test('offers to try again when the wallets cannot be read', async ({ page }) => {
-  // The report screen reads no wallets, unlike home.
-  await signIn(page, '/report')
-  // Added after the fake backend, so it is asked first. A reload would lock the keys: move inside.
   let failing = true
-  await page.route('**/api/wallet?*', (route) =>
-    failing
-      ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
-      : route.fallback(),
-  )
-  await page
-    .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Wallet', exact: true })
-    .click()
+  await signIn(page, '/wallets', {
+    prepare: () =>
+      page.route('**/api/wallet?*', (route) =>
+        failing
+          ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+          : route.fallback(),
+      ),
+  })
 
   await expect(page.getByRole('alert')).toHaveText("Couldn't load your wallets")
   failing = false

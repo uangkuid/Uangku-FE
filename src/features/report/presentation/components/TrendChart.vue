@@ -1,32 +1,64 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
-import { reportData } from '@/features/report/data/prototype/report'
-import { formatRupiah } from '@/core/common/rupiah'
+import { formatCompact, formatRupiah } from '@/core/common/rupiah'
+import { chartMax, type Report } from '../report'
 
-const { months, income, expense, max, ticks, badge, summary } = reportData.trend
-const last = months.length - 1
+const props = defineProps<{
+  trend: Report['trend']
+  /** What the badge on the chart says: the period on show and its net. */
+  badge: string
+}>()
 
-const x = (month: number) => (month / last) * 100
-const y = (value: number) => 100 - (value / max) * 100
+const points = computed(() => props.trend.points)
+const last = computed(() => points.value.length - 1)
+const max = computed(() => chartMax(points.value.flatMap((point) => [point.income, point.expense])))
+const ticks = computed(() =>
+  [3, 2, 1, 0].map((third) => formatCompact(Math.round((max.value * third) / 3))),
+)
+const summary = computed(
+  () =>
+    `Income and expense trend. ${points.value
+      .map(
+        ({ label, income, expense }) =>
+          `${label}: income ${formatRupiah(income)}, expense ${formatRupiah(expense)}`,
+      )
+      .join('. ')}.`,
+)
 
-/** A Catmull-Rom curve through the months, as cubic Bézier segments. */
+const x = (point: number) => (point / (props.trend.labels.length - 1)) * 100
+const y = (value: number) => 100 - (value / max.value) * 100
+/** The curve must not swing below zero, or above the chart, between two points. */
+const inside = (value: number) => Math.min(Math.max(value, 0), 100)
+
+/** A Catmull-Rom curve through the points, as cubic Bézier segments. */
 function smooth(values: number[]) {
-  const points = values.map((value, month) => [x(month), y(value)] as const)
-  return points.slice(0, -1).reduce((path, from, index) => {
-    const to = points[index + 1]!
-    const before = points[index - 1] ?? from
-    const after = points[index + 2] ?? to
-    const first = [from[0] + (to[0] - before[0]) / 6, from[1] + (to[1] - before[1]) / 6]
-    const second = [to[0] - (after[0] - from[0]) / 6, to[1] - (after[1] - from[1]) / 6]
+  const spots = values.map((value, index) => [x(index), y(value)] as const)
+  return spots.slice(0, -1).reduce((path, from, index) => {
+    const to = spots[index + 1]!
+    const before = spots[index - 1] ?? from
+    const after = spots[index + 2] ?? to
+    const first = [from[0] + (to[0] - before[0]) / 6, inside(from[1] + (to[1] - before[1]) / 6)]
+    const second = [to[0] - (after[0] - from[0]) / 6, inside(to[1] - (after[1] - from[1]) / 6)]
     return `${path} C${first} ${second} ${to}`
-  }, `M${points[0]}`)
+  }, `M${spots[0]}`)
 }
 
-const series = [
-  { name: 'Income', values: income, stroke: 'stroke-success', dot: 'border-success' },
-  { name: 'Expense', values: expense, stroke: 'stroke-error', dot: 'border-error' },
-]
-const expensePath = smooth(expense)
+const series = computed(() => [
+  {
+    name: 'Income',
+    values: points.value.map(({ income }) => income),
+    stroke: 'stroke-success',
+    dot: 'border-success',
+  },
+  {
+    name: 'Expense',
+    values: points.value.map(({ expense }) => expense),
+    stroke: 'stroke-error',
+    dot: 'border-error',
+  },
+])
+const expensePath = computed(() => smooth(points.value.map(({ expense }) => expense)))
 </script>
 
 <template>
@@ -70,7 +102,7 @@ const expensePath = smooth(expense)
           fill="none"
           aria-hidden="true"
         >
-          <path :d="`${expensePath} L100,100 L0,100 Z`" class="fill-error opacity-8" />
+          <path :d="`${expensePath} L${x(last)},100 L0,100 Z`" class="fill-error opacity-8" />
           <path
             v-for="item in series"
             :key="item.name"
@@ -84,12 +116,12 @@ const expensePath = smooth(expense)
         </svg>
         <template v-for="item in series" :key="item.name">
           <span
-            v-for="(value, month) in item.values"
-            :key="month"
-            :title="`${item.name} ${months[month]}: ${formatRupiah(value)}`"
+            v-for="(value, index) in item.values"
+            :key="index"
+            :title="`${item.name} ${trend.labels[index]}: ${formatRupiah(value)}`"
             class="absolute -translate-1/2 rounded-full border-3 bg-surface-container-lowest"
-            :class="[item.dot, month === last ? 'size-4.5' : 'size-3']"
-            :style="{ left: `${x(month)}%`, top: `${y(value)}%` }"
+            :class="[item.dot, index === last ? 'size-4.5' : 'size-3']"
+            :style="{ left: `${x(index)}%`, top: `${y(value)}%` }"
           ></span>
         </template>
         <span
@@ -103,12 +135,17 @@ const expensePath = smooth(expense)
         aria-hidden="true"
         class="flex justify-between pt-2.5 text-body-small text-on-surface-variant"
       >
+        <!-- Without a width of its own each label is centered under its point. -->
         <span
-          v-for="(month, index) in months"
-          :key="month"
-          :class="index === last && 'font-bold text-on-surface'"
+          v-for="(label, index) in trend.labels"
+          :key="label"
+          class="flex w-0 justify-center whitespace-nowrap"
+          :class="[
+            index === last && 'font-bold text-on-surface',
+            trend.labels.length > 6 && index % 2 && 'max-sm:invisible',
+          ]"
         >
-          {{ month }}
+          {{ label }}
         </span>
       </div>
     </div>

@@ -546,10 +546,18 @@ export async function unlock(page: Page, { secretKey = true, remember = false } 
 export async function signIn(
   page: Page,
   path = '/',
-  { family = null }: { family?: FakeBackend['family'] } = {},
+  {
+    family = null,
+    prepare,
+  }: {
+    family?: FakeBackend['family']
+    /** Runs before the page opens, e.g. to add a route that is asked before the fake backend. */
+    prepare?: () => Promise<unknown>
+  } = {},
 ): Promise<FakeBackend> {
   const backend = await mockBackend(page)
   backend.family = family
+  await prepare?.()
   await page.goto(path)
   await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
   await page.getByRole('button', { name: 'Continue' }).click()

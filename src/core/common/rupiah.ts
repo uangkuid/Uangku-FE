@@ -15,6 +15,13 @@ export function formatSignedRupiah(amount: number) {
   return `${amount < 0 ? '−' : '+'}${formatRupiah(Math.abs(amount))}`
 }
 
+const compact = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 })
+
+/** `3100000` → `3,1 jt`, for places too narrow for every digit. */
+export function formatCompact(amount: number) {
+  return `${amount < 0 ? '−' : ''}${compact.format(Math.abs(amount))}`
+}
+
 /**
  * An amount as the apps seal it: whole rupiah written as an integer, `-` for a negative one
  * (`docs/api-contract.md` §3.3). Anything else, or a number too big to be exact, reads as null.
