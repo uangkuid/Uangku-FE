@@ -29,6 +29,17 @@ test("shows the backend's wallets on home and in the new transaction form", asyn
     .getByRole('dialog', { name: 'New transaction' })
     .getByRole('group', { name: 'Wallet', exact: true })
   await expect(wallet.getByRole('button')).toHaveText(['Cash', 'Bank Jago'])
+  // It starts with the wallet on screen; away from it, with the oldest.
+  await expect(wallet.getByRole('button', { name: 'Bank Jago' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.keyboard.press('Escape')
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Home', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'New transaction' }).click()
   await expect(wallet.getByRole('button', { name: 'Cash' })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -51,4 +62,25 @@ test('offers to try again when the wallets cannot be read', async ({ page }) => 
   failing = false
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByRole('link', { name: /Bank Jago/ })).toBeVisible()
+})
+
+test("shows a wallet's own transactions, and all of them on the transactions screen", async ({
+  page,
+}) => {
+  await signIn(page, `/wallets/${CASH_ID}`)
+
+  const balance = page.getByRole('region', { name: 'Balance' })
+  await expect(balance).toContainText('+Rp 2.500.000')
+  await expect(balance).toContainText('−Rp 545.000')
+  const last = page.getByRole('region', { name: 'Last Transactions' })
+  await expect(last.getByRole('listitem')).toHaveCount(3)
+
+  await last.getByRole('button', { name: /Warteg/ }).click()
+  await expect(page.getByRole('dialog')).toContainText('45.000')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await last.getByRole('link', { name: 'See all' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/transactions')
+  await expect(page.getByText('Filtered · 3 transactions')).toBeVisible()
 })

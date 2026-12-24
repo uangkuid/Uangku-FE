@@ -44,6 +44,8 @@ type DateChoice = 'yesterday' | 'today' | 'pick'
 const props = defineProps<{
   /** The transaction to change; without it the form makes a new one. */
   editId?: string
+  /** The wallet a new one starts with, when it can take a transaction. */
+  walletId?: string
 }>()
 
 const quickAmounts = [
@@ -94,13 +96,14 @@ watch(
   () => session.user?.id,
   () => (category.value = undefined),
 )
-// The oldest wallet (the "Cash" of sign-up) by default. The wallets may still be on their way, or one
+// The wallet the form was opened from, or else the oldest (the "Cash" of sign-up). The wallets may still be on their way, or one
 // may be put to sleep: the pick follows the list.
 const wallet = ref('')
 watch(
   wallets,
   (list) => {
-    if (!list.some((item) => item.id === wallet.value)) wallet.value = list[0]?.id ?? ''
+    if (list.some((item) => item.id === wallet.value)) return
+    wallet.value = (list.find((item) => item.id === props.walletId) ?? list[0])?.id ?? ''
   },
   { immediate: true },
 )

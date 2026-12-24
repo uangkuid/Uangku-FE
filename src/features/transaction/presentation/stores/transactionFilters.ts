@@ -99,6 +99,8 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   const chips = computed(() => {
     const { types } = applied.value
     const total = categoryTotal(applied.value.categories)
+    // The only wallet there is counts as chosen, not as everything: its page links here with it.
+    const walletTotal = walletOptions.value.length === 1 ? Infinity : walletOptions.value.length
     const groups: { group: FilterGroup; label: string; name: string }[] = [
       { group: 'date', name: 'date', label: formatDateRange(applied.value) },
       {
@@ -109,8 +111,8 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
       {
         group: 'wallets',
         name: 'wallet',
-        label: narrows(applied.value.wallets, walletOptions.value.length)
-          ? describeSelection(applied.value.wallets, walletOptions.value)
+        label: narrows(applied.value.wallets, walletTotal)
+          ? describeSelection(applied.value.wallets, walletOptions.value, walletTotal)
           : '',
       },
       {

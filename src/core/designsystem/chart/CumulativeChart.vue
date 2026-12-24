@@ -19,8 +19,6 @@ const props = defineProps<{
   year?: number
   /** Masks the amounts. */
   hidden?: boolean
-  /** Puts the tooltip over the plot, which needs room above it, instead of beside the line. */
-  tooltipAbove?: boolean
 }>()
 
 const selected = ref(props.initialDay)
@@ -30,7 +28,7 @@ watch(
 )
 
 const last = computed(() => props.days.length - 1)
-const x = (day: number) => (day / last.value) * 100
+const x = (day: number) => (last.value ? (day / last.value) * 100 : 0)
 const y = (value: number) => 100 - (value / props.max) * 100
 
 function line(values: number[]) {
@@ -58,19 +56,26 @@ const series = computed(() => [
 
 /** Each day's hit area; the first and last are half as wide, to stay inside the plot. */
 function column(day: number) {
+  if (!last.value) return { left: '0%', width: '100%' }
   const width = 100 / last.value
   if (day === 0) return { left: '0%', width: `${width / 2}%` }
   if (day === last.value) return { left: `${100 - width / 2}%`, width: `${width / 2}%` }
   return { left: `${x(day) - width / 2}%`, width: `${width}%` }
 }
 
+/** Days between two labels: there is room for about eight. */
+const labelStep = computed(() => Math.max(1, Math.ceil(last.value / 7)))
+/** The selected day is always named; the names it would run into give way. */
+function isNamed(day: number) {
+  if (day === selected.value) return true
+  if (Math.abs(day - selected.value) < labelStep.value) return false
+  if (day === last.value) return true
+  return day % labelStep.value === 0 && last.value - day >= labelStep.value
+}
+
 const tooltipPlace = computed(() => {
   const day = selected.value
   const left = `${x(day)}%`
-  if (props.tooltipAbove) {
-    const shift = day === 0 ? '-12px' : day === last.value ? 'calc(-100% + 12px)' : '-50%'
-    return { left, bottom: 'calc(100% + 8px)', translate: shift }
-  }
   return { left, top: '8px', translate: day > last.value / 2 ? 'calc(-100% - 16px)' : '16px' }
 })
 </script>
@@ -82,7 +87,7 @@ const tooltipPlace = computed(() => {
       aria-hidden="true"
       class="-my-2 flex h-64 flex-col items-end justify-between text-label-small text-on-surface-variant tabular-nums"
     >
-      <span v-for="tick in ticks" :key="tick">{{ tick }}</span>
+      <span v-for="tick in ticks" :key="tick">{{ hidden ? '••' : tick }}</span>
     </div>
 
     <div class="relative h-60">
@@ -170,12 +175,13 @@ const tooltipPlace = computed(() => {
     <div aria-hidden="true" class="relative h-7 text-label-small text-on-surface-variant">
       <span
         v-for="(day, index) in days"
+        v-show="isNamed(index)"
         :key="day"
         class="absolute top-2.5 whitespace-nowrap"
         :class="[
           index === selected && 'font-bold text-on-surface',
           index === 0 ? '' : index === last ? '-translate-x-full' : '-translate-x-1/2',
-          index % 2 && index !== selected && 'max-sm:hidden',
+          Math.floor(index / labelStep) % 2 && index !== selected && 'max-sm:hidden',
         ]"
         :style="{ left: `${x(index)}%` }"
       >
