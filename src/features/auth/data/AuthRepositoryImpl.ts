@@ -9,7 +9,7 @@ import { refreshAccessToken } from '@/core/session/tokenRefresher'
 import type { AuthRepository, Credentials } from '../domain/AuthRepository'
 import { AuthFailure } from '../domain/model/AuthError'
 import { authApi, userApi } from './remote/authApi'
-import { toAuthError, toPhotoError, toUser } from './remote/mappers'
+import { toAuthError, toNameError, toPhotoError, toUser } from './remote/mappers'
 
 /** Talks to the backend and keeps the session store and the keyring in step with it. */
 export class AuthRepositoryImpl implements AuthRepository {
@@ -86,6 +86,19 @@ export class AuthRepositoryImpl implements AuthRepository {
       return avatar
     } catch (error) {
       throw new AuthFailure(toPhotoError(error))
+    }
+  }
+
+  /** `docs/api-contract.md` §4.8. */
+  async updateName(name: string): Promise<void> {
+    const session = useSessionStore()
+    const userId = session.user?.id
+    try {
+      await userApi.updateName(name)
+      // Ignored when another account signed in while the request ran.
+      if (userId) session.setName(userId, name)
+    } catch (error) {
+      throw new AuthFailure(toNameError(error))
     }
   }
 

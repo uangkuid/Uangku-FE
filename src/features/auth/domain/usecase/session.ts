@@ -19,6 +19,11 @@ export function updateAvatarUseCase(auth: AuthRepository) {
   return (photo: Blob): Promise<string> => auth.updateAvatar(photo)
 }
 
+/** Changes the name of the user's account. */
+export function updateNameUseCase(auth: AuthRepository) {
+  return (name: string): Promise<void> => auth.updateName(name.trim())
+}
+
 /** Whether a Secret Key is remembered on this device for `email`. It stays encrypted until sign-in. */
 export function hasRememberedSecretKeyUseCase(secretKeys: SecretKeyRepository) {
   return (email: string): boolean => secretKeys.has(email.trim())

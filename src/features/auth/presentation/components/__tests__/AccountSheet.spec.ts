@@ -1,16 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import {
+  enableAutoUnmount,
+  flushPromises,
+  mount,
+  RouterLinkStub,
+  type VueWrapper,
+} from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '@/features/auth/domain/model/AuthError'
 import AccountSheet from '../AccountSheet.vue'
 
-const { signOut, updateAvatar } = vi.hoisted(() => ({
+const { signOut, updateAvatar, updateName } = vi.hoisted(() => ({
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   updateAvatar: vi.fn<(photo: Blob) => Promise<string>>(async () => 'https://files/new.jpg'),
+  updateName: vi.fn<(name: string) => Promise<void>>(async () => {}),
 }))
-vi.mock('@/features/auth/di', () => ({ authUseCases: { signOut, updateAvatar } }))
+vi.mock('@/features/auth/di', () => ({ authUseCases: { signOut, updateAvatar, updateName } }))
 
 const { decodePhoto } = vi.hoisted(() => ({
   decodePhoto: vi.fn<(file: Blob) => Promise<unknown>>(),
@@ -40,13 +47,18 @@ beforeEach(() => {
   signOut.mockResolvedValue(undefined)
   updateAvatar.mockReset()
   updateAvatar.mockResolvedValue('https://files/new.jpg')
+  updateName.mockReset()
+  updateName.mockResolvedValue(undefined)
   decodePhoto.mockReset()
   decodePhoto.mockResolvedValue({ width: 800, height: 600 })
 })
 
 function mountSheet(user: User = USER) {
   useSessionStore().unlock(user)
-  return mount(AccountSheet, { attachTo: document.body })
+  return mount(AccountSheet, {
+    attachTo: document.body,
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  })
 }
 
 const logoutButton = (wrapper: VueWrapper) =>
@@ -90,6 +102,20 @@ describe('AccountSheet', () => {
 
     await wrapper.get('a[href="#"]').trigger('click')
     expect(signOut).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Family', 'family'],
+    ['Wallet', 'wallets'],
+  ])('opens the %s screen and closes', async (label, name) => {
+    const wrapper = mountSheet()
+    const link = wrapper
+      .findAllComponents(RouterLinkStub)
+      .find((candidate) => candidate.text() === label)!
+
+    expect(link.props('to')).toEqual({ name })
+    await link.trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
   it('signs out when Logout is pressed', async () => {
@@ -190,6 +216,64 @@ describe('AccountSheet', () => {
 
     await wrapper.get('[aria-label="Close"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(2)
+  })
+
+  describe('personal settings', () => {
+    const nameField = () => document.querySelector<HTMLInputElement>('input[autocomplete="name"]')
+
+    async function openSettings(user: User = USER) {
+      const wrapper = mountSheet(user)
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Personal Settings')!
+        .trigger('click')
+      return wrapper
+    }
+
+    async function saveAs(name: string) {
+      const field = nameField()!
+      field.value = name
+      field.dispatchEvent(new Event('input'))
+      field.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+      await flushPromises()
+    }
+
+    it('starts from the current name, saves the new one trimmed and closes', async () => {
+      await openSettings()
+      expect(nameField()!.value).toBe('Orata Kashi')
+
+      await saveAs('  Orata K  ')
+
+      expect(updateName).toHaveBeenCalledExactlyOnceWith('Orata K')
+      expect(nameField()).toBeNull()
+    })
+
+    it('asks for a name, and sends nothing for the same one', async () => {
+      await openSettings()
+
+      await saveAs('   ')
+      expect(document.body.textContent).toContain('Name is required')
+
+      await saveAs('Orata Kashi')
+      expect(nameField()).toBeNull()
+      expect(updateName).not.toHaveBeenCalled()
+    })
+
+    it('stays open and says why when saving fails', async () => {
+      updateName.mockRejectedValue(new AuthFailure({ kind: 'unreachable' }))
+      await openSettings()
+
+      await saveAs('Orata K')
+
+      expect(document.body.textContent).toContain("couldn't reach Uangku")
+      expect(nameField()!.value).toBe('Orata K')
+    })
+
+    it('tells a family member that the family sees another name', async () => {
+      await openSettings({ ...USER, family: { id: 'f1', role: 'Member' } })
+
+      expect(document.body.textContent).toContain('The name your family sees does not change.')
+    })
   })
 
   describe('change photo', () => {

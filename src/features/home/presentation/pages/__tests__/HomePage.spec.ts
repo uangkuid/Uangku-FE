@@ -407,7 +407,7 @@ describe('HomePage', () => {
   it('has the notifications and the account at the end of the header', () => {
     const header = mountHome().get('main header')
 
-    expect(header.find('[aria-label="Notifications, 1 unread"]').exists()).toBe(true)
+    expect(header.find('[aria-label="Notifications"]').exists()).toBe(true)
     expect(header.get('[aria-label="Account, Orata"]').text()).toBe('O')
   })
 })

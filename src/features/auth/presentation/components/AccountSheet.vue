@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId, useTemplateRef, type Component } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
 import IconCalendar from '@/core/designsystem/icons/IconCalendar.vue'
@@ -25,6 +26,7 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
+import EditNameSheet from './EditNameSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -35,18 +37,24 @@ const APP_VERSION = 'v 0.0.1 (alpha-build)'
 interface Row {
   label: string
   icon: Component
+  /** The screen the row opens. */
+  to?: RouteLocationRaw
+  /** What the row opens over this sheet. */
+  open?: () => void
 }
 
-// None of these screens exists yet: the rows are placeholders until their routes do.
+const editName = useOverlay()
+
+// A row with neither `to` nor `open` is a placeholder until its screen exists.
 const cards: Row[][] = [
   [
-    { label: 'Family', icon: IconFamily },
-    { label: 'Wallet', icon: IconWallet },
+    { label: 'Family', icon: IconFamily, to: { name: 'family' } },
+    { label: 'Wallet', icon: IconWallet, to: { name: 'wallets' } },
     { label: 'Category', icon: IconSliders },
     { label: 'Secret Key', icon: IconKey },
   ],
   [
-    { label: 'Personal Settings', icon: IconUser },
+    { label: 'Personal Settings', icon: IconUser, open: () => editName.open() },
     { label: 'Date Settings', icon: IconCalendar },
   ],
 ]
@@ -54,6 +62,15 @@ const securityRows: Row[] = [
   { label: 'Change Password', icon: IconPassword },
   { label: 'Change Secret Key', icon: IconKey },
 ]
+
+/** What an `OraListItem` needs to be the row's link or button. */
+function rowAttrs({ to, open }: Row) {
+  // The sheet closes in the same click, before the router's guards run: they cancel a navigation
+  // while an overlay is open.
+  if (to) return { as: RouterLink, to, onClick: () => emit('close') }
+  if (open) return { as: 'button', class: 'w-full', 'aria-haspopup': 'dialog', onClick: open }
+  return { as: ComingSoonLink }
+}
 
 const session = useSessionStore()
 const user = computed(() => session.user)
@@ -89,14 +106,14 @@ async function onPhotoPicked(event: Event) {
 
 <!--
   My Account: the signed-in user and the account's settings, a side sheet (a bottom sheet on a
-  phone) that the header's account button opens. Only Logout does anything yet.
+  phone) that the header's account button opens. Rows whose screen does not exist yet go nowhere.
 -->
 <template>
   <OraModalSheet
     title="My Account"
     overline=""
-    :covered="crop.isOpen"
-    :receded="crop.isOpen"
+    :covered="crop.isOpen || editName.isOpen"
+    :receded="crop.isOpen || editName.isOpen"
     @close="emit('close')"
   >
     <div class="flex flex-col gap-4 px-7 pt-2 pb-6">
@@ -140,7 +157,7 @@ async function onPhotoPicked(event: Event) {
       </div>
 
       <OraList v-for="(rows, index) in cards" :key="index">
-        <OraListItem v-for="row in rows" :key="row.label" :as="ComingSoonLink">
+        <OraListItem v-for="row in rows" :key="row.label" v-bind="rowAttrs(row)">
           <template #leading
             ><component :is="row.icon" class="size-6 text-on-surface-variant"
           /></template>
@@ -206,6 +223,9 @@ async function onPhotoPicked(event: Event) {
         :image="crop.payload"
         @close="crop.close()"
       />
+    </OraOverlay>
+    <OraOverlay>
+      <EditNameSheet v-if="editName.isOpen" @close="editName.close()" />
     </OraOverlay>
   </OraModalSheet>
 </template>
