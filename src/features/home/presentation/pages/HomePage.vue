@@ -19,6 +19,7 @@ import { dateParts, formatFullDate, FULL_MONTH_NAMES, toIso } from '@/core/commo
 import { useClock } from '@/core/common/useClock'
 import { greetingAt, summarizeMonth } from '@/features/home/presentation/monthSummary'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
@@ -54,7 +55,18 @@ const transactions = useTransactionsStore()
 void useCategoriesStore().load()
 const details = useTransactionDetails()
 
-const recent = useRecentTransactions(() => today.value, 5)
+/** The family did not open, and has not since: what is personal shows without it. */
+const familyFailed = computed(
+  () =>
+    family.status !== 'ready' &&
+    transactions.statusOf([dateParts(today.value).year], ['family']) === 'error',
+)
+const recent = useRecentTransactions(
+  () => today.value,
+  5,
+  () => true,
+  () => (familyFailed.value ? ['personal'] : ['personal', 'family']),
+)
 const yearStatus = computed(() => recent.yearStatus)
 
 const summary = computed(() =>
@@ -123,6 +135,15 @@ const previewed = computed(() =>
         />
 
         <OutOfDateNotice />
+        <div
+          v-if="familyFailed"
+          class="flex flex-wrap items-center gap-3 rounded-corner-xl bg-surface-container-high px-5 py-3"
+        >
+          <p role="alert" class="flex-1 text-body-medium">
+            Couldn't open your family. This shows only what is personal.
+          </p>
+          <OraButton variant="tonal" size="s" @click="family.reload()">Retry</OraButton>
+        </div>
 
         <div class="flex flex-wrap items-stretch gap-6">
           <BalanceCard

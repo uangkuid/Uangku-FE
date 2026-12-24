@@ -23,7 +23,7 @@ const SOURCES: Source[] = ['personal', 'family']
 /** One scope of one source: they are read, and fail, apart. */
 type Part = `${Source}:${Scope}`
 const partOf = (source: Source, scope: Scope): Part => `${source}:${scope}`
-/** `absent`: the family is locked or did not open, which must not hide the personal entries. */
+/** `absent`: the family is locked, which must not hide the personal entries. */
 type PartStatus = ScopeStatus | 'absent'
 
 const sourceOf = ({ family }: UserTransaction): Source => (family ? 'family' : 'personal')
@@ -65,7 +65,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const stored = shallowRef<UserTransaction[]>([])
   const statuses = reactive(new Map<Part, PartStatus>())
   const pending = new Map<Part, Promise<void>>()
-  /** What a failed change left in doubt, until it is read again: wallets' balances, and lists. */
+  /** What a change left in doubt, until it is read again: wallets' balances, and lists. */
   const staleWallets = shallowReactive(new Map<string, { source: Source }>())
   const staleParts = reactive(new Set<Part>())
   /** Those for which such a read failed. A retry on its way does not settle it; its success does. */
@@ -115,7 +115,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
   watch(
     () => family.status,
     (now) => {
-      if (now === 'ready') void rereadFamily('absent')
+      // Also after a failure to open it, which another screen's try may have settled.
+      if (now === 'ready') void rereadFamily()
     },
   )
   // A member was verified, say: what they wrote can open now.
@@ -202,6 +203,15 @@ export const useTransactionsStore = defineStore('transactions', () => {
     return familyId ? transactionUseCases.getFamilyTransactions(familyId, from, to) : []
   }
 
+  /** The latest read kept of what overlaps the scope: everything does a year, and a year everything. */
+  function keptOverlap(source: Source, scope: Scope): number {
+    const overlapping = [...kept].filter(
+      ([part]) =>
+        part.startsWith(`${source}:`) && (scope === 'all') !== (part === partOf(source, 'all')),
+    )
+    return Math.max(0, ...overlapping.map(([, turn]) => turn))
+  }
+
   async function read(source: Source, scope: Scope): Promise<void> {
     const asked = generations[source]
     const part = partOf(source, scope)
@@ -214,9 +224,10 @@ export const useTransactionsStore = defineStore('transactions', () => {
       turn = ++reads
       found = await fetch(source, scope)
       if (asked !== generations[source]) return
-    } while (before !== writes)
-    // One sent later was answered first.
-    if ((kept.get(part) ?? 0) > turn) return
+      // One sent later was answered first.
+      if ((kept.get(part) ?? 0) > turn) return
+      // So was one of an overlapping scope: this answer would bring back what that one replaced.
+    } while (before !== writes || keptOverlap(source, scope) > turn)
     kept.set(part, turn)
     // One found may be known by a date outside this scope, from before another device moved it.
     const ids = new Set(found.map((transaction) => transaction.id))
@@ -242,6 +253,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
       if (source === 'family') {
         await family.load()
         if (asked !== generations.family) return
+        // Unlike a locked one, it may open on the next try: `error` lets the next load make it.
+        if (family.status === 'error') throw new Error('The family did not open')
         if (family.status !== 'ready') {
           statuses.set(part, 'absent')
           return
@@ -271,16 +284,24 @@ export const useTransactionsStore = defineStore('transactions', () => {
     )
   }
 
-  /** The family's scopes with this status. */
-  function familyScopes(wanted: PartStatus): Scope[] {
+  /** The source's scopes with one of these statuses. */
+  function scopesWith(source: Source, ...wanted: PartStatus[]): Scope[] {
     return [...statuses]
-      .filter(([part, status]) => part.startsWith('family:') && status === wanted)
-      .map(([part]) => part.slice('family:'.length))
+      .filter(([part, status]) => part.startsWith(`${source}:`) && wanted.includes(status))
+      .map(([part]) => part.slice(source.length + 1))
       .map((scope) => (scope === 'all' ? scope : Number(scope)))
   }
 
-  async function rereadFamily(status: PartStatus): Promise<void> {
-    await Promise.all(familyScopes(status).map((scope) => loadPart('family', scope, true)))
+  /** What to read to have everything again that is here: with all of it, the years need no own read. */
+  function readyScopes(source: Source): Scope[] {
+    const ready = scopesWith(source, 'ready')
+    return ready.includes('all') ? ['all'] : ready
+  }
+
+  async function rereadFamily(): Promise<void> {
+    await Promise.all(
+      scopesWith('family', 'absent', 'error').map((scope) => loadPart('family', scope, true)),
+    )
   }
 
   /**
@@ -289,7 +310,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
    */
   async function refreshFamily(): Promise<void> {
     await Promise.all(
-      familyScopes('ready').map((scope) => read('family', scope).catch(() => undefined)),
+      readyScopes('family').map((scope) => read('family', scope).catch(() => undefined)),
     )
   }
 
@@ -300,13 +321,15 @@ export const useTransactionsStore = defineStore('transactions', () => {
    */
   function resync(walletId: string, source: Source) {
     staleWallets.set(walletId, { source })
-    for (const [part, status] of statuses) {
-      if (status === 'ready' && part.startsWith(`${source}:`)) staleParts.add(part)
-    }
+    doubtLists(source)
     void reconcile()
   }
 
-  /** The list and the balances may not agree: a failed change could not be followed up. */
+  function doubtLists(source: Source) {
+    for (const scope of readyScopes(source)) staleParts.add(partOf(source, scope))
+  }
+
+  /** The list and the balances may not agree: a change could not be followed up. */
   const outOfDate = computed(() => failedReads.size > 0)
 
   /** The wallet's balance here is the backend's again. */
@@ -315,7 +338,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     failedReads.delete(walletId)
   }
 
-  /** Reads again what a failed change left in doubt. */
+  /** Reads again what a change left in doubt. */
   async function reconcile(): Promise<void> {
     const asked = { ...generations }
     // Each on its own: one that hangs must not hide that another failed.
@@ -395,8 +418,12 @@ export const useTransactionsStore = defineStore('transactions', () => {
       writes++
       if (asked === generations[source]) {
         settle(walletId, source, apply(result), answer())
-        // The balance now has what other members did meanwhile, and so should the list.
-        if (source === 'family') void refreshFamily()
+        // The balance now has what other members did meanwhile, and so should the list: when it cannot
+        // be read, the two do not agree (`outOfDate`).
+        if (source === 'family') {
+          doubtLists(source)
+          void reconcile()
+        }
       }
       return result
     } catch (error) {

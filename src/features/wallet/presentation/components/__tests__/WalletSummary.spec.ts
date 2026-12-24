@@ -7,16 +7,16 @@ import type { UserTransaction } from '@/features/transaction/domain/model/UserTr
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
+import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import WalletSummary from '../WalletSummary.vue'
 
-const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
+const getFamilyWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: {
     getWallets: async () => WALLETS.filter((wallet) => !wallet.family),
-    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
-    readBalance,
+    getFamilyWallets,
   },
 }))
 const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
@@ -38,6 +38,7 @@ const RECORDED = [
   userTransaction('t4', { date: '2024-12-31', notes: 'New year', amount: 70_000 }),
 ]
 
+const FAMILY_WALLETS = WALLETS.filter((wallet) => wallet.family)
 const inFamily = { walletId: 'w-family', family: true }
 const SHARED = [
   userTransaction('f1', { ...inFamily, date: '2025-01-05', amount: 120_000, recordedBy: 'u2' }),
@@ -63,7 +64,7 @@ beforeEach(() => {
     )
   uc.remove.mockReset()
   uc.getFamilyTransactions.mockReset().mockResolvedValue(SHARED)
-  readBalance.mockReset().mockResolvedValue(2_000_000)
+  getFamilyWallets.mockReset().mockResolvedValue(FAMILY_WALLETS)
   Object.assign(familyDi, fakeFamilyUseCases())
 })
 afterEach(() => {
@@ -185,7 +186,7 @@ describe('WalletSummary', () => {
       document.body.querySelector<HTMLElement>('[aria-label="Close detail"]')!.click()
       await flushPromises()
     }
-    for (const [index, name] of ['Utami', 'You', 'Former member'].entries()) {
+    for (const [index, name] of ['Utami', 'You', 'Family member'].entries()) {
       await rows[index]!.trigger('click')
       await flushPromises()
       expect(dialog()).toContain(`Recorded by${name}`)
@@ -200,8 +201,9 @@ describe('WalletSummary', () => {
     await open('w-family')
     // This year and, with so few, the one before.
     expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(2)
-    expect(readBalance).not.toHaveBeenCalled()
-    readBalance.mockResolvedValue(1_700_000)
+    getFamilyWallets.mockResolvedValue(
+      FAMILY_WALLETS.map((wallet) => ({ ...wallet, balance: 1_700_000 })),
+    )
 
     const wallet = useWalletsStore().find('w-cash')!
     await wrapper.setProps({ wallet })
@@ -209,6 +211,17 @@ describe('WalletSummary', () => {
     await flushPromises()
     expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(4)
     expect(useWalletsStore().find('w-family')?.balance).toBe(1_700_000)
+  })
+
+  it('reads the wallet again when it is first opened, also one that did not open before', async () => {
+    getFamilyWallets.mockResolvedValueOnce(
+      FAMILY_WALLETS.map((wallet) => ({ ...wallet, balance: null, unverified: true })),
+    )
+    await open('w-family')
+    expect(getFamilyWallets).toHaveBeenCalledTimes(2)
+    const wallet = useWalletsStore().find('w-family')!
+    expect(wallet.unreadable).toBeFalsy()
+    expect(wallet.balance).toBe(FAMILY_WALLETS[0]!.balance)
   })
 
   it("does not wait for the family's to show a personal wallet's", async () => {

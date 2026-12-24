@@ -61,13 +61,13 @@ function as(person: Person) {
 const wallets = () => new WalletRepositoryImpl((id) => keys.openFamilyKey(id))
 
 /** The wallets and transactions of whoever is signed in, with the family wallets read. */
-async function books() {
+async function books(walletsRead = true) {
   const repository = wallets()
   const list = () => repository.getFamilyWallets(familyId)
-  await list()
+  if (walletsRead) await list()
   const transactions = new TransactionRepositoryImpl(
     {
-      read: (id) => repository.readBalance(id),
+      read: (id, family) => repository.readBalance(id, family),
       stored: (id, revision) => repository.balanceStored(id, revision),
     },
     new FamilyEnvelopes((id) => keys.openFamilyKey(id)),
@@ -311,7 +311,8 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
     expect(server.everything()).not.toMatch(/Warteg|45000/)
 
     as(utami)
-    const hers = await books()
+    // Her transactions may arrive before her wallets do.
+    const hers = await books(false)
     const [warteg] = await hers.read()
     expect(warteg).toMatchObject({ amount: 45_000, notes: 'Warteg', recordedBy: orata.id })
     await hers.transactions.update(warteg!, {

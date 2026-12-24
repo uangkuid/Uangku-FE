@@ -8,6 +8,7 @@ import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { addDays, toIso, type IsoDate } from '@/core/common/date'
 import { useClock } from '@/core/common/useClock'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
 import {
@@ -149,20 +150,24 @@ const entries = computed(() => transactions.entries.filter((entry) => entry.fami
 const recent = computed(() =>
   activity.value === 'ready' ? lastDays(entries.value, today.value, DAYS) : null,
 )
+const monthEntries = computed(() =>
+  entries.value.filter((entry) => entry.date.startsWith(today.value.slice(0, 7))),
+)
 const topTransactions = computed(() =>
-  entries.value
-    .filter((entry) => !entry.unreadable && entry.date.startsWith(today.value.slice(0, 7)))
+  monthEntries.value
+    .filter((entry) => !entry.unreadable)
     .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
     .slice(0, TOP),
 )
 const unverifiedEntries = computed(() => entries.value.some((entry) => entry.unverified))
 
+/** Those the transactions screen can be filtered by: without any, the filter would let all through. */
+const openWallets = computed(() => shared.value.filter((wallet) => !wallet.unreadable))
 const filters = useTransactionFiltersStore()
 /** The transactions screen opens on the family wallets'. */
 function filterByFamily() {
   filters.search = ''
-  const open = shared.value.filter((wallet) => !wallet.unreadable)
-  filters.apply({ ...noFilters(), wallets: open.map((wallet) => wallet.id) })
+  filters.apply({ ...noFilters(), wallets: openWallets.value.map((wallet) => wallet.id) })
 }
 
 /* The name only shows when it opened and its writer is trusted here (`name.state`). */
@@ -283,6 +288,7 @@ const avatarColors = [
       </div>
 
       <template v-else>
+        <OutOfDateNotice />
         <div
           v-if="family.stale"
           class="flex items-center gap-3 rounded-corner-xl bg-surface-container-low px-4 py-3"
@@ -507,7 +513,7 @@ const avatarColors = [
                 </span>
               </div>
               <OraButton
-                v-if="recent && entries.length"
+                v-if="recent && entries.length && openWallets.length"
                 :as="RouterLink"
                 :to="{ name: 'transactions' }"
                 variant="text"
@@ -536,7 +542,11 @@ const avatarColors = [
               v-else-if="recent"
               class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
             >
-              No transactions in the family wallets this month.
+              {{
+                monthEntries.length
+                  ? "This month's transactions can't be opened on this device."
+                  : 'No transactions in the family wallets this month.'
+              }}
             </p>
           </OraCard>
         </div>

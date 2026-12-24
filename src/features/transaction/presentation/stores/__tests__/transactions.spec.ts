@@ -310,6 +310,40 @@ describe('transactions store with a family', () => {
     expect(uc.getTransactions).toHaveBeenCalledOnce()
   })
 
+  it('tries again when the family did not open, and by itself once it does', async () => {
+    familyDi.familyKeyUseCases.openFamilyKey
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('error')
+    expect(ids()).toEqual(['t2', 't1'])
+
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('error')
+
+    await useFamilyStore().reload()
+    await flushPromises()
+    expect(store.statusOf([2025])).toBe('ready')
+    expect(ids()).toEqual(['t2', 's1', 't1'])
+    expect(uc.getTransactions).toHaveBeenCalledOnce()
+  })
+
+  it('says so when a change went through but the list could not be read after it', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    uc.remove.mockResolvedValue(1_900_000)
+    uc.getFamilyTransactions.mockRejectedValueOnce(new Error('offline'))
+    await store.remove(store.get('s1')!)
+    await flushPromises()
+    expect(store.outOfDate).toBe(true)
+
+    uc.getFamilyTransactions.mockResolvedValue([shared('theirs')])
+    await store.reconcile()
+    expect(store.outOfDate).toBe(false)
+    expect(ids()).toEqual(['t2', 'theirs', 't1'])
+  })
+
   it('forgets the family’s when the family is left, also those still on their way', async () => {
     const store = useTransactionsStore()
     await store.load([2025])
@@ -352,6 +386,33 @@ describe('transactions store with a family', () => {
     answer([shared('old')])
     await older
     expect(ids()).toEqual(['t2', 'new', 't1'])
+  })
+
+  it('reads everything instead of also each year, once everything is here', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    await store.load(['all'])
+    uc.getFamilyTransactions.mockClear()
+    await store.refreshFamily()
+    expect(uc.getFamilyTransactions.mock.calls).toEqual([['f1', '1970-01-01', '9999-12-31']])
+  })
+
+  it.each([
+    ['a year', [2025], ['all']],
+    ['everything', ['all'], [2025]],
+  ] as const)('does not let an older answer for %s undo a newer one', async (_, first, second) => {
+    const store = useTransactionsStore()
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getFamilyTransactions
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue([])
+    const older = store.load([...first])
+    await flushPromises()
+    await store.load([...second])
+    answer([shared('deleted')])
+    await older
+    expect(ids()).toEqual(['t2', 't1'])
+    expect(store.statusOf([2025, 'all'])).toBe('ready')
   })
 
   it('only doubts the family’s after a failed change there', async () => {

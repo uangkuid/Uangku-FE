@@ -54,15 +54,15 @@ const month = computed(() =>
     : null,
 )
 
-// Other members write in a family wallet too: what was read before is read again, quietly.
+// Other members write in a family wallet too: what was read before is read again, quietly. That is the
+// whole wallet, since one that did not open may open now.
 const wallets = useWalletsStore()
 watch(
   () => props.wallet.id,
-  (id) => {
-    const known = transactions.statusOf([dateParts(today.value).year], ['family']) === 'ready'
-    if (!props.wallet.family || !known) return
+  () => {
+    if (!props.wallet.family) return
     void transactions.refreshFamily()
-    void wallets.refreshBalance(id).catch(() => undefined)
+    void wallets.refreshFamily()
   },
   { immediate: true },
 )

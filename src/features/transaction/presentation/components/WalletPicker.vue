@@ -10,8 +10,8 @@ import type { Wallet } from '@/core/model'
 defineProps<{
   label: string
   wallets: (Pick<Wallet, 'name' | 'family'> & { id: string })[]
-  /** How the wallets are coming along; the chips show once they are `ready`. */
-  status?: 'idle' | 'loading' | 'ready' | 'error'
+  /** How the wallets are coming along. After an `error` those that did arrive can still be picked. */
+  status?: 'loading' | 'ready' | 'error'
 }>()
 
 defineEmits<{ retry: [] }>()
@@ -26,20 +26,14 @@ const labelId = useId()
   <div class="flex flex-col gap-2.5">
     <span :id="labelId" class="text-title-small font-semibold">{{ label }}</span>
     <div
-      v-if="status && status !== 'ready'"
-      class="flex min-h-14 items-center gap-3 rounded-corner-xl bg-surface-container-lowest px-4 py-2"
+      v-if="status === 'loading'"
+      class="flex min-h-14 items-center rounded-corner-xl bg-surface-container-lowest px-4 py-2"
     >
-      <template v-if="status === 'error'">
-        <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
-          Couldn't load wallets
-        </span>
-        <OraButton variant="tonal" size="s" @click="$emit('retry')">Retry</OraButton>
-      </template>
-      <OraLoadingIndicator v-else :label="`Loading ${label.toLowerCase()}`" :size="32" />
+      <OraLoadingIndicator :label="`Loading ${label.toLowerCase()}`" :size="32" />
     </div>
     <!-- Every wallet is asleep (or cannot be opened): none can take a transaction. -->
     <div
-      v-else-if="!wallets.length"
+      v-else-if="!wallets.length && status !== 'error'"
       class="flex items-center gap-3 rounded-corner-xl bg-surface-container-lowest px-4 py-3"
     >
       <span
@@ -55,7 +49,12 @@ const labelId = useId()
         </span>
       </div>
     </div>
-    <div v-else role="group" :aria-labelledby="labelId" class="flex flex-wrap gap-2">
+    <div
+      v-else-if="wallets.length"
+      role="group"
+      :aria-labelledby="labelId"
+      class="flex flex-wrap gap-2"
+    >
       <OraChip
         v-for="wallet in wallets"
         :key="wallet.id"
@@ -65,6 +64,15 @@ const labelId = useId()
         {{ wallet.name }}
         <FamilyIcon v-if="wallet.family" />
       </OraChip>
+    </div>
+    <div
+      v-if="status === 'error'"
+      class="flex min-h-14 items-center gap-3 rounded-corner-xl bg-surface-container-lowest px-4 py-2"
+    >
+      <span role="alert" class="flex-1 text-body-medium text-on-surface-variant">
+        {{ wallets.length ? "Couldn't load all your wallets" : "Couldn't load wallets" }}
+      </span>
+      <OraButton variant="tonal" size="s" @click="$emit('retry')">Retry</OraButton>
     </div>
   </div>
 </template>

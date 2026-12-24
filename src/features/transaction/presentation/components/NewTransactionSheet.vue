@@ -69,6 +69,13 @@ void walletStore.load()
 const wallets = computed(() =>
   walletStore.list.filter((item) => !item.sleeping && !item.unreadable),
 )
+/** Of the personal and the family's wallets together: either may fail without hiding the other's. */
+const walletsStatus = computed(() => {
+  const { status: personal, familyStatus: shared } = walletStore
+  if (personal === 'idle' || personal === 'loading') return 'loading'
+  if (personal === 'error' || shared === 'error') return 'error'
+  return shared === 'loading' && !wallets.value.length ? 'loading' : 'ready'
+})
 
 const types: { value: CategoryType; label: string; glyph: string }[] = [
   { value: 'expense', label: 'Expense', glyph: '−' },
@@ -434,7 +441,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           v-model="wallet"
           label="Wallet"
           :wallets="wallets"
-          :status="walletStore.status"
+          :status="walletsStatus"
           @retry="walletStore.load()"
         />
 

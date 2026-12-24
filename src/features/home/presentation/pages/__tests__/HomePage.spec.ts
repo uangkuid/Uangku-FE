@@ -78,14 +78,10 @@ afterEach(() => {
 function mountHome(
   firstRead?: () => Promise<UserWallet[]>,
   userFamily: User['family'] = IN_FAMILY,
-  keyPending = false,
+  keyFailure?: Error,
 ) {
   Object.assign(family, fakeFamilyUseCases())
-  if (keyPending) {
-    family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
-      new FamilyKeyError({ reason: 'pending' }),
-    )
-  }
+  if (keyFailure) family.familyKeyUseCases.openFamilyKey.mockRejectedValue(keyFailure)
   // Without a family the fixtures' family wallet stands in the one list the backend answers.
   getWallets
     .mockReset()
@@ -304,7 +300,7 @@ describe('HomePage', () => {
   })
 
   it('keeps the family out while the member holds no key yet', async () => {
-    const wrapper = mountHome(undefined, IN_FAMILY, true)
+    const wrapper = mountHome(undefined, IN_FAMILY, new FamilyKeyError({ reason: 'pending' }))
     await flushPromises()
 
     expect(wrapper.text()).toContain('Family data unavailable')
@@ -313,6 +309,22 @@ describe('HomePage', () => {
 
     await wrapper.get('[aria-label="Dismiss"]').trigger('click')
     expect(wrapper.text()).not.toContain('Family data unavailable')
+  })
+
+  it('shows what is personal when the family does not open, says so and tries again', async () => {
+    const wrapper = mountHome(undefined, IN_FAMILY, new Error('offline'))
+    await flushPromises()
+    expect(wrapper.text()).toContain("Couldn't open your family")
+    expect(wrapper.text()).toContain('−Rp 300.000')
+
+    Object.assign(family, fakeFamilyUseCases())
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Retry')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain("Couldn't open your family")
+    expect(transactionUseCases.getFamilyTransactions).toHaveBeenCalled()
   })
 
   it('shows personal data only for a user who has no family', async () => {

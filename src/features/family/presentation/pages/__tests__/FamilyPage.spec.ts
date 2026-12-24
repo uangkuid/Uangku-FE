@@ -8,6 +8,7 @@ import { CATEGORIES } from '@/features/category/__tests__/fixtures'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { useTransactionFiltersStore } from '@/features/transaction/presentation/stores/transactionFilters'
+import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import type { FamilyMember } from '@/features/family/domain/model/familyMembers'
@@ -21,11 +22,13 @@ import type { FamilyRole } from '@/core/model'
 import { familySecrets } from '@/features/family/presentation/familySecrets'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
 
+const getFamilyWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: {
     getWallets,
-    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
+    getFamilyWallets,
+    readBalance: () => Promise.reject(new Error('offline')),
   },
 }))
 vi.mock('@/features/category/di', () => ({
@@ -34,6 +37,7 @@ vi.mock('@/features/category/di', () => ({
 const transactionUseCases = vi.hoisted(() => ({
   getTransactions: async () => [],
   getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
+  remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
 
@@ -74,6 +78,7 @@ beforeEach(() => {
   familySecrets.clear()
   document.body.innerHTML = ''
   getWallets.mockReset().mockResolvedValue(WALLETS.filter((wallet) => !wallet.family))
+  getFamilyWallets.mockReset().mockResolvedValue(WALLETS.filter((wallet) => wallet.family))
   transactionUseCases.getFamilyTransactions.mockReset().mockResolvedValue([])
   Object.assign(family, fakeFamilyUseCases())
 })
@@ -496,6 +501,40 @@ describe('FamilyPage, transactions', () => {
     const wrapper = await mountPage()
     await top(wrapper).getComponent(RouterLinkStub).trigger('click')
     expect(useTransactionFiltersStore().applied.wallets).toEqual(['w-family'])
+  })
+
+  it('does not lead to everyone’s transactions while no family wallet opens', async () => {
+    getFamilyWallets.mockResolvedValue(
+      WALLETS.filter((wallet) => wallet.family).map((wallet) => ({ ...wallet, balance: null })),
+    )
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([
+      shared('a', { date: '2025-01-20' }),
+    ])
+    const wrapper = await mountPage()
+    expect(top(wrapper).findAll('li')).toHaveLength(1)
+    expect(top(wrapper).text()).not.toContain('See all')
+  })
+
+  it('does not call a month empty whose transactions do not open', async () => {
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([
+      shared('a', { date: '2025-01-02', amount: null, notes: null }),
+    ])
+    const wrapper = await mountPage()
+    expect(top(wrapper).text()).toContain("This month's transactions can't be opened")
+    expect(top(wrapper).text()).not.toContain('No transactions')
+  })
+
+  it('says when a failed change left it in doubt', async () => {
+    transactionUseCases.getFamilyTransactions.mockResolvedValueOnce([
+      shared('a', { date: '2025-01-20' }),
+    ])
+    const wrapper = await mountPage()
+    transactionUseCases.remove.mockRejectedValue(new Error('offline'))
+    transactionUseCases.getFamilyTransactions.mockRejectedValue(new Error('offline'))
+    const transactions = useTransactionsStore()
+    await transactions.remove(transactions.get('a')!).catch(() => undefined)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Your last change may not show here yet')
   })
 
   it('says so when there are none, or when they cannot be read', async () => {

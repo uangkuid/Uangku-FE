@@ -21,7 +21,8 @@ const recordedBy = computed(() => {
   if (!entry?.family) return undefined
   if (entry.recordedBy === session.user?.id) return 'You'
   const member = family.members.find(({ userId }) => userId === entry.recordedBy)
-  return member ? sealedNameText(member.name, 'Family member') : 'Former member'
+  // Someone missing here left, or joined since the members were read.
+  return member ? sealedNameText(member.name, 'Family member') : 'Family member'
 })
 </script>
 

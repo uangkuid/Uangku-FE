@@ -21,7 +21,7 @@ export interface WalletRepository {
   setWalletSleeping(id: string, sleeping: boolean): Promise<void>
 
   /** Reads a wallet's balance again; fails when it does not open. */
-  readBalance(id: string): Promise<WalletBalance>
+  readBalance(id: string, familyId?: string): Promise<WalletBalance>
 
   /** A transaction stored the snapshot with this number: an older one no longer opens. */
   balanceStored(id: string, revision: number): void

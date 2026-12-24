@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
-import { CATEGORIES } from '@/features/category/__tests__/fixtures'
+import type { User } from '@/core/model'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { CATEGORIES, user } from '@/features/category/__tests__/fixtures'
+import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
+import {
+  noFilters,
+  useTransactionFiltersStore,
+} from '@/features/transaction/presentation/stores/transactionFilters'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { TransactionError } from '@/features/transaction/domain/TransactionError'
@@ -11,7 +18,7 @@ import TransactionsPage from '../TransactionsPage.vue'
 
 const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
-  getFamilyTransactions: async () => [],
+  getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(async () => []),
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
@@ -21,6 +28,9 @@ vi.mock('@/features/category/di', () => ({
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: { getWallets: async () => WALLETS, readBalance: async () => 0 },
 }))
+
+const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => familyDi)
 
 let wrapper: VueWrapper
 beforeEach(() => {
@@ -33,9 +43,10 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-async function open() {
+async function open(family?: User['family']) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  if (family) useSessionStore().unlock({ ...user('u1'), family })
   wrapper = mount(TransactionsPage, {
     attachTo: document.body,
     global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
@@ -73,6 +84,20 @@ describe('TransactionsPage', () => {
     expect(wrapper.text()).not.toContain('No transactions')
 
     await press('Retry')
+    expect(wrapper.text()).toContain('−Rp 45.000')
+  })
+
+  it("keeps the personal ones, filtered too, when only the family's cannot be read", async () => {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    familyDi.familyKeyUseCases.openFamilyKey.mockRejectedValue(new Error('offline'))
+    await open({ id: 'f1', role: 'Member' })
+    const failed = () => wrapper.get('[role="alert"]').text()
+    expect(failed()).toBe("Couldn't load your family's transactions")
+    expect(wrapper.text()).toContain('−Rp 45.000')
+
+    useTransactionFiltersStore().apply({ ...noFilters(), types: ['expense'] })
+    await flushPromises()
+    expect(failed()).toBe("Couldn't load your family's transactions")
     expect(wrapper.text()).toContain('−Rp 45.000')
   })
 

@@ -7,6 +7,7 @@ import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
+import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
@@ -23,6 +24,8 @@ import { useTransactionsStore } from '../../stores/transactions'
 import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
+const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => familyDi)
 const useCases = vi.hoisted(() => ({
   getCategories: vi.fn<() => Promise<Category[]>>(),
   getSubCategories: vi.fn<(categoryId: string) => Promise<SubCategory[]>>(),
@@ -32,7 +35,12 @@ const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 const setWalletSleeping = vi.hoisted(() => vi.fn<() => Promise<void>>())
 const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
-  walletUseCases: { getWallets, setWalletSleeping, readBalance },
+  walletUseCases: {
+    getWallets,
+    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
+    setWalletSleeping,
+    readBalance,
+  },
 }))
 const transactionUseCases = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
@@ -108,6 +116,21 @@ async function pressEscape() {
 }
 
 describe('NewTransactionSheet', () => {
+  it('offers the family’s wallets while the personal ones cannot be read', async () => {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    useSessionStore().unlock({ ...user('u1'), family: { id: 'f1', role: 'Member' } })
+    getWallets
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(WALLETS.filter((wallet) => !wallet.family))
+    const wrapper = await mountForm()
+    expect(alerts(wrapper)).toEqual(["Couldn't load all your wallets"])
+    expect(button(wrapper, 'Family Cash').attributes('aria-pressed')).toBe('true')
+
+    await press(wrapper, 'Retry')
+    expect(alerts(wrapper)).toEqual([])
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+  })
+
   it.each([
     ['w-permata', 'Bank Permata'],
     // Asleep: it takes no transactions.

@@ -26,7 +26,11 @@ import {
 
 /** The wallets' running balances, which the wallet feature reads and keeps the revisions of. */
 export interface Balances {
-  read(walletId: string): Promise<{
+  /** `familyId` tells whose key opens it, for a wallet that the wallet feature may not have read yet. */
+  read(
+    walletId: string,
+    familyId?: string,
+  ): Promise<{
     amount: number
     /** Null for a personal wallet. */
     familyId: string | null
@@ -64,7 +68,9 @@ const signed = (type: CategoryType, amount: number) => (type === 'income' ? amou
 export class TransactionRepositoryImpl implements TransactionRepository {
   /** The highest revision seen per transaction: a lower one later on is a rollback. */
   private readonly highest = new Map<string, number>()
-  private highestOwner: string | null = null
+  /** The family of each wallet whose family transactions were read. */
+  private readonly families = new Map<string, string>()
+  private mapsOwner: string | null = null
 
   constructor(
     private readonly balances: Balances,
@@ -96,6 +102,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         (dto) => dto.wallet.family_id === familyId,
       )
       if (!dtos.length) return []
+      for (const { wallet } of dtos) this.families.set(wallet.id, familyId)
       const key = await this.family.key(owner, familyId, dtos[0]!.wallet.key_version)
       const { found, complete } = await this.openAll(dtos, (envelope, context) =>
         this.family.open(owner, key, envelope, context),
@@ -258,7 +265,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
 
   private async readBalance(walletId: string) {
     try {
-      return await this.balances.read(walletId)
+      return await this.balances.read(walletId, this.families.get(walletId))
     } catch (error) {
       if (error instanceof UnverifiedWriterError) throw new TransactionError('unverified')
       throw error
@@ -333,12 +340,13 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     return revision >= (this.highest.get(id) ?? 0)
   }
 
-  /** The signed-in user's keys; the revisions start over when the account changes. */
+  /** The signed-in user's keys; the maps start over when the account changes. */
   private owner(): Owner {
     const owner = currentOwner()
-    if (this.highestOwner !== owner.userId) {
+    if (this.mapsOwner !== owner.userId) {
       this.highest.clear()
-      this.highestOwner = owner.userId
+      this.families.clear()
+      this.mapsOwner = owner.userId
     }
     return owner
   }

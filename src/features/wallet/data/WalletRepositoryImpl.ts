@@ -203,22 +203,30 @@ export class WalletRepositoryImpl implements WalletRepository {
     await walletApi.setStatus(id, { status: sleeping ? 'inactive' : 'active' })
   }
 
-  async readBalance(id: string): Promise<WalletBalance> {
+  async readBalance(id: string, familyId?: string): Promise<WalletBalance> {
     const owner = this.owner()
+    const read = () => this.currentBalance(owner, id, familyId ?? null)
     // A transaction may store a newer balance while one is being read: that one is read instead. A
     // server that keeps answering with an old one gets no second chance.
-    const balance = (await this.currentBalance(owner, id)) ?? (await this.currentBalance(owner, id))
+    const balance = (await read()) ?? (await read())
     if (!balance) throw new Error('The balance is not open')
     return balance
   }
 
-  /** Null when a newer snapshot than the one answered is known by the time it is open. */
-  private async currentBalance(owner: Owner, id: string): Promise<WalletBalance | null> {
+  /**
+   * Null when a newer snapshot than the one answered is known by the time it is open. `ofFamily` is the
+   * wallet's family as the caller knows it, for a wallet that was not read here yet.
+   */
+  private async currentBalance(
+    owner: Owner,
+    id: string,
+    ofFamily: string | null,
+  ): Promise<WalletBalance | null> {
     const snapshot = (await walletApi.snapshot(id)).data
     checkOwner(owner)
     if (snapshot) {
       if (!this.raise(this.highestSnapshot, id, snapshot.revision)) return null
-      const familyId = this.states.get(id)?.familyId ?? null
+      const familyId = this.states.get(id)?.familyId ?? ofFamily
       const context = snapshotContext(id, snapshot.revision)
       const opened = familyId
         ? await this.openFamilyBalance(owner, familyId, snapshot.balance, context)
@@ -230,7 +238,7 @@ export class WalletRepositoryImpl implements WalletRepository {
     }
     // A snapshot seen before is being held back: the starting balance would be an older amount.
     if (this.highestSnapshot.has(id)) return null
-    if (!this.states.has(id)) await this.reload(owner, id, null)
+    if (!this.states.has(id)) await this.reload(owner, id, ofFamily)
     if (this.highestSnapshot.has(id)) return null
     const { familyId = null, amount: starting = null } = this.states.get(id) ?? {}
     const amount = parseRupiah(starting)
