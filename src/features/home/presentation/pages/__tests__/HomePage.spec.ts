@@ -41,6 +41,7 @@ vi.mock('@/features/category/di', () => ({
 }))
 const transactionUseCases = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
@@ -66,6 +67,7 @@ function recorded(transactions: UserTransaction[]) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 19) })
   transactionUseCases.getTransactions.mockReset()
+  transactionUseCases.getFamilyTransactions.mockReset().mockResolvedValue([])
   recorded(RECORDED)
 })
 afterEach(() => {
@@ -76,14 +78,10 @@ afterEach(() => {
 function mountHome(
   firstRead?: () => Promise<UserWallet[]>,
   userFamily: User['family'] = IN_FAMILY,
-  keyPending = false,
+  keyFailure?: Error,
 ) {
   Object.assign(family, fakeFamilyUseCases())
-  if (keyPending) {
-    family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
-      new FamilyKeyError({ reason: 'pending' }),
-    )
-  }
+  if (keyFailure) family.familyKeyUseCases.openFamilyKey.mockRejectedValue(keyFailure)
   // Without a family the fixtures' family wallet stands in the one list the backend answers.
   getWallets
     .mockReset()
@@ -152,15 +150,25 @@ describe('HomePage', () => {
     expect(recent[3]!.text()).toContain('New year · 31 Dec')
   })
 
-  it('leaves the change out next to a family wallet, whose others are not listed', async () => {
+  it('counts what the family did, with its wallets in the total', async () => {
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([
+      userTransaction('s1', {
+        date: '2025-01-05',
+        walletId: 'w-family',
+        family: true,
+        recordedBy: 'u2',
+        amount: 50_000,
+        notes: 'Listrik',
+      }),
+    ])
     const personal = mountHome(undefined, null)
-    // The fixtures' family wallet is out of the list without a family.
     await flushPromises()
     expect(personal.text()).toContain('+Rp 600.000 this month')
 
     const shared = mountHome()
     await flushPromises()
-    expect(shared.text()).not.toMatch(/Rp [\d.]+ this month/)
+    expect(shared.text()).toContain('+Rp 550.000 this month')
+    expect(shared.get('[aria-labelledby="recent-title"]').text()).toContain('Listrik')
   })
 
   it('follows what is recorded meanwhile, and drops what is deleted from its details', async () => {
@@ -292,7 +300,7 @@ describe('HomePage', () => {
   })
 
   it('keeps the family out while the member holds no key yet', async () => {
-    const wrapper = mountHome(undefined, IN_FAMILY, true)
+    const wrapper = mountHome(undefined, IN_FAMILY, new FamilyKeyError({ reason: 'pending' }))
     await flushPromises()
 
     expect(wrapper.text()).toContain('Family data unavailable')
@@ -301,6 +309,22 @@ describe('HomePage', () => {
 
     await wrapper.get('[aria-label="Dismiss"]').trigger('click')
     expect(wrapper.text()).not.toContain('Family data unavailable')
+  })
+
+  it('shows what is personal when the family does not open, says so and tries again', async () => {
+    const wrapper = mountHome(undefined, IN_FAMILY, new Error('offline'))
+    await flushPromises()
+    expect(wrapper.text()).toContain("Couldn't open your family")
+    expect(wrapper.text()).toContain('−Rp 300.000')
+
+    Object.assign(family, fakeFamilyUseCases())
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === 'Retry')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain("Couldn't open your family")
+    expect(transactionUseCases.getFamilyTransactions).toHaveBeenCalled()
   })
 
   it('shows personal data only for a user who has no family', async () => {

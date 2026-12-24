@@ -4,6 +4,9 @@ import { FamilyInviteRepositoryImpl } from '../FamilyInviteRepositoryImpl'
 import { FamilyKeyRepositoryImpl } from '../FamilyKeyRepositoryImpl'
 import { FamilyMemberRepositoryImpl } from '../FamilyMemberRepositoryImpl'
 import { WalletRepositoryImpl } from '@/features/wallet/data/WalletRepositoryImpl'
+import { TransactionRepositoryImpl } from '@/features/transaction/data/TransactionRepositoryImpl'
+import type { TransactionDraft } from '@/features/transaction/domain/model/UserTransaction'
+import { FamilyEnvelopes } from '@/core/crypto/familyEnvelopes'
 import { familyKeyring } from '@/core/crypto/familyKeyring'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
 import { FamilyInviteError, type JoinedFamily } from '../../domain/model/familyInvites'
@@ -56,6 +59,35 @@ function as(person: Person) {
 
 /** The wallet repository of whoever is signed in. */
 const wallets = () => new WalletRepositoryImpl((id) => keys.openFamilyKey(id))
+
+/** The wallets and transactions of whoever is signed in, with the family wallets read. */
+async function books(walletsRead = true) {
+  const repository = wallets()
+  const list = () => repository.getFamilyWallets(familyId)
+  if (walletsRead) await list()
+  const transactions = new TransactionRepositoryImpl(
+    {
+      read: (id, family) => repository.readBalance(id, family),
+      stored: (id, revision) => repository.balanceStored(id, revision),
+    },
+    new FamilyEnvelopes((id) => keys.openFamilyKey(id)),
+  )
+  const read = () => transactions.getFamilyTransactions(familyId, '2026-01-01', '2026-12-31')
+  return { list, transactions, read }
+}
+
+const spending = (walletId: string, amount: number, notes: string): TransactionDraft => ({
+  id: crypto.randomUUID(),
+  walletId,
+  type: 'expense',
+  typeId: 'spending',
+  categoryId: 'food',
+  categoryName: 'Food',
+  subCategory: null,
+  amount,
+  notes,
+  date: '2026-12-24',
+})
 
 async function verify(person: Person) {
   const { safetyNumber } = await keys.memberSafetyNumber(person.id)
@@ -268,6 +300,50 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
     await expect(wallets().getFamilyWallets(familyId)).resolves.toMatchObject([
       { name: 'Dapur', balance: 0, unverified: false },
     ])
+  })
+
+  it('keeps one book in a shared wallet, whoever writes in it', async () => {
+    await utamiJoins()
+    as(orata)
+    const { id } = await wallets().createWallet('Uang Rumah', familyId)
+    await wallets().addMember(id, utami.id)
+    await (await books()).transactions.record(spending(id, 45_000, 'Warteg'))
+    expect(server.everything()).not.toMatch(/Warteg|45000/)
+
+    as(utami)
+    // Her transactions may arrive before her wallets do.
+    const hers = await books(false)
+    const [warteg] = await hers.read()
+    expect(warteg).toMatchObject({ amount: 45_000, notes: 'Warteg', recordedBy: orata.id })
+    await hers.transactions.update(warteg!, {
+      ...warteg!,
+      amount: 50_000,
+      notes: 'Warteg',
+    })
+    await hers.transactions.record(spending(id, 7_000, 'Es teh'))
+    await expect(hers.list()).resolves.toMatchObject([{ balance: -57_000 }])
+
+    // The key rotates: everything is sealed again, by Orata.
+    as(orata)
+    await keys.rotateFamilyKey(familyId, [utami.id])
+    as(utami)
+    const after = await books()
+    const [first, second] = await after.read()
+    expect(first).toMatchObject({ amount: 50_000, recordedBy: orata.id, unverified: false })
+    expect(second).toMatchObject({ amount: 7_000, notes: 'Es teh', recordedBy: utami.id })
+    await expect(after.transactions.remove(first!)).resolves.toBe(-7_000)
+
+    // The rotation sealed Utami's own entry again in Orata's name, whom this device then forgets.
+    localStorage.clear()
+    await expect(after.read()).resolves.toMatchObject([{ amount: null, unverified: true }])
+
+    // Nothing is built on the balance of someone whose number was never compared here.
+    as(orata)
+    const stranger = await books()
+    await expect(stranger.read()).resolves.toMatchObject([{ amount: 7_000, unverified: false }])
+    await expect(stranger.transactions.record(spending(id, 1, ''))).rejects.toMatchObject({
+      reason: 'unverified',
+    })
   })
 
   it('reads the family wallets again when the key rotates between the list and the key', async () => {

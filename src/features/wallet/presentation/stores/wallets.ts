@@ -21,7 +21,8 @@ export type FamilyWalletsStatus = WalletsStatus | 'locked'
  * The user's wallets from the backend, opened on this device, for every screen that shows wallets
  * (each calls `load`): the personal ones, and the family's that the user was added to. They are read
  * once per page load; a new wallet, a rename and sleep reach the backend first and then change this
- * list, so it stays right without a second read.
+ * list, so it stays right without a second read. Only the family's, which others change too, are read
+ * again (`refreshFamily`).
  */
 export const useWalletsStore = defineStore('wallets', () => {
   const session = useSessionStore()
@@ -136,6 +137,11 @@ export const useWalletsStore = defineStore('wallets', () => {
     return request
   }
 
+  /** Reads the family's wallets again, if they were read, for what other members did meanwhile. */
+  function refreshFamily(): Promise<void> {
+    return familyStatus.value === 'ready' ? loadFamily(true) : Promise.resolve()
+  }
+
   /**
    * Reads the wallets unless they are here or on their way. After an error it tries again. The promise
    * is the personal ones'; the family's follow on their own (`familyStatus`).
@@ -238,6 +244,7 @@ export const useWalletsStore = defineStore('wallets', () => {
     complete,
     shareWith,
     load,
+    refreshFamily,
     create,
     rename,
     setSleeping,

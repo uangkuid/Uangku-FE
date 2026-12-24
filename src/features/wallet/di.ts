@@ -31,7 +31,7 @@ export const walletUseCases = {
 
 /** What the transaction feature needs to keep a wallet's balance right. */
 export const walletBalances = {
-  read: (walletId: string) => walletRepository.readBalance(walletId),
+  read: (walletId: string, familyId?: string) => walletRepository.readBalance(walletId, familyId),
   stored: (walletId: string, revision: number) =>
     walletRepository.balanceStored(walletId, revision),
 }

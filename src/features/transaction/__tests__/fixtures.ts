@@ -14,6 +14,10 @@ export function userTransaction(id: string, fields: Partial<UserTransaction> = {
     notes: 'Warteg',
     date: '2025-01-01',
     revision: 1,
+    family: false,
+    recordedBy: 'u1',
+    recordedAt: '2025-01-01T08:00:00+07:00',
+    unverified: false,
     ...fields,
   } satisfies UserTransaction as UserTransaction
 }

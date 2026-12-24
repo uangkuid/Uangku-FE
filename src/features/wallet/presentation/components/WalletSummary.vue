@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
@@ -14,10 +14,14 @@ import {
   noFilters,
   useTransactionFiltersStore,
 } from '@/features/transaction/presentation/stores/transactionFilters'
-import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
+import {
+  useTransactionsStore,
+  type Source,
+} from '@/features/transaction/presentation/stores/transactions'
 import WalletBalanceCard from '@/features/wallet/presentation/components/WalletBalanceCard.vue'
 import WalletRecentTransactions from '@/features/wallet/presentation/components/WalletRecentTransactions.vue'
 import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { walletMonth } from '@/features/wallet/presentation/walletMonth'
 
 const props = defineProps<{ wallet: WalletAccount }>()
@@ -33,19 +37,34 @@ const transactions = useTransactionsStore()
 void useCategoriesStore().load()
 const details = useTransactionDetails()
 
+const sources = computed<Source[]>(() => [props.wallet.family ? 'family' : 'personal'])
 const recent = useRecentTransactions(
   () => today.value,
   6,
   (entry) => entry.walletId === props.wallet.id,
+  () => sources.value,
 )
-/** Null while this year is not read, and for a family wallet, whose transactions cannot be. */
+/** Null while this year is not read. */
 const month = computed(() =>
-  recent.yearStatus === 'ready' && !props.wallet.family
+  recent.yearStatus === 'ready'
     ? walletMonth(
         transactions.entries.filter((entry) => entry.walletId === props.wallet.id),
         today.value,
       )
     : null,
+)
+
+// Other members write in a family wallet too: what was read before is read again, quietly. That is the
+// whole wallet, since one that did not open may open now.
+const wallets = useWalletsStore()
+watch(
+  () => props.wallet.id,
+  () => {
+    if (!props.wallet.family) return
+    void transactions.refreshFamily()
+    void wallets.refreshFamily()
+  },
+  { immediate: true },
 )
 
 const filters = useTransactionFiltersStore()
@@ -67,11 +86,7 @@ function filterByWallet() {
         :spending="month?.spending ?? null"
       />
 
-      <OraCard
-        v-if="!wallet.family"
-        class="gap-5 pt-6 pr-8 pb-5 pl-7 max-sm:px-4"
-        aria-labelledby="asset-title"
-      >
+      <OraCard class="gap-5 pt-6 pr-8 pb-5 pl-7 max-sm:px-4" aria-labelledby="asset-title">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="flex flex-col gap-1">
             <h2 id="asset-title" class="text-title-large font-semibold">Asset Summary</h2>
@@ -117,7 +132,6 @@ function filterByWallet() {
     </div>
 
     <WalletRecentTransactions
-      v-if="!wallet.family"
       :transactions="recent.entries"
       :status="recent.status"
       :incomplete="recent.incomplete"
@@ -126,13 +140,6 @@ function filterByWallet() {
       @retry="recent.retry()"
       @see-all="filterByWallet"
     />
-    <!-- The backend lists only what the user recorded themself, not the other members' entries. -->
-    <OraCard v-else class="gap-1 px-6 py-6" aria-labelledby="last-title">
-      <h2 id="last-title" class="text-title-large font-semibold">Last Transactions</h2>
-      <p class="text-body-medium text-on-surface-variant">
-        Transactions in family wallets can't be shown here yet.
-      </p>
-    </OraCard>
 
     <TransactionDetails :details="details" :hidden="hidden" />
   </div>

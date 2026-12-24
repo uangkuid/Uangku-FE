@@ -10,6 +10,11 @@ export function getTransactionsUseCase(repository: TransactionRepository) {
     repository.getTransactions(from, to)
 }
 
+export function getFamilyTransactionsUseCase(repository: TransactionRepository) {
+  return (familyId: string, from: string, to: string): Promise<UserTransaction[]> =>
+    repository.getFamilyTransactions(familyId, from, to)
+}
+
 export function recordTransactionUseCase(repository: TransactionRepository) {
   return (draft: TransactionDraft): Promise<SavedTransaction> =>
     repository.record({ ...draft, notes: draft.notes.trim() })

@@ -63,7 +63,7 @@ export function accountKeys(): Promise<Keys> {
 const ICON =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
-const CATEGORIES = [
+export const CATEGORIES = [
   ...['Salary', 'Bonus', 'Investment', 'Other Income'].map((name) => ['Income', name]),
   ...[
     'Beauty',
@@ -134,7 +134,9 @@ function transactionRecord(fields: Fields & { category: string; type: string }) 
     ...rest,
     categories: { id: known.id, name: known.name, icon: null },
     transaction_type: { id: `type-${type}`, name: type },
-    wallet: { id: CASH_ID, name: 'sealed' },
+    wallet: { id: CASH_ID, name: 'sealed', family_id: null, key_version: null },
+    recorded_by: ACCOUNT.id,
+    created_at: '2026-12-01T09:00:00+07:00',
   } as Fields
 }
 
@@ -412,7 +414,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
             revision: 1,
             sub_categories: subCategoryRecord(body.sub_category_id),
           }),
-          wallet: { id: body.wallet, name: 'sealed' },
+          wallet: { id: body.wallet, name: 'sealed', family_id: null, key_version: null },
         })
         return reply(201, { id: body.transaction_id, revision: 1 })
       }

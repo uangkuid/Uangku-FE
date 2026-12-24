@@ -65,14 +65,18 @@ void categoryStore.load()
 
 const walletStore = useWalletsStore()
 void walletStore.load()
-/**
- * The wallets that can take a transaction: awake, and open on this device. A family wallet's
- * transactions are sealed with the family's key, which this form does not do yet.
- */
+/** The wallets that can take a transaction: awake, and open on this device. */
 const wallets = computed(() =>
-  walletStore.list.filter((item) => !item.sleeping && !item.unreadable && !item.family),
+  walletStore.list.filter((item) => !item.sleeping && !item.unreadable),
 )
-const hasFamilyWallets = computed(() => walletStore.list.some((item) => item.family))
+const personalPending = computed(() => ['idle', 'loading'].includes(walletStore.status))
+/** Of the personal and the family's wallets together: either may fail without hiding the other's. */
+const walletsStatus = computed(() => {
+  const { status: personal, familyStatus: shared } = walletStore
+  if (personalPending.value) return 'loading'
+  if (personal === 'error' || shared === 'error') return 'error'
+  return shared === 'loading' && !wallets.value.length ? 'loading' : 'ready'
+})
 
 const types: { value: CategoryType; label: string; glyph: string }[] = [
   { value: 'expense', label: 'Expense', glyph: '−' },
@@ -96,17 +100,18 @@ watch(
   () => session.user?.id,
   () => (category.value = undefined),
 )
-// The wallet the form was opened from, or else the oldest (the "Cash" of sign-up). The wallets may still be on their way, or one
-// may be put to sleep: the pick follows the list.
-const wallet = ref('')
-watch(
-  wallets,
-  (list) => {
-    if (list.some((item) => item.id === wallet.value)) return
-    wallet.value = (list.find((item) => item.id === props.walletId) ?? list[0])?.id ?? ''
+// The wallet the form was opened from, or else the oldest (the "Cash" of sign-up). The personal and the
+// family's wallets arrive apart, in any order, and one may be put to sleep: until the user picks one,
+// the form follows the list. A family's wallet is no default while the personal ones are on their way.
+const pickedWallet = ref<string>()
+const wallet = computed({
+  get: () => {
+    const known = (id?: string) => wallets.value.find((item) => item.id === id)
+    const first = wallets.value.find((item) => !item.family || !personalPending.value)
+    return (known(pickedWallet.value) ?? known(props.walletId) ?? first)?.id ?? ''
   },
-  { immediate: true },
-)
+  set: (id) => (pickedWallet.value = id),
+})
 const notes = ref(original?.notes ?? '')
 
 const dateChoice = ref<DateChoice>(original && original.date !== today ? 'pick' : 'today')
@@ -250,7 +255,14 @@ async function record(another: boolean) {
     if (!stored) tries.add(sent)
     // Only an answer was lost, and nothing else was ever sent: this very transaction is stored.
     if (!stored || tries.size !== 1 || !tries.has(sent)) throw error
-    transaction = { ...fields, revision: 1 }
+    transaction = {
+      ...fields,
+      revision: 1,
+      family: walletStore.find(fields.walletId)?.family ?? false,
+      recordedBy: session.user?.id ?? '',
+      recordedAt: new Date().toISOString(),
+      unverified: false,
+    }
   }
   if (!another) return emit('close')
   draftId = crypto.randomUUID()
@@ -426,18 +438,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           @more="categoriesOpen = true"
           @retry="categoryStore.load()"
         />
-        <div v-if="!original" class="flex flex-col gap-2">
-          <WalletPicker
-            v-model="wallet"
-            label="Wallet"
-            :wallets="wallets"
-            :status="walletStore.status"
-            @retry="walletStore.load()"
-          />
-          <span v-if="hasFamilyWallets" class="text-body-small text-on-surface-variant">
-            Family wallets can't take transactions here yet.
-          </span>
-        </div>
+        <WalletPicker
+          v-if="!original"
+          v-model="wallet"
+          label="Wallet"
+          :wallets="wallets"
+          :status="walletsStatus"
+          @retry="walletStore.load()"
+        />
 
         <div ref="dateSection" class="flex flex-col gap-2.5">
           <span class="text-title-small font-semibold">Date</span>

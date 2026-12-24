@@ -6,10 +6,15 @@ export interface SavedTransaction {
   balance: number
 }
 
-/** Writes are for personal wallets. They fail with `TransactionError` or the request's own error. */
+/** Writes seal to the family's key when the wallet is a family's. They fail with `TransactionError` or the request's own error. */
 export interface TransactionRepository {
-  /** What the user recorded from `from` to `to`, both days included, the latest first. */
+  /** What the user recorded in personal wallets from `from` to `to`, both days included, the latest first. */
   getTransactions(from: string, to: string): Promise<UserTransaction[]>
+
+  /**
+   * The same days in the wallets of the user's family that they were added to, whoever recorded it.
+   */
+  getFamilyTransactions(familyId: string, from: string, to: string): Promise<UserTransaction[]>
 
   record(draft: TransactionDraft): Promise<SavedTransaction>
 

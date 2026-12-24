@@ -5,21 +5,41 @@ import { ApiError } from '@/core/network/ApiError'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { user } from '@/features/category/__tests__/fixtures'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
-import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import type {
+  TransactionDraft,
+  UserTransaction,
+} from '@/features/transaction/domain/model/UserTransaction'
+import type { SavedTransaction } from '@/features/transaction/domain/TransactionRepository'
+import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
+import {
+  KEY_STATE,
+  MEMBERS,
+  fakeFamilyUseCases,
+} from '@/features/family/presentation/__tests__/fakeFamily'
+import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { scopesOf, useTransactionsStore } from '../transactions'
 
 const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  getFamilyTransactions:
+    vi.fn<(familyId: string, from: string, to: string) => Promise<UserTransaction[]>>(),
+  record: vi.fn<(draft: TransactionDraft) => Promise<SavedTransaction>>(),
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
 const readBalance = vi.hoisted(() => vi.fn<(id: string) => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
-  walletUseCases: { getWallets: async () => WALLETS, readBalance },
+  walletUseCases: {
+    getWallets: async () => WALLETS,
+    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
+    readBalance,
+  },
 }))
+const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => familyDi)
 
 const FIRST = userTransaction('t1', { date: '2025-01-01' })
 const LATER = userTransaction('t2', { date: '2025-03-01', type: 'income' })
@@ -227,5 +247,201 @@ describe('transactions store', () => {
     await expect(store.remove(FIRST)).rejects.toThrow('Failed to fetch')
     await flushPromises()
     expect(store.outOfDate).toBe(true)
+  })
+})
+
+describe('transactions store with a family', () => {
+  const shared = (id: string, fields: Partial<UserTransaction> = {}) =>
+    userTransaction(id, { walletId: 'w-family', family: true, date: '2025-02-01', ...fields })
+  const pending = () => new FamilyKeyError({ reason: 'pending' })
+
+  beforeEach(() => {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    useSessionStore().setFamily('orata', { id: 'f1', role: 'Member' })
+    uc.getFamilyTransactions.mockResolvedValue([shared('s1', { recordedBy: 'u2' })])
+  })
+
+  it('lists the family’s with the personal ones, each read once', async () => {
+    const store = useTransactionsStore()
+    await useWalletsStore().load()
+    await store.load([2025])
+    await store.load([2025])
+
+    expect(uc.getFamilyTransactions.mock.calls).toEqual([['f1', '2025-01-01', '2025-12-31']])
+    expect(ids()).toEqual(['t2', 's1', 't1'])
+    expect(store.find('s1')).toMatchObject({ family: true, wallet: 'Family Cash' })
+  })
+
+  it('orders a day by when each was recorded', async () => {
+    const day = { date: '2025-02-01' }
+    uc.getTransactions.mockResolvedValue([
+      userTransaction('late', { ...day, recordedAt: '2025-02-01T12:00:00+07:00' }),
+      userTransaction('early', { ...day, recordedAt: '2025-02-01T08:00:00+07:00' }),
+    ])
+    uc.getFamilyTransactions.mockResolvedValue([
+      shared('between', { recordedAt: '2025-02-01T03:00:00.000Z' }),
+    ])
+    await useTransactionsStore().load([2025])
+    expect(ids()).toEqual(['late', 'between', 'early'])
+  })
+
+  it('shows the personal ones while the family is locked, and the rest once it opens', async () => {
+    familyDi.familyKeyUseCases.openFamilyKey.mockRejectedValue(pending())
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('ready')
+    expect(uc.getFamilyTransactions).not.toHaveBeenCalled()
+    expect(ids()).toEqual(['t2', 't1'])
+
+    await useFamilyStore().unlockWithSecret('UANGKU-SECRET')
+    await flushPromises()
+    expect(ids()).toEqual(['t2', 's1', 't1'])
+  })
+
+  it('tells a family read that failed from the personal one, and tries only that again', async () => {
+    uc.getFamilyTransactions.mockRejectedValueOnce(new Error('offline'))
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('error')
+    expect(store.statusOf([2025], ['personal'])).toBe('ready')
+
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('ready')
+    expect(uc.getTransactions).toHaveBeenCalledOnce()
+  })
+
+  it('tries again when the family did not open, and by itself once it does', async () => {
+    familyDi.familyKeyUseCases.openFamilyKey
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('error')
+    expect(ids()).toEqual(['t2', 't1'])
+
+    await store.load([2025])
+    expect(store.statusOf([2025])).toBe('error')
+
+    await useFamilyStore().reload()
+    await flushPromises()
+    expect(store.statusOf([2025])).toBe('ready')
+    expect(ids()).toEqual(['t2', 's1', 't1'])
+    expect(uc.getTransactions).toHaveBeenCalledOnce()
+  })
+
+  it('says so when a change went through but the list could not be read after it', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    uc.remove.mockResolvedValue(1_900_000)
+    uc.getFamilyTransactions.mockRejectedValueOnce(new Error('offline'))
+    await store.remove(store.get('s1')!)
+    await flushPromises()
+    expect(store.outOfDate).toBe(true)
+
+    uc.getFamilyTransactions.mockResolvedValue([shared('theirs')])
+    await store.reconcile()
+    expect(store.outOfDate).toBe(false)
+    expect(ids()).toEqual(['t2', 'theirs', 't1'])
+  })
+
+  it('forgets the family’s when the family is left, also those still on their way', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getFamilyTransactions.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const refreshing = store.refreshFamily()
+
+    useSessionStore().setFamily('orata', null)
+    expect(ids()).toEqual(['t2', 't1'])
+    answer([shared('s1')])
+    await refreshing
+    expect(ids()).toEqual(['t2', 't1'])
+    expect(store.statusOf([2025])).toBe('ready')
+  })
+
+  it('reads the family’s again after a change there: others may have written too', async () => {
+    const store = useTransactionsStore()
+    await useWalletsStore().load()
+    await store.load([2025])
+    const saved = shared('s2', { recordedAt: '2025-02-01T09:00:00+07:00' })
+    uc.record.mockResolvedValue({ transaction: saved, balance: 1_900_000 })
+    uc.getFamilyTransactions.mockResolvedValue([saved, shared('s1'), shared('theirs')])
+
+    await store.record({ walletId: 'w-family' } as TransactionDraft)
+    expect(useWalletsStore().find('w-family')?.balance).toBe(1_900_000)
+    await flushPromises()
+    expect(ids()).toEqual(['t2', 's2', 's1', 'theirs', 't1'])
+    expect(uc.getTransactions).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the newer of two answers that cross', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getFamilyTransactions
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce([shared('new')])
+    const older = store.refreshFamily()
+    await store.refreshFamily()
+    answer([shared('old')])
+    await older
+    expect(ids()).toEqual(['t2', 'new', 't1'])
+  })
+
+  it('reads everything instead of also each year, once everything is here', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    await store.load(['all'])
+    uc.getFamilyTransactions.mockClear()
+    await store.refreshFamily()
+    expect(uc.getFamilyTransactions.mock.calls).toEqual([['f1', '1970-01-01', '9999-12-31']])
+  })
+
+  it.each([
+    ['a year', [2025], ['all']],
+    ['everything', ['all'], [2025]],
+  ] as const)('does not let an older answer for %s undo a newer one', async (_, first, second) => {
+    const store = useTransactionsStore()
+    let answer: (found: UserTransaction[]) => void = () => {}
+    uc.getFamilyTransactions
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue([])
+    const older = store.load([...first])
+    await flushPromises()
+    await store.load([...second])
+    answer([shared('deleted')])
+    await older
+    expect(ids()).toEqual(['t2', 't1'])
+    expect(store.statusOf([2025, 'all'])).toBe('ready')
+  })
+
+  it('only doubts the family’s after a failed change there', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    uc.remove.mockRejectedValue(new Error('offline'))
+    readBalance.mockResolvedValue(2_000_000)
+    await store.remove(store.get('s1')!).catch(() => {})
+    await flushPromises()
+    expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(2)
+    expect(uc.getTransactions).toHaveBeenCalledOnce()
+  })
+
+  it('reads again once a member is verified, or the key was rotated', async () => {
+    uc.getFamilyTransactions.mockResolvedValueOnce([
+      shared('s1', { amount: null, notes: null, unverified: true }),
+    ])
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.find('s1')).toMatchObject({ unverified: true, unreadable: true })
+
+    familyDi.familyMemberUseCases.getMembers.mockResolvedValueOnce([...MEMBERS])
+    await useFamilyStore().refreshMembers()
+    await flushPromises()
+    expect(store.find('s1')?.unverified).toBe(false)
+
+    familyDi.familyKeyUseCases.openFamilyKey.mockResolvedValue({ ...KEY_STATE, keyVersion: 2 })
+    await useFamilyStore().refresh()
+    await flushPromises()
+    expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(3)
   })
 })

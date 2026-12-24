@@ -7,6 +7,7 @@ import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, subCategory, user } from '@/features/category/__tests__/fixtures'
+import { fakeFamilyUseCases } from '@/features/family/presentation/__tests__/fakeFamily'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
@@ -23,6 +24,8 @@ import { useTransactionsStore } from '../../stores/transactions'
 import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 
+const familyDi = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
+vi.mock('@/features/family/di', () => familyDi)
 const useCases = vi.hoisted(() => ({
   getCategories: vi.fn<() => Promise<Category[]>>(),
   getSubCategories: vi.fn<(categoryId: string) => Promise<SubCategory[]>>(),
@@ -32,7 +35,12 @@ const getWallets = vi.hoisted(() => vi.fn<() => Promise<UserWallet[]>>())
 const setWalletSleeping = vi.hoisted(() => vi.fn<() => Promise<void>>())
 const readBalance = vi.hoisted(() => vi.fn<() => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
-  walletUseCases: { getWallets, setWalletSleeping, readBalance },
+  walletUseCases: {
+    getWallets,
+    getFamilyWallets: async () => WALLETS.filter((wallet) => wallet.family),
+    setWalletSleeping,
+    readBalance,
+  },
 }))
 const transactionUseCases = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
@@ -51,7 +59,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   transactionUseCases.getTransactions.mockResolvedValue([])
   transactionUseCases.record.mockImplementation(async ({ typeId: _typeId, ...draft }) => ({
-    transaction: { ...draft, revision: 1 },
+    transaction: { ...userTransaction(draft.id), ...draft },
     balance: 1_200_000,
   }))
   readBalance.mockResolvedValue(1_250_000)
@@ -108,6 +116,21 @@ async function pressEscape() {
 }
 
 describe('NewTransactionSheet', () => {
+  it('offers the family’s wallets while the personal ones cannot be read', async () => {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    useSessionStore().unlock({ ...user('u1'), family: { id: 'f1', role: 'Member' } })
+    getWallets
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(WALLETS.filter((wallet) => !wallet.family))
+    const wrapper = await mountForm()
+    expect(alerts(wrapper)).toEqual(["Couldn't load all your wallets"])
+    expect(button(wrapper, 'Family Cash').attributes('aria-pressed')).toBe('true')
+
+    await press(wrapper, 'Retry')
+    expect(alerts(wrapper)).toEqual([])
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+  })
+
   it.each([
     ['w-permata', 'Bank Permata'],
     // Asleep: it takes no transactions.
@@ -118,6 +141,24 @@ describe('NewTransactionSheet', () => {
     await flushPromises()
 
     expect(button(wrapper, name).attributes('aria-pressed')).toBe('true')
+  })
+
+  it('lets a family wallet be picked, but picks none itself, while the personal ones load', async () => {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    useSessionStore().unlock({ ...user('u1'), family: { id: 'f1', role: 'Member' } })
+    let answer: (wallets: UserWallet[]) => void = () => {}
+    getWallets.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountForm()
+    const family = () => button(wrapper, 'Family Cash').attributes('aria-pressed')
+    expect(wrapper.find('[aria-label="Loading wallet"]').exists()).toBe(true)
+    expect(family()).toBe('false')
+
+    await press(wrapper, 'Family Cash')
+    answer(WALLETS.filter((wallet) => !wallet.family))
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Loading wallet"]').exists()).toBe(false)
+    expect(family()).toBe('true')
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('false')
   })
 
   it('formats the amount as Rupiah digits and adds quick amounts', async () => {
@@ -172,10 +213,38 @@ describe('NewTransactionSheet', () => {
     const offered = wrapper.findAll('button[aria-pressed]').map((chip) => chip.text())
     expect(offered).toEqual(expect.arrayContaining(['Cash', 'Bank Permata']))
     expect(offered).not.toContain('Gopay')
-    // Its transactions need the family's key, which the form does not use yet.
-    expect(offered).not.toContain('Family Cash')
-    expect(wrapper.text()).toContain("Family wallets can't take transactions here yet.")
+    expect(offered).toContain('Family Cash')
     expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('starts with a personal wallet, also when the family ones are here first', async () => {
+    getWallets.mockResolvedValue(WALLETS.filter((item) => item.family))
+    const wrapper = await mountForm()
+    expect(button(wrapper, 'Family Cash').attributes('aria-pressed')).toBe('true')
+
+    const store = useWalletsStore()
+    store.list = [
+      ...store.list.map((item) => ({ ...item, id: 'w-cash', name: 'Cash', family: false })),
+      ...store.list,
+    ]
+    await flushPromises()
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('true')
+
+    // A wallet that was picked stays, whatever arrives.
+    await button(wrapper, 'Family Cash').trigger('click')
+    store.list = [...store.list]
+    await flushPromises()
+    expect(button(wrapper, 'Family Cash').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('records in a family wallet', async () => {
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await button(wrapper, 'Family Cash').trigger('click')
+    await press(wrapper, 'Save')
+    expect(transactionUseCases.record).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 'w-family' }),
+    )
   })
 
   it('picks another wallet when the one picked is put to sleep', async () => {

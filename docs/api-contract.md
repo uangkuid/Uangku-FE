@@ -875,14 +875,17 @@ bisa** mendekripsinya, dan nama member tidak disertakan (§7).
 | `per_page`                                                     |       | default 10, maksimum 100 (FE memakai 100)                      |
 | `page`                                                         |       | default 1                                                      |
 
-Hanya transaksi yang **dibuat oleh user ini** (§7).
+Tanpa `family_id`: hanya transaksi yang **dicatat user ini**, di semua wallet yang masih bisa ia akses.
+Dengan `family_id`: transaksi **semua anggota** di wallet family itu yang bisa diakses user. FE membaca
+keduanya terpisah dan membuang transaksi wallet family dari daftar yang pertama.
 
 ```json
 {
   "data": [
     {
       "id": "…",
-      "users": "<pembuat>",
+      "users": "<penulis terakhir>",
+      "recorded_by": "<pencatat, tetap walau diubah anggota lain>",
       "categories": { "id": "…", "name": "Food", "icon": "" },
       "transaction_type": { "id": "…", "name": "Spending" },
       "amount": "<envelope>",
@@ -890,7 +893,7 @@ Hanya transaksi yang **dibuat oleh user ini** (§7).
       "transaction_date": "2026-11-29",
       "revision": 1,
       "sub_categories": null,
-      "wallet": { "id": "…", "name": "<envelope>" },
+      "wallet": { "id": "…", "name": "<envelope>", "family_id": null, "key_version": null },
       "created_at": "2026-11-29T23:30:36+07:00",
       "updated_at": "…"
     }
@@ -899,6 +902,7 @@ Hanya transaksi yang **dibuat oleh user ini** (§7).
 }
 ```
 
+`wallet.family_id` dan `wallet.key_version` (versi family key envelope-nya) `null` untuk wallet personal.
 `sub_categories`: `null` atau `{ "id", "name" }`. Validasi tanggal gagal → `400` dengan `data` per field.
 
 #### `POST /transaction` — guard: wallet member (dari `wallet` di body)
@@ -915,9 +919,13 @@ Hanya transaksi yang **dibuat oleh user ini** (§7).
   "balance": "<envelope saldo SETELAH transaksi, untuk revisi snapshot berikutnya; wajib>",
   "transaction_date": "<YYYY-MM-DD, opsional; default hari ini WIB>",
   "sub_category_id": "<opsional>",
-  "family_id": "<opsional; harus family pemilik wallet>"
+  "family_id": "<opsional; harus family pemilik wallet>",
+  "key_version": "<wajib untuk wallet family; versi family key yang dipakai menyegel>"
 }
 ```
+
+Untuk wallet family, `POST`, `PUT`, dan `DELETE` wajib mengirim `key_version`: tanpa itu `400`, versi lama
+`409` + `data.key_version`, dan `423` selama rotasi berjalan.
 
 Response-nya juga memuat `revision: 1` dan `snapshot: { id, revision }` (snapshot yang baru dibuat).
 `201`. Perhatikan nama field di response berbeda dari request (`categories`, `note`, dan tidak ada
@@ -1078,8 +1086,11 @@ Lakukan di dalam lock `uangku-auth`.
 5. Kalau `400 "Snapshot not found or does not match…"`: ulangi dari langkah 1.
 6. Edit dan hapus: sama, dengan `PUT`/`DELETE` dan `snapshot_id` wajib.
 
-Di FE: `features/transaction/data/TransactionRepositoryImpl.ts` (paling banyak tiga percobaan). Hanya
-untuk wallet personal; wallet family belum.
+Wallet family sama, dengan semua envelope disegel ke public key family dan `key_version` di body. Kalau
+`409` + `data.key_version`, buka ulang family key lalu ulangi dari langkah 1. Saldo yang terakhir ditulis
+anggota yang belum diverifikasi tidak terbuka, jadi tidak ada transaksi yang bisa dibangun di atasnya.
+
+Di FE: `features/transaction/data/TransactionRepositoryImpl.ts` (paling banyak tiga percobaan).
 
 ### 5.6 Family
 
@@ -1181,8 +1192,9 @@ library kripto sebelum fiturnya bisa dibuat dengan benar. Bagian B cukup ditanga
    snapshot sudah ada, hasilnya `400` (snapshot tidak cocok).
 3. ✅ **Tidak ada tanggal transaksi.** Sudah ada `transaction_date` (§4.11). FE ini **membutuhkannya**:
    BE dengan field itu harus di-deploy lebih dulu.
-4. **`GET /transaction` hanya mengembalikan transaksi buatan user sendiri** (`where users = me`).
-   Di wallet family, anggota tidak melihat transaksi anggota lain.
+4. ✅ **`GET /transaction` hanya mengembalikan transaksi buatan user sendiri.** Sudah diperbaiki di BE:
+   dengan `family_id` isinya transaksi semua anggota (§4.11). FE ini **membutuhkannya**: BE dengan
+   perubahan itu harus di-deploy lebih dulu.
 5. **Daftar member wallet tidak menyertakan nama, dan email-nya ciphertext server.** Anggota family
    punya `display_name` tersegel (§5.6), yang kosong sampai anggota itu membuka key dan mengisinya.
 6. **`wrapped_private_key` dan `public_key` hanya ada di response `login`.** Untuk membuka kunci setelah

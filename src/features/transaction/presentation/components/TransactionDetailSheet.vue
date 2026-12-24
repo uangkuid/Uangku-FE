@@ -15,6 +15,10 @@ const props = defineProps<{
   sample?: boolean
   /** It did not open: it has no amount, and cannot be changed. */
   unreadable?: boolean
+  /** That is because the member who wrote it is not verified on this device. */
+  unverified?: boolean
+  /** Who recorded it, for a family wallet's. */
+  recordedBy?: string
   /** Masks the amount, as the screen behind it does. */
   hidden?: boolean
   /** The deletion is on its way. */
@@ -113,6 +117,10 @@ const rowClasses =
           <dt class="text-body-large">Date</dt>
           <dd class="text-title-small font-semibold">{{ formatLongDate(entry.date) }}</dd>
         </div>
+        <div v-if="recordedBy" :class="rowClasses">
+          <dt class="text-body-large">Recorded by</dt>
+          <dd class="min-w-0 truncate text-title-small font-semibold">{{ recordedBy }}</dd>
+        </div>
       </dl>
 
       <div class="flex flex-col gap-2">
@@ -137,7 +145,9 @@ const rowClasses =
           {{
             sample
               ? "Sample data: this isn't one of your transactions."
-              : "This transaction can't be changed here, because it didn't open with your keys."
+              : unverified
+                ? 'Verify the member who wrote this on the Family page to read and change it.'
+                : "This transaction can't be changed here, because it didn't open with your keys."
           }}
         </p>
         <div

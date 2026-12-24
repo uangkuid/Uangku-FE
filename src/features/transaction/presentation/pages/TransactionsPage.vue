@@ -81,6 +81,15 @@ const scopes = computed(() =>
 )
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
 const status = computed(() => transactions.statusOf(scopes.value))
+/** Only the family's are missing: the personal ones show all the same. */
+const familyFailed = computed(
+  () => status.value === 'error' && transactions.statusOf(scopes.value, ['personal']) === 'ready',
+)
+const failedText = computed(() =>
+  familyFailed.value
+    ? "Couldn't load your family's transactions"
+    : "Couldn't load your transactions",
+)
 
 const overline = computed(() => {
   const count = filtering.value ? results.value.length : inMonth.value.length
@@ -169,21 +178,21 @@ const emptyText = computed(() => {
         >
           <template v-if="status === 'error'">
             <span role="alert" class="text-body-medium text-on-surface-variant">
-              Couldn't load your transactions
+              {{ failedText }}
             </span>
             <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
           </template>
           <OraLoadingIndicator v-else label="Loading transactions" />
         </div>
         <FilteredTransactions
-          v-else-if="filtering"
+          v-if="filtering && (status === 'ready' || familyFailed)"
           :entries="results"
           :selected-id="details.entry?.id"
           @open="details.open($event.id)"
           @edit-filters="filter.open()"
         />
 
-        <div v-else class="flex flex-wrap items-start gap-6">
+        <div v-if="!filtering" class="flex flex-wrap items-start gap-6">
           <TransactionCalendar
             v-model:year="year"
             v-model:month="month"
@@ -255,7 +264,7 @@ const emptyText = computed(() => {
             >
               <template v-if="status === 'error'">
                 <span role="alert" class="text-body-medium text-on-surface-variant">
-                  Couldn't load your transactions
+                  {{ failedText }}
                 </span>
                 <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
               </template>

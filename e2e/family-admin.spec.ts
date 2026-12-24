@@ -1,6 +1,6 @@
 import { EnvelopeContextInput, UangkuCrypto } from '@uangku/core-crypto'
 import type { Page } from '@playwright/test'
-import { ACCOUNT, signIn, type FakeBackend } from './support/mockApi'
+import { ACCOUNT, CATEGORIES, isoToday, signIn, type FakeBackend } from './support/mockApi'
 import { test, expect } from './support/test'
 
 /**
@@ -31,6 +31,49 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
   let members: Member[] = []
   const wallets: (Body & { id: string; access: string[] })[] = []
   const staged = new Map<string, Body>()
+  const transactions: Body[] = []
+  const snapshots = new Map<string, { id: string; balance: unknown; revision: number }>()
+  const snapshot = (wallet: string, balance: unknown) => {
+    const revision = (snapshots.get(wallet)?.revision ?? 0) + 1
+    snapshots.set(wallet, { id: `snapshot-${revision}`, balance, revision })
+  }
+  /** A transaction as `GET /transaction` lists it. */
+  const listed = (item: Body) => {
+    const category = CATEGORIES.find(({ id }) => id === item.category)!
+    return {
+      ...item,
+      categories: { id: category.id, name: category.name, icon: null },
+      transaction_type: { id: 'type', name: category.transaction_types.name },
+      sub_categories: null,
+      wallet: { id: item.wallet, family_id: family.id, key_version: family.keyVersion },
+      created_at: '2026-12-20T10:00:00+07:00',
+    }
+  }
+  /** Utami spends Rp 30.000 from the first family wallet, on their own device. */
+  const utamiSpends = async (balance: string) => {
+    const wallet = wallets[0]!.id
+    const id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+    const seal = (table: string, record: string, field: string, revision: number, text: string) =>
+      library.sealEnvelope(
+        utami.session,
+        UTAMI,
+        family.publicKey,
+        new EnvelopeContextInput(table, record, field, wallet, revision),
+        text,
+      )
+    transactions.push({
+      id,
+      wallet,
+      category: CATEGORIES.find((item) => item.transaction_types.name === 'Spending')!.id,
+      amount: await seal('transactions', id, 'amount', 1, '30000'),
+      note: await seal('transactions', id, 'note', 1, 'Listrik'),
+      transaction_date: isoToday(),
+      revision: 1,
+      recorded_by: UTAMI,
+    })
+    const next = (snapshots.get(wallet)?.revision ?? 0) + 1
+    snapshot(wallet, await seal('wallet_snapshots', wallet, 'balance', next, balance))
+  }
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -46,6 +89,21 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
       })
     const list = (items: unknown[]) =>
       reply(items, { current_page: 1, total_data: items.length, total_page: 1 })
+
+    if (method === 'GET' && path === '/transaction' && url.searchParams.get('family_id')) {
+      return list(transactions.map(listed))
+    }
+    if (method === 'POST' && path === '/transaction' && body.family_id) {
+      transactions.push({
+        ...body,
+        id: body.transaction_id,
+        note: body.description,
+        revision: 1,
+        recorded_by: ACCOUNT.id,
+      })
+      snapshot(String(body.wallet), body.balance)
+      return reply(null)
+    }
 
     if (path === `/user/${UTAMI}/keys`) {
       return reply({
@@ -99,7 +157,7 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
     }
     if (shared) {
       const [, , action, revoke, userId] = wallet!
-      if (action === '/snapshot') return reply(null)
+      if (action === '/snapshot') return reply(snapshots.get(shared.id) ?? null)
       if (revoke) {
         shared.access = shared.access.filter((id) => id !== userId)
         return reply(null)
@@ -196,6 +254,21 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
               record('wallets', item.id, field, item.id, item.revision, item[field]),
             ),
           ),
+          ...transactions.flatMap((item) =>
+            ['amount', 'note'].map((field) =>
+              record(
+                'transactions',
+                String(item.id),
+                field,
+                String(item.wallet),
+                item.revision,
+                item[field],
+              ),
+            ),
+          ),
+          ...[...snapshots].map(([wallet, { balance, revision }]) =>
+            record('wallet_snapshots', wallet, 'balance', wallet, revision, balance),
+          ),
           ...members
             .filter((member) => member.name)
             .map((member) =>
@@ -231,6 +304,16 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
             )
           }
         }
+        for (const item of transactions) {
+          for (const field of ['amount', 'note']) {
+            apply(`transactions|${item.id}|${field}`, (envelope, revision) =>
+              Object.assign(item, { [field]: envelope, revision }),
+            )
+          }
+        }
+        for (const wallet of snapshots.keys()) {
+          apply(`wallet_snapshots|${wallet}|balance`, (balance) => snapshot(wallet, balance))
+        }
         for (const member of members) {
           apply(`family_members|${member.id}|display_name`, (name, revision) =>
             Object.assign(member, { name, revision }),
@@ -257,11 +340,12 @@ async function fakeFamily(page: Page, backend: FakeBackend) {
         return route.fallback()
     }
   })
+  return { utamiSpends }
 }
 
 test('shares a family wallet, removes a member, rotates the key and leaves', async ({ page }) => {
   const backend = await signIn(page, '/family/create')
-  await fakeFamily(page, backend)
+  const others = await fakeFamily(page, backend)
 
   await page.getByRole('textbox', { name: 'Name' }).fill('Oratakashi Family')
   await page.getByRole('button', { name: 'Create Family' }).click()
@@ -293,6 +377,36 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
   await page.getByRole('button', { name: 'Add 1' }).click()
   await expect(page.getByText('Members · 2')).toBeVisible()
 
+  // A transaction in it, and one that Utami makes meanwhile.
+  await page.getByRole('tab', { name: 'Summary' }).click()
+  await page.getByRole('button', { name: 'New transaction' }).first().click()
+  const form = page.getByRole('dialog', { name: 'New transaction' })
+  await expect(form.getByRole('button', { name: /Uang Rumah/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await form.getByRole('textbox', { name: 'Amount' }).fill('50000')
+  await form.getByRole('radio', { name: 'Food', exact: true }).click()
+  await form.getByRole('textbox', { name: 'Notes (optional)' }).fill('Sayur')
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(form).toBeHidden()
+  const latest = page.getByRole('region', { name: 'Last Transactions' })
+  await expect(latest.getByText('Sayur')).toBeVisible()
+  await others.utamiSpends('-80000')
+
+  await page.getByRole('link', { name: 'Family', exact: true }).first().click()
+  const top = page.getByRole('region', { name: 'Top transactions' })
+  await expect(top.getByText('Listrik')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Family balance' })).toContainText('Out Rp 80.000')
+  await expect(page.getByRole('region', { name: 'Family balance' })).toContainText('Rp -80.000')
+  await top.getByText('Listrik').click()
+  await expect(page.getByRole('dialog').getByText('Utami')).toBeVisible()
+  await page.getByRole('button', { name: 'Close detail' }).click()
+  await page.getByRole('link', { name: /Uang Rumah/ }).click()
+  await expect(latest.getByText('Listrik')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Balance' })).toContainText('80.000')
+
+  await page.getByRole('tab', { name: 'Member' }).click()
   await page.getByRole('button', { name: 'Remove Utami from this wallet' }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByText('Members · 1')).toBeVisible()
@@ -321,6 +435,9 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
   await page.getByRole('checkbox', { name: 'I stored my Family Secret Key somewhere safe' }).check()
   await page.getByRole('link', { name: 'Go to Family' }).click()
   await expect(page.getByText('Family · 1 member')).toBeVisible()
+  // Everything was sealed again, and still opens.
+  await expect(top.getByText('Sayur')).toBeVisible()
+  await expect(top.getByText('Listrik')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Keluarga Orata' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Edit family' }).click()

@@ -30,7 +30,7 @@ describe('getWalletsUseCase', () => {
       createWallet: async () => wallet('new', '2026-12-01'),
       renameWallet: async () => {},
       setWalletSleeping: async () => {},
-      readBalance: async () => ({ amount: 0, snapshotId: null, revision: 0 }),
+      readBalance: async () => ({ amount: 0, familyId: null, snapshotId: null, revision: 0 }),
       balanceStored: () => {},
     })
 

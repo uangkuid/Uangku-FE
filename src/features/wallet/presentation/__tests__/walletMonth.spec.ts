@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { toTransactionEntry } from '@/features/transaction/presentation/transactionEntry'
-import { walletMonth } from '../walletMonth'
+import { lastDays, walletMonth } from '../walletMonth'
 
 const entry = (id: string, fields: Partial<UserTransaction>) =>
   toTransactionEntry(userTransaction(id, fields))
@@ -49,5 +49,27 @@ describe('walletMonth', () => {
 
     expect(chart.max).toBe(max)
     expect(chart.ticks.map((tick) => tick.replace(/\s/g, ' '))).toEqual(ticks)
+  })
+})
+
+describe('lastDays', () => {
+  it('adds up the days before today, over the end of a month', () => {
+    const days = lastDays(
+      [
+        entry('a', { date: '2025-01-01', amount: 10 }),
+        entry('b', { date: '2024-12-31', type: 'income', amount: 30 }),
+        entry('c', { date: '2024-12-30', amount: 99 }),
+        entry('d', { date: '2025-01-03', amount: 99 }),
+      ],
+      '2025-01-02',
+      3,
+    )
+    expect(days).toMatchObject({ income: 30, spending: 10 })
+    expect(days.chart).toMatchObject({
+      days: ['31 Dec', '1 Jan', '2 Jan'],
+      income: [30, 30, 30],
+      spending: [0, 10, 10],
+      initialDay: 2,
+    })
   })
 })
