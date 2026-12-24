@@ -69,10 +69,11 @@ void walletStore.load()
 const wallets = computed(() =>
   walletStore.list.filter((item) => !item.sleeping && !item.unreadable),
 )
+const personalPending = computed(() => ['idle', 'loading'].includes(walletStore.status))
 /** Of the personal and the family's wallets together: either may fail without hiding the other's. */
 const walletsStatus = computed(() => {
   const { status: personal, familyStatus: shared } = walletStore
-  if (personal === 'idle' || personal === 'loading') return 'loading'
+  if (personalPending.value) return 'loading'
   if (personal === 'error' || shared === 'error') return 'error'
   return shared === 'loading' && !wallets.value.length ? 'loading' : 'ready'
 })
@@ -101,12 +102,13 @@ watch(
 )
 // The wallet the form was opened from, or else the oldest (the "Cash" of sign-up). The personal and the
 // family's wallets arrive apart, in any order, and one may be put to sleep: until the user picks one,
-// the form follows the list.
+// the form follows the list. A family's wallet is no default while the personal ones are on their way.
 const pickedWallet = ref<string>()
 const wallet = computed({
   get: () => {
     const known = (id?: string) => wallets.value.find((item) => item.id === id)
-    return (known(pickedWallet.value) ?? known(props.walletId) ?? wallets.value[0])?.id ?? ''
+    const first = wallets.value.find((item) => !item.family || !personalPending.value)
+    return (known(pickedWallet.value) ?? known(props.walletId) ?? first)?.id ?? ''
   },
   set: (id) => (pickedWallet.value = id),
 })

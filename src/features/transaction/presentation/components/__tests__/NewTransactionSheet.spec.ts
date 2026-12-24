@@ -143,6 +143,24 @@ describe('NewTransactionSheet', () => {
     expect(button(wrapper, name).attributes('aria-pressed')).toBe('true')
   })
 
+  it('lets a family wallet be picked, but picks none itself, while the personal ones load', async () => {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    useSessionStore().unlock({ ...user('u1'), family: { id: 'f1', role: 'Member' } })
+    let answer: (wallets: UserWallet[]) => void = () => {}
+    getWallets.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountForm()
+    const family = () => button(wrapper, 'Family Cash').attributes('aria-pressed')
+    expect(wrapper.find('[aria-label="Loading wallet"]').exists()).toBe(true)
+    expect(family()).toBe('false')
+
+    await press(wrapper, 'Family Cash')
+    answer(WALLETS.filter((wallet) => !wallet.family))
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Loading wallet"]').exists()).toBe(false)
+    expect(family()).toBe('true')
+    expect(button(wrapper, 'Cash').attributes('aria-pressed')).toBe('false')
+  })
+
   it('formats the amount as Rupiah digits and adds quick amounts', async () => {
     const wrapper = await mountForm()
 
