@@ -483,11 +483,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       </form>
 
       <template #footer>
+        <!--
+          Save and Cancel slide away under the sheet's edge while the calendar is open, so a tap meant
+          for a day or its Confirm cannot save.
+        -->
         <footer
-          class="relative flex items-center justify-between gap-3 bg-surface-container px-6 pt-4 pb-6"
+          class="relative grid bg-surface-container px-6 [transition:grid-template-rows_var(--motion-default-spatial)]"
+          :class="pickerOpen ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'"
         >
           <OraSnackbar
             v-if="saved"
+            v-show="!pickerOpen"
             action="Undo"
             class="absolute inset-x-6 bottom-full"
             @action="undo"
@@ -497,29 +503,41 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           </OraSnackbar>
           <p
             v-if="failure"
+            v-show="!pickerOpen"
             role="alert"
             class="absolute inset-x-6 bottom-full rounded-corner-lg bg-error-container px-4 py-3 text-body-medium font-semibold text-on-error-container"
           >
             {{ failure }}
           </p>
-          <OraButton variant="text" size="m" class="text-error!" :disabled="saving" @click="close">
-            Cancel
-          </OraButton>
-          <OraButton v-if="original" size="m" :disabled="saving" @click="save()">
-            <IconCheck />
-            {{ saving ? 'Saving…' : 'Save changes' }}
-          </OraButton>
-          <OraSplitButton
-            v-else
-            :label="saving ? 'Saving…' : 'Save'"
-            menu-label="More save options"
-            :items="saveOptions"
-            :disabled="saving"
-            @click="save()"
-            @select="save(true)"
-          >
-            <template #icon><IconCheck /></template>
-          </OraSplitButton>
+          <!-- Not clipped here: the save menu opens above the footer. -->
+          <div class="min-h-0" data-testid="form-actions" :inert="pickerOpen || undefined">
+            <div class="flex items-center justify-between gap-3 pt-4 pb-6">
+              <OraButton
+                variant="text"
+                size="m"
+                class="text-error!"
+                :disabled="saving"
+                @click="close"
+              >
+                Cancel
+              </OraButton>
+              <OraButton v-if="original" size="m" :disabled="saving" @click="save()">
+                <IconCheck />
+                {{ saving ? 'Saving…' : 'Save changes' }}
+              </OraButton>
+              <OraSplitButton
+                v-else
+                :label="saving ? 'Saving…' : 'Save'"
+                menu-label="More save options"
+                :items="saveOptions"
+                :disabled="saving"
+                @click="save()"
+                @select="save(true)"
+              >
+                <template #icon><IconCheck /></template>
+              </OraSplitButton>
+            </div>
+          </div>
         </footer>
       </template>
     </OraSheet>
