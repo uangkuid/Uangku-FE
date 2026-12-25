@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { toTransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { buildReport, changeOf, chartMax, largestRise, reportSpan } from '../report'
@@ -32,6 +32,21 @@ describe('buildReport', () => {
       { key: 'Bills', amount: 100, percent: 25 },
     ])
     expect(rows.income.category).toMatchObject([{ key: 'Salary', amount: 1000, percent: 100 }])
+  })
+
+  it('leaves transfers out of every figure', () => {
+    const { out, in: into } = transfer('x', { date: '2026-12-02' })
+    const earlier = transfer('y', { date: '2026-11-02' }).out
+    const { totals, rows, biggest, before, trend } = report([
+      ...[out, into, earlier].map((side) => toTransactionEntry(side)),
+      spent('a', '2026-12-02', 10),
+    ])
+    expect(totals).toEqual({ income: 0, expense: 10, net: -10 })
+    expect(rows.expense.wallet).toHaveLength(1)
+    expect(rows.income.wallet).toEqual([])
+    expect(biggest.map(({ id }) => id)).toEqual(['a'])
+    expect(before.totals).toBeNull()
+    expect(trend.points.reduce((sum, { expense }) => sum + expense, 0)).toBe(10)
   })
 
   it('groups by wallet and by who recorded it', () => {

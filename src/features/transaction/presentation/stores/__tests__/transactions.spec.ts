@@ -4,12 +4,16 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ApiError } from '@/core/network/ApiError'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { user } from '@/features/category/__tests__/fixtures'
-import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type {
   TransactionDraft,
+  TransferDraft,
   UserTransaction,
 } from '@/features/transaction/domain/model/UserTransaction'
-import type { SavedTransaction } from '@/features/transaction/domain/TransactionRepository'
+import type {
+  SavedTransaction,
+  SavedTransfer,
+} from '@/features/transaction/domain/TransactionRepository'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import {
   KEY_STATE,
@@ -27,6 +31,9 @@ const uc = vi.hoisted(() => ({
     vi.fn<(familyId: string, from: string, to: string) => Promise<UserTransaction[]>>(),
   record: vi.fn<(draft: TransactionDraft) => Promise<SavedTransaction>>(),
   remove: vi.fn<() => Promise<number>>(),
+  recordTransfer: vi.fn<(draft: TransferDraft) => Promise<SavedTransfer>>(),
+  updateTransfer: vi.fn<() => Promise<SavedTransfer>>(),
+  removeTransfer: vi.fn<() => Promise<{ out: number; in: number }>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
@@ -74,7 +81,11 @@ describe('transactions store', () => {
     expect(ids()).toEqual(['t2', 't1'])
     expect(store.find('t1')).toMatchObject({ wallet: 'Cash', amount: -45_000 })
     expect(store.find('t2')?.amount).toBe(45_000)
-    expect(store.activityOn('2025-01-01')).toEqual({ income: false, expense: true })
+    expect(store.activityOn('2025-01-01')).toEqual({
+      income: false,
+      expense: true,
+      transfer: false,
+    })
     expect(store.years).toContain(2025)
   })
 
@@ -443,5 +454,180 @@ describe('transactions store with a family', () => {
     await useFamilyStore().refresh()
     await flushPromises()
     expect(uc.getFamilyTransactions).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('transfers in the store', () => {
+  const PERSONAL = transfer('x')
+  /** From the user's own Cash to the family's. */
+  const MIXED = transfer('m', {}, { walletId: 'w-family', family: true })
+  const draftOf = ({ out, in: into }: typeof PERSONAL) =>
+    ({ out: { walletId: out.walletId }, in: { walletId: into.walletId } }) as TransferDraft
+  const savedOf = ({ out, in: into }: typeof PERSONAL, left: number, reached: number) => ({
+    out: { transaction: out, balance: left },
+    in: { transaction: into, balance: reached },
+  })
+  const balance = (id: string) => useWalletsStore().find(id)?.balance
+
+  async function withFamily() {
+    Object.assign(familyDi, fakeFamilyUseCases())
+    useSessionStore().setFamily('orata', { id: 'f1', role: 'Member' })
+    uc.getTransactions.mockResolvedValue([MIXED.out])
+    uc.getFamilyTransactions.mockResolvedValue([MIXED.in])
+    await useWalletsStore().load()
+    const store = useTransactionsStore()
+    await store.load([2025])
+    return store
+  }
+
+  it('lists both sides, and sets both balances, of a new one', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    uc.recordTransfer.mockResolvedValue(savedOf(PERSONAL, 11, 22))
+
+    expect(await store.recordTransfer(draftOf(PERSONAL))).toEqual(PERSONAL)
+
+    expect(ids()).toEqual(expect.arrayContaining(['x-out', 'x-in', 't1', 't2']))
+    expect([balance('w-cash'), balance('w-permata')]).toEqual([11, 22])
+    expect(readBalance).not.toHaveBeenCalled()
+    expect(store.find('x-out')).toMatchObject({ amount: -100_000, unreadable: false })
+    expect(store.find('x-in')?.amount).toBe(100_000)
+    const route = { from: { wallet: 'Cash' }, to: { wallet: 'Bank Permata' } }
+    expect(store.find('x-out')?.transfer).toMatchObject(route)
+    expect(store.find('x-in')?.transfer).toMatchObject(route)
+    // It is neither income nor an expense.
+    uc.getTransactions.mockResolvedValue([PERSONAL.out, PERSONAL.in])
+    await store.load([2024, 'all'])
+    expect(store.activityOn('2025-01-01')).toEqual({
+      income: false,
+      expense: false,
+      transfer: true,
+    })
+  })
+
+  it('changes and deletes both sides, found from either', async () => {
+    uc.getTransactions.mockResolvedValue([PERSONAL.out, PERSONAL.in])
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.getTransfer('x-out')).toEqual(PERSONAL)
+    expect(store.getTransfer('x-in')).toEqual(PERSONAL)
+
+    const changed = transfer('x', { amount: 5, revision: 2 })
+    uc.updateTransfer.mockResolvedValue(savedOf(changed, 1, 2))
+    await store.updateTransfer(PERSONAL, { amount: 5, notes: '', date: '2025-01-01' })
+    expect(store.getTransfer('x-in')).toEqual(changed)
+    expect([balance('w-cash'), balance('w-permata')]).toEqual([1, 2])
+
+    uc.removeTransfer.mockResolvedValue({ out: 3, in: 4 })
+    await store.removeTransfer(changed)
+    expect(ids()).toEqual([])
+    expect([balance('w-cash'), balance('w-permata')]).toEqual([3, 4])
+  })
+
+  it.each([
+    [
+      'is out of reach',
+      [{ ...PERSONAL.out, transfer: { ...PERSONAL.out.transfer!, counterpart: null } }],
+    ],
+    ['is not on the list', [PERSONAL.out]],
+    ['did not open', [PERSONAL.out, { ...PERSONAL.in, amount: null, notes: null }]],
+  ])('offers no transfer to change when the other side %s', async (_, found) => {
+    uc.getTransactions.mockResolvedValue(found)
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.getTransfer('x-out')).toBeNull()
+  })
+
+  it('has no transfer for an ordinary transaction', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    expect(store.getTransfer('t1')).toBeNull()
+  })
+
+  it('reads both wallets and the list again after a failure', async () => {
+    uc.getTransactions.mockResolvedValue([PERSONAL.out, PERSONAL.in])
+    const store = useTransactionsStore()
+    await store.load([2025])
+    // The deletion went through, but its answer was lost.
+    uc.removeTransfer.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+    uc.getTransactions.mockResolvedValue([])
+    readBalance.mockImplementation(async (id) => (id === 'w-cash' ? 7 : 8))
+
+    await expect(store.removeTransfer(PERSONAL)).rejects.toThrow('Failed to fetch')
+    await flushPromises()
+
+    expect(ids()).toEqual([])
+    expect([balance('w-cash'), balance('w-permata')]).toEqual([7, 8])
+    expect(store.outOfDate).toBe(false)
+  })
+
+  it('says so when one of the two balances cannot be read after a failure', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    uc.recordTransfer.mockRejectedValue(new ApiError(0, 'Failed to fetch'))
+    readBalance.mockImplementation((id) =>
+      id === 'w-cash' ? Promise.resolve(7) : Promise.reject(new Error('offline')),
+    )
+    await expect(store.recordTransfer(draftOf(PERSONAL))).rejects.toThrow('Failed to fetch')
+    await flushPromises()
+    expect(store.outOfDate).toBe(true)
+  })
+
+  it('reads again only the wallet that another change overtook', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answer: (saved: SavedTransfer) => void = () => {}
+    uc.recordTransfer.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    uc.remove.mockResolvedValue(50)
+    readBalance.mockResolvedValue(40)
+
+    const sending = store.recordTransfer(draftOf(PERSONAL))
+    await store.remove(FIRST)
+    // From before the deletion in the Cash wallet.
+    answer(savedOf(PERSONAL, 99, 22))
+    await sending
+    await flushPromises()
+
+    expect(readBalance.mock.calls).toEqual([['w-cash']])
+    expect([balance('w-cash'), balance('w-permata')]).toEqual([40, 22])
+  })
+
+  it('reads only the family’s list again after one between a personal and a family wallet', async () => {
+    const store = await withFamily()
+    expect(store.getTransfer('m-in')).toEqual(MIXED)
+    uc.getTransactions.mockClear()
+    uc.getFamilyTransactions.mockClear()
+    uc.updateTransfer.mockResolvedValue(savedOf(MIXED, 1, 2))
+    await store.updateTransfer(MIXED, { amount: 5, notes: '', date: '2025-01-01' })
+    await flushPromises()
+    expect(uc.getFamilyTransactions).toHaveBeenCalledOnce()
+    expect(uc.getTransactions).not.toHaveBeenCalled()
+    expect([balance('w-cash'), balance('w-family')]).toEqual([1, 2])
+  })
+
+  it('still applies the personal side when the family was left meanwhile', async () => {
+    const store = await withFamily()
+    let answer: (balances: { out: number; in: number }) => void = () => {}
+    uc.removeTransfer.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const sending = store.removeTransfer(MIXED)
+    useSessionStore().setFamily('orata', null)
+    answer({ out: 1, in: 2 })
+    await sending
+    expect(ids()).toEqual([])
+    expect(balance('w-cash')).toBe(1)
+    expect(store.outOfDate).toBe(false)
+  })
+
+  it('applies nothing once the account changed', async () => {
+    const store = useTransactionsStore()
+    await store.load([2025])
+    let answer: (saved: SavedTransfer) => void = () => {}
+    uc.recordTransfer.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const sending = store.recordTransfer(draftOf(PERSONAL))
+    useSessionStore().clear()
+    answer(savedOf(PERSONAL, 1, 2))
+    await sending
+    expect(ids()).toEqual([])
+    expect(readBalance).not.toHaveBeenCalled()
   })
 })

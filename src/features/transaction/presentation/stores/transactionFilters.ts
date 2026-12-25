@@ -1,12 +1,12 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { CategoryType } from '@/core/model'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
+import type { TransactionKind } from '@/features/transaction/domain/model/UserTransaction'
 import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { formatShortDate, type IsoDate } from '@/core/common/date'
 
-export type FilterType = CategoryType
+export type FilterType = TransactionKind
 
 export interface TransactionFilters {
   from?: IsoDate
@@ -24,6 +24,7 @@ export type FilterGroup = 'date' | 'types' | 'wallets' | 'categories'
 export const filterTypes: { value: FilterType; label: string }[] = [
   { value: 'income', label: 'Income' },
   { value: 'expense', label: 'Expense' },
+  { value: 'transfer', label: 'Transfer' },
 ]
 
 export function noFilters(): TransactionFilters {
@@ -129,7 +130,9 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
   function matchesSearch(entry: TransactionEntry) {
     const query = search.value.trim().toLowerCase()
     if (!query) return true
-    return [entry.categoryName, entry.subCategoryName, entry.notes, entry.wallet]
+    const { transfer } = entry
+    const wallets = transfer ? [transfer.from.wallet, transfer.to.wallet] : [entry.wallet]
+    return [entry.categoryName, entry.subCategoryName, entry.notes, ...wallets]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
@@ -140,9 +143,8 @@ export const useTransactionFiltersStore = defineStore('transactionFilters', () =
     const { from, to, types, categories } = applied.value
     const active = new Set(chips.value.map((chip) => chip.group))
     if (from && (entry.date < from || entry.date > (to ?? from))) return false
-    if (active.has('types') && (!entry.type || !types.includes(entry.type))) {
-      return false
-    }
+    const kind = entry.transfer ? 'transfer' : entry.type
+    if (active.has('types') && (!kind || !types.includes(kind))) return false
     if (active.has('wallets') && !applied.value.wallets.includes(entry.walletId)) return false
     if (active.has('categories') && !categories.includes(entry.categoryName)) return false
     return matchesSearch(entry)

@@ -7,7 +7,8 @@ import { useCategoriesStore } from '@/features/category/presentation/stores/cate
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
-import { ledger } from '@/features/transaction/__tests__/fixtures'
+import { ledger, transfer } from '@/features/transaction/__tests__/fixtures'
+import { toTransactionEntry } from '../../transactionEntry'
 import {
   describeSelection,
   filterTypes,
@@ -146,6 +147,24 @@ describe('transaction filters', () => {
 
     expect(filters.matches(locked)).toBe(false)
     expect(filters.matches(ledger[0]!)).toBe(true)
+  })
+
+  it('tells transfers from income and expenses, and finds them by either wallet', () => {
+    const filters = useTransactionFiltersStore()
+    const side = toTransactionEntry(transfer('x').out, { name: 'Cash' } as never, undefined, {
+      name: 'Bank Permata',
+    } as never)
+
+    filters.apply({ ...noFilters(), types: ['transfer'] })
+    expect(matching()).toEqual([])
+    expect(filters.matches(side)).toBe(true)
+    filters.apply({ ...noFilters(), types: ['income', 'expense'] })
+    expect(matching()).toHaveLength(ledger.length)
+    expect(filters.matches(side)).toBe(false)
+
+    filters.clear()
+    filters.search = 'permata'
+    expect(filters.matches(side)).toBe(true)
   })
 
   it('drops one group at a time and searches the text', () => {

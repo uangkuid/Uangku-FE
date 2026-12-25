@@ -1,9 +1,17 @@
 import type {
   TransactionChanges,
   TransactionDraft,
+  Transfer,
+  TransferChanges,
+  TransferDirection,
+  TransferDraft,
   UserTransaction,
 } from '../model/UserTransaction'
-import type { SavedTransaction, TransactionRepository } from '../TransactionRepository'
+import type {
+  SavedTransaction,
+  SavedTransfer,
+  TransactionRepository,
+} from '../TransactionRepository'
 
 export function getTransactionsUseCase(repository: TransactionRepository) {
   return (from: string, to: string): Promise<UserTransaction[]> =>
@@ -27,4 +35,19 @@ export function updateTransactionUseCase(repository: TransactionRepository) {
 
 export function removeTransactionUseCase(repository: TransactionRepository) {
   return (stored: UserTransaction): Promise<number> => repository.remove(stored)
+}
+
+export function recordTransferUseCase(repository: TransactionRepository) {
+  return (draft: TransferDraft): Promise<SavedTransfer> =>
+    repository.recordTransfer({ ...draft, notes: draft.notes.trim() })
+}
+
+export function updateTransferUseCase(repository: TransactionRepository) {
+  return (stored: Transfer, changes: TransferChanges): Promise<SavedTransfer> =>
+    repository.updateTransfer(stored, { ...changes, notes: changes.notes.trim() })
+}
+
+export function removeTransferUseCase(repository: TransactionRepository) {
+  return (stored: Transfer): Promise<Record<TransferDirection, number>> =>
+    repository.removeTransfer(stored)
 }

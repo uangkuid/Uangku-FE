@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatRupiah } from '@/core/common/rupiah'
-import { uncountedText } from '@/features/transaction/presentation/transactionEntry'
+import {
+  counted,
+  uncountedText,
+  type TransactionEntry,
+} from '@/features/transaction/presentation/transactionEntry'
 
-const props = defineProps<{ entries: { amount: number; unreadable: boolean }[] }>()
+const props = defineProps<{
+  entries: Pick<TransactionEntry, 'amount' | 'transfer' | 'unreadable'>[]
+}>()
+
+const totalled = computed(() => counted(props.entries))
 
 const income = computed(() =>
-  props.entries.reduce((sum, entry) => sum + Math.max(entry.amount, 0), 0),
+  totalled.value.reduce((sum, entry) => sum + Math.max(entry.amount, 0), 0),
 )
 const spending = computed(() =>
-  props.entries.reduce((sum, entry) => sum - Math.min(entry.amount, 0), 0),
+  totalled.value.reduce((sum, entry) => sum - Math.min(entry.amount, 0), 0),
 )
-const uncounted = computed(() => uncountedText(props.entries))
+const uncounted = computed(() => uncountedText(totalled.value))
 </script>
 
 <!-- What came in and went out over the listed transactions. -->

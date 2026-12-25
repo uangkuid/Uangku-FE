@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
 import IconArrowUp from '@/core/designsystem/icons/IconArrowUp.vue'
+import IconSwap from '@/core/designsystem/icons/IconSwap.vue'
 import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
@@ -15,6 +16,8 @@ const props = defineProps<{
   unreadable?: boolean
   /** That is because the member who wrote it is not verified on this device. */
   unverified?: boolean
+  /** Why it cannot be changed although it opened; empty when it can. */
+  locked?: string
   /** Who recorded it, for a family wallet's. */
   recordedBy?: string
   /** Masks the amount, as the screen behind it does. */
@@ -33,7 +36,39 @@ const emit = defineEmits<{
 }>()
 
 const isIncome = computed(() => props.entry.amount > 0)
-const typeName = computed(() => (isIncome.value ? 'Income' : 'Expense'))
+const kind = computed(() =>
+  props.entry.transfer ? 'transfer' : isIncome.value ? 'income' : 'expense',
+)
+const looks = {
+  income: {
+    name: 'Income',
+    shape: 'text-success-container',
+    amount: 'text-success',
+    chip: 'bg-success-container text-on-success-container',
+  },
+  expense: {
+    name: 'Expense',
+    shape: 'text-error-container',
+    amount: 'text-error',
+    chip: 'bg-error-container text-on-error-container',
+  },
+  transfer: {
+    name: 'Transfer',
+    shape: 'text-primary-container',
+    amount: 'text-primary',
+    chip: 'bg-primary-container text-on-primary-container',
+  },
+}
+const look = computed(() => looks[kind.value])
+/** Its wallet, or both of a transfer's. */
+const wallets = computed(() => {
+  const { transfer, wallet, family } = props.entry
+  if (!transfer) return [{ label: 'Wallet', wallet, family }]
+  return [
+    { label: 'From wallet', ...transfer.from },
+    { label: 'To wallet', ...transfer.to },
+  ]
+})
 const amount = computed(() =>
   props.hidden ? '••••••' : formatDigits(Math.abs(props.entry.amount)),
 )
@@ -67,15 +102,19 @@ const rowClasses =
       >
         <ShapeScallop
           class="absolute -top-17.5 -right-17.5 size-45 opacity-50"
-          :class="isIncome ? 'text-success-container' : 'text-error-container'"
+          :class="look.shape"
         />
         <span class="relative text-title-small font-semibold">Rp</span>
         <div
           class="relative flex items-baseline justify-between gap-3 font-display text-display-medium font-bold"
-          :class="isIncome ? 'text-success' : 'text-error'"
+          :class="look.amount"
         >
-          <span aria-hidden="true">{{ isIncome ? '+' : '−' }}</span>
-          <span class="sr-only">{{ isIncome ? 'plus' : 'minus' }} Rp</span>
+          <span aria-hidden="true">
+            {{ { income: '+', expense: '−', transfer: '' }[kind] }}
+          </span>
+          <span class="sr-only">
+            {{ { income: 'plus', expense: 'minus', transfer: '' }[kind] }} Rp
+          </span>
           <span class="tracking-[-0.5px] tabular-nums">{{ amount }}</span>
         </div>
       </div>
@@ -85,27 +124,24 @@ const rowClasses =
           <dt class="text-body-large">Type</dt>
           <dd
             class="inline-flex h-8 items-center gap-1.5 rounded-full pr-3 pl-2 text-label-large"
-            :class="
-              isIncome
-                ? 'bg-success-container text-on-success-container'
-                : 'bg-error-container text-on-error-container'
-            "
+            :class="look.chip"
           >
-            <IconArrowUp class="size-4.5" :class="isIncome && 'rotate-180'" />
-            {{ typeName }}
+            <IconSwap v-if="kind === 'transfer'" class="size-4.5 rotate-90" />
+            <IconArrowUp v-else class="size-4.5" :class="isIncome && 'rotate-180'" />
+            {{ look.name }}
           </dd>
         </div>
-        <div :class="rowClasses">
-          <dt class="text-body-large">Wallet</dt>
+        <div v-for="end in wallets" :key="end.label" :class="rowClasses">
+          <dt class="flex-none text-body-large">{{ end.label }}</dt>
           <dd
             class="inline-flex h-10 items-center gap-2.5 rounded-field border border-outline-variant bg-surface pl-3.5 text-label-large"
-            :class="entry.family ? 'pr-1.5' : 'pr-3.5'"
+            :class="end.family ? 'pr-1.5' : 'pr-3.5'"
           >
-            {{ entry.wallet }}
-            <FamilyIcon v-if="entry.family" />
+            {{ end.wallet }}
+            <FamilyIcon v-if="end.family" />
           </dd>
         </div>
-        <div :class="rowClasses">
+        <div v-if="kind !== 'transfer'" :class="rowClasses">
           <dt class="text-body-large">Category</dt>
           <dd class="text-title-small font-semibold">
             {{ [entry.categoryName, entry.subCategoryName].filter(Boolean).join(' · ') }}
@@ -137,13 +173,15 @@ const rowClasses =
           {{ failure }}
         </p>
         <p
-          v-if="unreadable"
+          v-if="unreadable || locked"
           class="rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium text-on-surface-variant"
         >
           {{
             unverified
               ? 'Verify the member who wrote this on the Family page to read and change it.'
-              : "This transaction can't be changed here, because it didn't open with your keys."
+              : locked && !unreadable
+                ? locked
+                : "This transaction can't be changed here, because it didn't open with your keys."
           }}
         </p>
         <div
@@ -153,7 +191,9 @@ const rowClasses =
           class="flex flex-col gap-3 rounded-corner-lg-inc bg-error-container p-4 text-on-error-container"
         >
           <span :id="confirmId" class="text-body-medium font-semibold">
-            Delete this {{ typeName.toLowerCase() }} of Rp {{ amount }}? This can't be undone.
+            Delete this {{ look.name.toLowerCase() }} of Rp {{ amount }}?
+            {{ kind === 'transfer' ? 'It goes from both wallets, and this' : 'This' }} can't be
+            undone.
           </span>
           <div class="flex justify-end gap-2">
             <OraButton
@@ -181,7 +221,9 @@ const rowClasses =
           >
             Delete
           </OraButton>
-          <OraButton size="m" class="flex-1!" @click="emit('edit')">Edit Transaction</OraButton>
+          <OraButton size="m" class="flex-1!" @click="emit('edit')">
+            {{ kind === 'transfer' ? 'Edit Transfer' : 'Edit Transaction' }}
+          </OraButton>
         </div>
       </footer>
     </template>

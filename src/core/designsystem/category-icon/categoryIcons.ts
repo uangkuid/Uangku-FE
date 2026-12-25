@@ -14,6 +14,12 @@ export function categoryKeyFor(name: string): CategoryKey {
 
 /** Vector paths of the design system's category icons, placed in a 20px box. */
 export const categoryIcons: Record<CategoryKey, CategoryPath[]> = {
+  transfer: [
+    {
+      transform: 'translate(0 0)',
+      d: 'M 3.5 5.75 L 13.4 5.75 L 11.2 3.55 L 12.25 2.5 L 16.25 6.5 L 12.25 10.5 L 11.2 9.45 L 13.4 7.25 L 3.5 7.25 Z M 16.5 14.25 L 6.6 14.25 L 8.8 16.45 L 7.75 17.5 L 3.75 13.5 L 7.75 9.5 L 8.8 10.55 L 6.6 12.75 L 16.5 12.75 Z',
+    },
+  ],
   salary: [
     {
       transform: 'translate(2 4)',

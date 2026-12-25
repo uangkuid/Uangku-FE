@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { monthPeriod } from '@/core/common/date'
-import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { toTransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { lastDays, walletMonth } from '../walletMonth'
@@ -48,6 +48,16 @@ describe('walletMonth', () => {
     expect(month.chart.days[0]).toBe('25 Dec')
     expect(month.chart.days).toHaveLength(11)
     expect(month.chart.initialDay).toBe(10)
+  })
+
+  it('leaves transfers out, also those that did not open', () => {
+    const { out, in: into } = transfer('x', { date: '2025-01-06', amount: null })
+    const entries = [toTransactionEntry(out), toTransactionEntry(into)]
+    const month = walletMonth(entries, JANUARY, '2025-01-04')
+
+    expect(month).toMatchObject({ income: 0, spending: 0, uncounted: '' })
+    expect(month.chart.days).toHaveLength(4)
+    expect(lastDays(entries, '2025-01-06', 7)).toMatchObject({ income: 0, spending: 0 })
   })
 
   it('says what it leaves out', () => {

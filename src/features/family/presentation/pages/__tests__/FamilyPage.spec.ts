@@ -558,10 +558,10 @@ describe('FamilyPage, transactions', () => {
     const wrapper = await mountPage()
     const chart = wrapper.get('[aria-labelledby="chart-title"]')
     expect(chart.get('[role="alert"]').text()).toBe("Couldn't load the family's transactions")
-    expect(wrapper.text()).not.toContain('No transactions in the family wallets')
+    expect(wrapper.text()).not.toContain('No income or spending in the family wallets')
 
     await chart.get('button').trigger('click')
     await flushPromises()
-    expect(top(wrapper).text()).toContain('No transactions in the family wallets this month.')
+    expect(top(wrapper).text()).toContain('No income or spending in the family wallets this month.')
   })
 })

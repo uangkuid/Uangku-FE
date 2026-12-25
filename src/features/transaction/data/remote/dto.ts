@@ -20,6 +20,15 @@ export interface TransactionDto {
    */
   wallet: { id: string; family_id: string | null; key_version: number | null }
   created_at: string
+  /**
+   * Null for anything but one side of a transfer. `counterpart` is the other side, and null when the
+   * user has no access to its wallet.
+   */
+  transfer: {
+    id: string
+    direction: 'out' | 'in'
+    counterpart: { transaction_id: string; wallet_id: string } | null
+  } | null
 }
 
 /** The wallet's next balance, which every write carries (`docs/api-contract.md` §5.5). */
@@ -61,3 +70,33 @@ export interface UpdateTransactionRequest extends BalanceBody {
 export interface DeleteTransactionRequest extends BalanceBody {
   wallet: string
 }
+
+/** One wallet of a transfer, with its next balance. The key's version is the whole transfer's. */
+interface TransferSideBody extends Omit<BalanceBody, 'key_version'> {
+  wallet: string
+}
+
+interface TransferRequest<Side extends TransferSideBody> {
+  /** Only when a family wallet is part of it. */
+  key_version?: number
+  out: Side
+  in: Side
+}
+
+/** The backend cannot compare the two amounts: each is sealed for its own wallet. */
+export interface CreateTransferRequest extends TransferRequest<
+  TransferSideBody & { transaction_id: string; amount: string; description: string | null }
+> {
+  transfer_id: string
+  transaction_date: string
+}
+
+/** Each side's envelopes are sealed again for its `revision`, which must be its stored one + 1. */
+export interface UpdateTransferRequest extends TransferRequest<
+  TransferSideBody & { revision: number; amount: string; description: string | null }
+> {
+  transaction_date: string
+}
+
+/** Here `revision` is the stored one itself: a side that was changed since is not deleted. */
+export type DeleteTransferRequest = TransferRequest<TransferSideBody & { revision: number }>

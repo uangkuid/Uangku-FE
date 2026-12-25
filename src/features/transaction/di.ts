@@ -6,8 +6,11 @@ import {
   getFamilyTransactionsUseCase,
   getTransactionsUseCase,
   recordTransactionUseCase,
+  recordTransferUseCase,
   removeTransactionUseCase,
+  removeTransferUseCase,
   updateTransactionUseCase,
+  updateTransferUseCase,
 } from './domain/usecase/transactions'
 
 /** The transaction feature's composition root. Tests mock this module to pass fakes. */
@@ -22,6 +25,9 @@ export const transactionUseCases = {
   record: recordTransactionUseCase(transactionRepository),
   update: updateTransactionUseCase(transactionRepository),
   remove: removeTransactionUseCase(transactionRepository),
+  recordTransfer: recordTransferUseCase(transactionRepository),
+  updateTransfer: updateTransferUseCase(transactionRepository),
+  removeTransfer: removeTransferUseCase(transactionRepository),
 }
 
 export type TransactionUseCases = typeof transactionUseCases

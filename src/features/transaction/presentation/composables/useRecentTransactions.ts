@@ -1,7 +1,7 @@
 import { computed, reactive, watch } from 'vue'
 import { dateParts, type IsoDate } from '@/core/common/date'
 import { useTransactionsStore, type ScopeStatus, type Source } from '../stores/transactions'
-import type { TransactionEntry } from '../transactionEntry'
+import { onePerTransfer, type TransactionEntry } from '../transactionEntry'
 
 /**
  * The user's latest transactions, at most `count`, of those that `matches` lets through. It reads this
@@ -17,7 +17,7 @@ export function useRecentTransactions(
   const transactions = useTransactionsStore()
 
   const year = computed(() => dateParts(today()).year)
-  const matching = computed(() => transactions.entries.filter(matches))
+  const matching = computed(() => onePerTransfer(transactions.entries.filter(matches)))
   const yearStatus = computed(() => transactions.statusOf([year.value], sources?.()))
   const tooFew = computed(
     () =>

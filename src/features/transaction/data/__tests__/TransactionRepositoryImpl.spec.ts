@@ -6,7 +6,7 @@ import { familyKeyring } from '@/core/crypto/familyKeyring'
 import type { KeyPinStore } from '@/core/crypto/keyPins'
 import { envelope, stubFetch, type FakeResponse } from '@/core/network/__tests__/fakeFetch'
 import { useSessionStore } from '@/core/session/sessionStore'
-import type { TransactionDraft } from '../../domain/model/UserTransaction'
+import type { TransactionDraft, TransferDraft } from '../../domain/model/UserTransaction'
 import { TransactionRepositoryImpl, type Balances } from '../TransactionRepositoryImpl'
 
 const keys = vi.hoisted(() => ({
@@ -89,6 +89,7 @@ function dto(id: string, amount: string, note: string | null, fields: object = {
     wallet: { id: 'w1', family_id: null, key_version: null },
     recorded_by: 'me',
     created_at: '2026-12-23T10:00:00+07:00',
+    transfer: null,
     ...fields,
   }
 }
@@ -108,6 +109,7 @@ const draft: TransactionDraft = {
 const { typeId: _typeId, ...recorded } = draft
 const stored = {
   ...recorded,
+  transfer: null,
   revision: 1,
   family: false,
   recordedBy: 'me',
@@ -561,6 +563,296 @@ describe('a family wallet', () => {
     const { writes } = backend()
     balances.read.mockRejectedValue(new UnverifiedWriterError())
     await expect(repository.record(draft)).rejects.toMatchObject({ reason: 'unverified' })
+    expect(writes).toEqual([])
+  })
+})
+
+describe('a transfer', () => {
+  /** `field` for any wallet, sealed to the family's key when there is one. */
+  const inWallet = (
+    id: string,
+    name: string,
+    text: string,
+    wallet: string,
+    revision = 1,
+    key = '',
+  ) => `me~transactions|${id}|${name}|${wallet}|${revision}~${text}${key && `~${key}`}`
+  const balanceOf = (wallet: string, revision: number, amount: number, key = '') =>
+    `me~wallet_snapshots|${wallet}|balance|${wallet}|${revision}~${amount}${key && `~${key}`}`
+  const REJECTED = 'No'
+
+  const transferDraft: TransferDraft = {
+    id: 'x1',
+    out: { transactionId: 'to', walletId: 'w1' },
+    in: { transactionId: 'ti', walletId: 'w2' },
+    amount: 30_000,
+    notes: 'Savings',
+    date: '2026-12-23',
+  }
+  /** The two wallets as the backend has them; a test changes one. */
+  let wallets: Record<string, Awaited<ReturnType<Balances['read']>>>
+
+  beforeEach(() => {
+    wallets = {
+      w1: { amount: 100_000, familyId: null, snapshotId: 'n4', revision: 4 },
+      w2: { amount: 5_000, familyId: null, snapshotId: null, revision: 0 },
+    }
+    balances.read.mockImplementation(async (id) => wallets[id]!)
+  })
+  /** One already stored, with revisions that a rotation drove apart. */
+  async function recordedTransfer() {
+    backend()
+    const saved = await repository.recordTransfer(transferDraft)
+    balances.stored.mockClear()
+    return { out: saved.out.transaction, in: { ...saved.in.transaction, revision: 3 } }
+  }
+
+  it('opens both sides, whose direction is the link’s', async () => {
+    const link = (direction: string, id: string, wallet: string) => ({
+      transaction_type: { id: 'type-t', name: 'Transfer' },
+      transfer: {
+        id: 'x1',
+        direction,
+        counterpart: { transaction_id: id, wallet_id: wallet },
+      },
+    })
+    backend([
+      dto('to', field('to', 'amount', '30000'), null, link('out', 'ti', 'w2')),
+      dto('ti', inWallet('ti', 'amount', '30000', 'w2'), null, {
+        ...link('in', 'to', 'w1'),
+        wallet: { id: 'w2', family_id: null, key_version: null },
+      }),
+      dto('alone', field('alone', 'amount', '1'), null, {
+        ...link('in', '', ''),
+        transfer: { id: 'x2', direction: 'in', counterpart: null },
+      }),
+    ])
+    expect(await repository.getTransactions('2026-01-01', '2026-12-31')).toMatchObject([
+      {
+        type: null,
+        amount: 30_000,
+        notes: '',
+        transfer: {
+          id: 'x1',
+          direction: 'out',
+          counterpart: { transactionId: 'ti', walletId: 'w2' },
+        },
+      },
+      { type: null, amount: 30_000, transfer: { direction: 'in' } },
+      { amount: 1, transfer: { id: 'x2', counterpart: null } },
+    ])
+  })
+
+  it('seals the same amount for each wallet, and the balance it leaves each with', async () => {
+    const { writes } = backend()
+
+    const saved = await repository.recordTransfer(transferDraft)
+
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/transaction/transfer',
+        body: {
+          transfer_id: 'x1',
+          transaction_date: '2026-12-23',
+          out: {
+            transaction_id: 'to',
+            wallet: 'w1',
+            amount: inWallet('to', 'amount', '30000', 'w1'),
+            description: inWallet('to', 'note', 'Savings', 'w1'),
+            snapshot_id: 'n4',
+            balance: balanceOf('w1', 5, 70_000),
+          },
+          in: {
+            transaction_id: 'ti',
+            wallet: 'w2',
+            amount: inWallet('ti', 'amount', '30000', 'w2'),
+            description: inWallet('ti', 'note', 'Savings', 'w2'),
+            snapshot_id: null,
+            balance: balanceOf('w2', 1, 35_000),
+          },
+        },
+      },
+    ])
+    expect(saved).toMatchObject({
+      out: {
+        balance: 70_000,
+        transaction: {
+          id: 'to',
+          type: null,
+          transfer: { direction: 'out', counterpart: { transactionId: 'ti', walletId: 'w2' } },
+        },
+      },
+      in: {
+        balance: 35_000,
+        transaction: {
+          id: 'ti',
+          transfer: { direction: 'in', counterpart: { transactionId: 'to', walletId: 'w1' } },
+        },
+      },
+    })
+    expect(balances.stored.mock.calls).toEqual([
+      ['w1', 5],
+      ['w2', 1],
+    ])
+  })
+
+  it('seals only the family’s side to the family key, and names its version once', async () => {
+    wallets.w2 = { amount: 5_000, familyId: 'f1', snapshotId: 'f9', revision: 9 }
+    const { writes } = backend()
+    const saved = await repository.recordTransfer(transferDraft)
+    expect(writes[0]!.body).toMatchObject({
+      key_version: 1,
+      out: {
+        amount: inWallet('to', 'amount', '30000', 'w1'),
+        balance: balanceOf('w1', 5, 70_000),
+      },
+      in: {
+        amount: inWallet('ti', 'amount', '30000', 'w2', 1, 'FAM1'),
+        balance: balanceOf('w2', 10, 35_000, 'FAM1'),
+      },
+    })
+    expect(writes[0]!.body.in).not.toHaveProperty('key_version')
+    expect([saved.out, saved.in].map(({ transaction }) => transaction.family)).toEqual([
+      false,
+      true,
+    ])
+  })
+
+  it('works out both balances again when a write to one wallet came first', async () => {
+    const { writes } = backend([], refuse(400, null, STALE))
+    balances.read.mockImplementationOnce(async () => wallets.w1!)
+    balances.read.mockImplementationOnce(async () => {
+      const before = wallets.w2!
+      wallets.w2 = { amount: 6_000, familyId: null, snapshotId: 'm1', revision: 1 }
+      return before
+    })
+    const saved = await repository.recordTransfer(transferDraft)
+    expect(writes).toHaveLength(2)
+    expect(writes[1]!.body).toMatchObject({
+      out: { balance: balanceOf('w1', 5, 70_000) },
+      in: { snapshot_id: 'm1', balance: balanceOf('w2', 2, 36_000) },
+    })
+    expect([saved.out.balance, saved.in.balance]).toEqual([70_000, 36_000])
+  })
+
+  it('seals the family’s side again when its key was rotated meanwhile', async () => {
+    holdKey(1)
+    version = 2
+    wallets.w2 = { amount: 5_000, familyId: 'f1', snapshotId: 'f9', revision: 9 }
+    const { writes } = backend([], refuse(409, { key_version: 2 }))
+    await repository.recordTransfer(transferDraft)
+    expect(writes[1]!.body).toMatchObject({
+      key_version: 2,
+      in: { amount: inWallet('ti', 'amount', '30000', 'w2', 1, 'FAM2') },
+    })
+  })
+
+  it.each(['transfer_id', 'out.transaction_id', 'in.transaction_id'])(
+    'knows by a taken %s that an earlier try got through',
+    async (name) => {
+      backend([], refuse(400, { [name]: ['Taken'] }))
+      await expect(repository.recordTransfer(transferDraft)).rejects.toMatchObject({
+        reason: 'alreadySaved',
+      })
+      expect(balances.stored).not.toHaveBeenCalled()
+    },
+  )
+
+  it('passes on any other refusal', async () => {
+    backend([], refuse(400, { 'in.wallet': ['Same'] }, REJECTED))
+    await expect(repository.recordTransfer(transferDraft)).rejects.toThrow(REJECTED)
+  })
+
+  it('sends nothing when the account changes while sealing', async () => {
+    const { writes } = backend()
+    keys.onSeal = () => (keys.session = { publicKeyBase64: 'OTHER' })
+    await expect(repository.recordTransfer(transferDraft)).rejects.toThrow('The keys changed')
+    expect(writes).toEqual([])
+  })
+
+  it('changes each side from its own amount, for its own next revision', async () => {
+    const original = await recordedTransfer()
+    const { writes } = backend()
+    // Another client sealed two amounts that differ: each wallet still ends up right.
+    const saved = await repository.updateTransfer(
+      { ...original, in: { ...original.in, amount: 20_000 } },
+      { amount: 50_000, notes: '', date: '2026-12-24' },
+    )
+    expect(writes).toMatchObject([
+      {
+        method: 'PUT',
+        path: '/api/transaction/transfer/x1',
+        body: {
+          transaction_date: '2026-12-24',
+          out: {
+            wallet: 'w1',
+            revision: 2,
+            amount: inWallet('to', 'amount', '50000', 'w1', 2),
+            description: null,
+            balance: balanceOf('w1', 5, 80_000),
+          },
+          in: {
+            wallet: 'w2',
+            revision: 4,
+            amount: inWallet('ti', 'amount', '50000', 'w2', 4),
+            balance: balanceOf('w2', 1, 35_000),
+          },
+        },
+      },
+    ])
+    expect(saved.out.transaction).toMatchObject({ amount: 50_000, notes: '', revision: 2 })
+    expect(saved.in.transaction).toMatchObject({ amount: 50_000, date: '2026-12-24', revision: 4 })
+  })
+
+  it('deletes both sides by their stored revisions, and gives both balances back', async () => {
+    const original = await recordedTransfer()
+    const { writes, reads } = backend()
+    expect(await repository.removeTransfer(original)).toEqual({ out: 130_000, in: -25_000 })
+    expect(reads).toEqual([])
+    expect(writes).toEqual([
+      {
+        method: 'DELETE',
+        path: '/api/transaction/transfer/x1',
+        body: {
+          out: {
+            wallet: 'w1',
+            revision: 1,
+            snapshot_id: 'n4',
+            balance: balanceOf('w1', 5, 130_000),
+          },
+          in: {
+            wallet: 'w2',
+            revision: 3,
+            snapshot_id: null,
+            balance: balanceOf('w2', 1, -25_000),
+          },
+        },
+      },
+    ])
+  })
+
+  it.each([
+    ['changed', refuse(409, { revisions: { out: 2, in: 3 } })],
+    ['deleted', refuse(400, null, 'Transfer not found')],
+  ])('says so when it was %s elsewhere', async (_, answer) => {
+    const original = await recordedTransfer()
+    backend([], answer, answer)
+    const changed = { reason: 'changed' }
+    await expect(repository.updateTransfer(original, original.out as never)).rejects.toMatchObject(
+      changed,
+    )
+    await expect(repository.removeTransfer(original)).rejects.toMatchObject(changed)
+    expect(balances.stored).not.toHaveBeenCalled()
+  })
+
+  it('is refused as an ordinary transaction, and while a side is not open', async () => {
+    const original = await recordedTransfer()
+    const { writes } = backend()
+    await expect(repository.remove(original.out)).rejects.toThrow('not open')
+    await expect(repository.update(original.out, stored)).rejects.toThrow('not open')
+    const closed = { ...original, in: { ...original.in, amount: null } }
+    await expect(repository.removeTransfer(closed)).rejects.toThrow('not open')
     expect(writes).toEqual([])
   })
 })

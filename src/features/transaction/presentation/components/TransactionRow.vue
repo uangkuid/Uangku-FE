@@ -4,7 +4,7 @@ import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraListItem from '@/core/designsystem/list/OraListItem.vue'
 import type { CategoryKey } from '@/core/model'
-import { formatSignedRupiah } from '@/core/common/rupiah'
+import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
 // Listeners and attributes such as `to` belong on the row's action.
 defineOptions({ inheritAttrs: false })
@@ -22,6 +22,8 @@ const { as = 'button' } = defineProps<{
   family?: boolean
   /** Hides the amount from onlookers. */
   masked?: boolean
+  /** It only moved between two wallets: its amount is neither good nor bad news. */
+  transfer?: boolean
   /** It did not open, so there is no amount to show. */
   unreadable?: boolean
   /** Its details are on screen. */
@@ -48,9 +50,15 @@ const { as = 'button' } = defineProps<{
       <span
         v-if="!unreadable"
         class="block text-title-medium font-semibold whitespace-nowrap tabular-nums"
-        :class="amount < 0 ? 'text-error' : 'text-success'"
+        :class="transfer ? 'text-on-surface' : amount < 0 ? 'text-error' : 'text-success'"
       >
-        {{ masked ? 'Rp ••••••' : formatSignedRupiah(amount) }}
+        {{
+          masked
+            ? 'Rp ••••••'
+            : transfer
+              ? formatRupiah(Math.abs(amount))
+              : formatSignedRupiah(amount)
+        }}
       </span>
     </template>
     <template #supporting>{{ notes }}</template>

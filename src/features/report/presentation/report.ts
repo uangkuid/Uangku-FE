@@ -1,6 +1,7 @@
 import type { CategoryKey, CategoryType } from '@/core/model'
 import type { IsoDate } from '@/core/common/date'
 import {
+  counted,
   uncountedText,
   type TransactionEntry,
 } from '@/features/transaction/presentation/transactionEntry'
@@ -122,14 +123,18 @@ export function reportSpan(period: Period, range: DateRange, startDay = 1): Date
   return { from: compared.from < first!.from ? compared.from : first!.from, to: range.to }
 }
 
-/** Adds up a period. `entries` may hold more than that; those that do not open are only counted. */
+/**
+ * Adds up a period. `recorded` may hold more than that; transfers are left out, and those that do not
+ * open are only counted.
+ */
 export function buildReport(
-  entries: TransactionEntry[],
+  recorded: TransactionEntry[],
   period: Period,
   range: DateRange,
   today: IsoDate,
   startDay = 1,
 ): Report {
+  const entries = counted(recorded)
   const within = (days: DateRange) => entries.filter((entry) => contains(days, entry.date))
   const uncounted = uncountedText(within(range))
   const opened = entries.filter((entry) => !entry.unreadable)

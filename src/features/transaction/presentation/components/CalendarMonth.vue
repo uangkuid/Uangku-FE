@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { dateParts, FULL_MONTH_NAMES, monthWeeks, type IsoDate } from '@/core/common/date'
+import {
+  counted,
+  type TransactionEntry,
+} from '@/features/transaction/presentation/transactionEntry'
 
 const props = defineProps<{
   year: number
@@ -8,7 +12,7 @@ const props = defineProps<{
   month: number
   today: IsoDate
   /** The transactions to mark on the days. */
-  entries: { date: IsoDate; amount: number }[]
+  entries: Pick<TransactionEntry, 'date' | 'amount' | 'transfer'>[]
   /** The selected day, if one is. */
   day?: IsoDate
   /** Shows every week rather than one. */
@@ -21,11 +25,12 @@ const weeks = computed(() =>
   monthWeeks(props.year, props.month).map((week) =>
     week.map((cell) => {
       const own = props.entries.filter((entry) => entry.date === cell.date)
+      const marked = counted(own)
       return {
         ...cell,
         count: own.length,
-        income: own.some((entry) => entry.amount > 0),
-        spending: own.some((entry) => entry.amount < 0),
+        income: marked.some((entry) => entry.amount > 0),
+        spending: marked.some((entry) => entry.amount < 0),
       }
     }),
   ),

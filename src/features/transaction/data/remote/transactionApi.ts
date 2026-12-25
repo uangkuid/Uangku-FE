@@ -1,9 +1,12 @@
 import { apiRequest } from '@/core/network/apiClient'
 import type {
   CreateTransactionRequest,
+  CreateTransferRequest,
   DeleteTransactionRequest,
+  DeleteTransferRequest,
   TransactionDto,
   UpdateTransactionRequest,
+  UpdateTransferRequest,
 } from './dto'
 
 /** The most the backend allows. */
@@ -41,5 +44,23 @@ export const transactionApi = {
 
   remove(id: string, body: DeleteTransactionRequest) {
     return apiRequest<null>(`/transaction/${encodeURIComponent(id)}`, { method: 'DELETE', body })
+  },
+
+  createTransfer(body: CreateTransferRequest) {
+    return apiRequest<unknown>('/transaction/transfer', { method: 'POST', body })
+  },
+
+  updateTransfer(id: string, body: UpdateTransferRequest) {
+    return apiRequest<unknown>(`/transaction/transfer/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body,
+    })
+  },
+
+  removeTransfer(id: string, body: DeleteTransferRequest) {
+    return apiRequest<unknown>(`/transaction/transfer/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      body,
+    })
   },
 }

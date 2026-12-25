@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { monthPeriod } from '@/core/common/date'
-import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { toTransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { greetingAt, summarizeMonth } from '../monthSummary'
@@ -48,6 +48,18 @@ describe('summarizeMonth', () => {
     const summary = summarize({ amount: 10 }, { amount: null, notes: null })
     expect(summary.spending).toBe(10)
     expect(summary.uncounted).toBe("Not counting 1 that can't be opened")
+    expect(summary.change).toBeNull()
+  })
+
+  it('counts a transfer as neither income nor spending', () => {
+    const { out, in: into } = transfer('x')
+    const summary = summarize(out, into, { amount: 10 })
+    expect(summary).toMatchObject({ income: 0, spending: 10, change: -10, uncounted: '' })
+    expect(summary.topSpending.map(({ name }) => name)).toEqual(['Food'])
+  })
+
+  it('has a transfer to a wallet that is not here in the change of the total', () => {
+    expect(summarize(transfer('x').out, { amount: 10 }).change).toBe(-100_010)
   })
 })
 

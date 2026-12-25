@@ -3,11 +3,11 @@ import { computed, ref, useId, useTemplateRef } from 'vue'
 import IconAlert from '@/core/designsystem/icons/IconAlert.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraRollingNumber from '@/core/designsystem/rolling-number/OraRollingNumber.vue'
-import type { CategoryType } from '@/core/model'
+import type { TransactionKind } from '@/features/transaction/domain/model/UserTransaction'
 import { formatDigits } from '@/core/common/rupiah'
 
 defineProps<{
-  type: CategoryType
+  type: TransactionKind
   quickAmounts: { label: string; value: number }[]
   error?: string
 }>()
@@ -23,9 +23,10 @@ const errorId = useId()
 const input = useTemplateRef('input')
 const text = computed(() => (amount.value ? formatDigits(amount.value) : ''))
 
-const tones: Record<CategoryType, { sign: string; classes: string }> = {
+const tones: Record<TransactionKind, { sign: string; classes: string }> = {
   expense: { sign: '−', classes: 'bg-error-container text-on-error-container' },
   income: { sign: '+', classes: 'bg-success-container text-on-success-container' },
+  transfer: { sign: '', classes: 'bg-primary-container text-on-primary-container' },
 }
 
 /** The roll that follows a quick amount; `id` restarts it on the next one. */

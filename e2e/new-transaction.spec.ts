@@ -56,6 +56,47 @@ test('saves several transactions in a row, and undoes the last', async ({ page }
   await expect(page.getByRole('button', { name: /Rp 20\.000/ })).toHaveCount(0)
 })
 
+test('moves money between two wallets, then changes and deletes the transfer', async ({ page }) => {
+  const backend = await signIn(page, '/')
+  const sheet = await openForm(page)
+  await sheet.getByRole('radio', { name: 'Transfer' }).click()
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('200000')
+  await sheet.getByRole('textbox', { name: 'Notes' }).fill('Savings')
+  await expect(
+    sheet.getByRole('group', { name: 'From wallet' }).getByRole('button', { pressed: true }),
+  ).toHaveText('Cash')
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // The total is the same 1.750.000 as before, and so is what was spent.
+  await expect(page.getByTestId('total-balance')).toHaveText('Rp 1.750.000')
+  await expect(page.getByRole('region', { name: /so far$/ })).toContainText('Rp 545.000')
+  const [sent] = backend.createdTransfers
+  expect(JSON.stringify(sent)).not.toContain('200000')
+  expect(JSON.stringify(sent)).not.toContain('Savings')
+
+  // It is one row, and opens again from what the backend holds.
+  await page.getByRole('link', { name: 'Transactions' }).first().click()
+  const row = page.getByRole('button', { name: /Cash → Bank Jago/ })
+  await expect(row).toHaveCount(1)
+  await row.click()
+  await page.getByRole('button', { name: 'Edit Transfer' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit transaction' })
+  await expect(edit).toContainText('Transfer from Cash to Bank Jago')
+  await edit.getByRole('textbox', { name: 'Amount' }).fill('300000')
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect(row).toContainText('Rp 300.000')
+
+  await page.getByRole('link', { name: 'Wallet' }).first().click()
+  await expect(page.getByRole('link', { name: /Bank Jago/ })).toContainText('Rp 800.000')
+  await expect(page.getByRole('link', { name: /Cash/ })).toContainText('Rp 950.000')
+
+  await page.getByRole('link', { name: 'Transactions' }).first().click()
+  await row.click()
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(row).toHaveCount(0)
+})
+
 test('dismisses the sheets one at a time on a tap outside', async ({ page }) => {
   await signIn(page, '/')
   const sheet = await openForm(page)

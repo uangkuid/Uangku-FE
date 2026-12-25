@@ -1,6 +1,7 @@
 import type { CategoryKey } from '@/core/model'
 import type { DateRange } from '@/core/common/date'
 import {
+  counted,
   uncountedText,
   type TransactionEntry,
 } from '@/features/transaction/presentation/transactionEntry'
@@ -17,6 +18,11 @@ export interface SpendingCategory {
 export interface MonthSummary {
   income: number
   spending: number
+  /**
+   * What it did to the total of the wallets. Unlike the other amounts it has the transfers: those with
+   * a wallet that is not among them do change it. Null when one of the month did not open.
+   */
+  change: number | null
   /** Not rounded, and above 100 when more went out than came in. Null without any income. */
   spentPercent: number | null
   /** The categories most was spent on, the largest first. */
@@ -30,10 +36,11 @@ const TOP_CATEGORIES = 3
 /** Adds up a month, like the transactions screen: also what is dated later in it than today. */
 export function summarizeMonth(entries: TransactionEntry[], { from, to }: DateRange): MonthSummary {
   const inMonth = entries.filter((entry) => entry.date >= from && entry.date <= to)
+  const totalled = counted(inMonth)
   let income = 0
   let spending = 0
   const categories = new Map<string, SpendingCategory>()
-  for (const { amount, category, categoryName: name, iconUrl } of inMonth) {
+  for (const { amount, category, categoryName: name, iconUrl } of totalled) {
     if (amount >= 0) {
       income += amount
       continue
@@ -45,12 +52,15 @@ export function summarizeMonth(entries: TransactionEntry[], { from, to }: DateRa
   return {
     income,
     spending,
+    change: inMonth.some((entry) => entry.unreadable)
+      ? null
+      : inMonth.reduce((sum, { amount }) => sum + amount, 0),
     spentPercent: income ? (spending / income) * 100 : null,
     topSpending: [...categories.values()]
       .sort((a, b) => b.amount - a.amount)
       .slice(0, TOP_CATEGORIES)
       .map((item) => ({ ...item, percent: (item.amount / spending) * 100 })),
-    uncounted: uncountedText(inMonth),
+    uncounted: uncountedText(totalled),
   }
 }
 

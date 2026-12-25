@@ -2,6 +2,7 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import IconChevronDown from '@/core/designsystem/icons/IconChevronDown.vue'
 import CalendarMonth from '@/features/transaction/presentation/components/CalendarMonth.vue'
+import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 import { useSwipePager } from '@/features/transaction/presentation/composables/useSwipePager'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraMonthStrip from '@/core/designsystem/month-strip/OraMonthStrip.vue'
@@ -14,7 +15,7 @@ defineProps<{
   years: number[]
   today: IsoDate
   /** The transactions to mark on the days, of any month. */
-  entries: { date: IsoDate; amount: number }[]
+  entries: Pick<TransactionEntry, 'date' | 'amount' | 'transfer'>[]
 }>()
 
 const year = defineModel<number>('year', { required: true })

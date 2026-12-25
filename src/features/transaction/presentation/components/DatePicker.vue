@@ -60,7 +60,13 @@ const tabDate = computed(() => {
 })
 
 function activityText(activity: DayActivity | null, joiner: string) {
-  return [activity?.income && 'income', activity?.expense && 'expense'].filter(Boolean).join(joiner)
+  return [
+    activity?.income && 'income',
+    activity?.expense && 'expense',
+    activity?.transfer && 'transfer',
+  ]
+    .filter(Boolean)
+    .join(joiner)
 }
 
 function dayLabel(date: IsoDate, activity: DayActivity | null) {
