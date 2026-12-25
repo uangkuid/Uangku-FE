@@ -45,6 +45,12 @@ export const useSessionStore = defineStore('session', () => {
     user.value = { ...user.value, avatar }
   }
 
+  /** Shows a new name; ignored when the session belongs to another user by now. */
+  function setName(userId: string, name: string) {
+    if (user.value?.id !== userId) return
+    user.value = { ...user.value, name }
+  }
+
   /**
    * Records that the user made, joined or left a family, so every screen sees it without another
    * `GET /user`. Ignored when the session belongs to another user by now.
@@ -78,6 +84,7 @@ export const useSessionStore = defineStore('session', () => {
     lock,
     unlock,
     setAvatar,
+    setName,
     setFamily,
     clear,
     reset,

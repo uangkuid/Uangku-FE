@@ -332,3 +332,44 @@ describe('updateAvatar', () => {
     )
   })
 })
+
+describe('updateName', () => {
+  function signedIn() {
+    const session = useSessionStore()
+    session.setAccessToken('access')
+    session.unlock({
+      id: 'u1',
+      name: 'Budi',
+      email: 'budi@uangku.id',
+      avatar: null,
+      isPinEnabled: false,
+      family: null,
+    })
+  }
+
+  it('puts the name and shows it once the server accepts it', async () => {
+    signedIn()
+    const fetchMock = backend({ '/user': { body: envelope({ name: 'Budi Santoso' }) } })
+
+    await new AuthRepositoryImpl().updateName('Budi Santoso')
+
+    const [path, init = {}] = fetchMock.mock.calls[0]!
+    expect(path).toBe('/api/user')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body as string)).toEqual({ name: 'Budi Santoso' })
+    expect(useSessionStore().user?.name).toBe('Budi Santoso')
+  })
+
+  it.each([
+    [400, 'unexpected'],
+    [500, 'unreachable'],
+  ] as const)('keeps the old name on a %i, read as %s', async (status, kind) => {
+    signedIn()
+    backend({ '/user': { status, body: envelope({ name: ['bad'] }, status, 'Failed') } })
+
+    await expect(new AuthRepositoryImpl().updateName('Budi Santoso')).rejects.toEqual(
+      new AuthFailure({ kind }),
+    )
+    expect(useSessionStore().user?.name).toBe('Budi')
+  })
+})

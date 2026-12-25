@@ -295,6 +295,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
 
   // The avatar a `GET /user` answers with: none until one is uploaded.
   let avatar: string | null = null
+  let name = ACCOUNT.name
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -504,10 +505,13 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         })
         avatar = AVATAR_URL
         return reply(200, { avatar }, 'Success to update user avatar')
+      case 'PUT /user':
+        name = String(body.name)
+        return reply(200, { name }, 'Success to update user profile')
       case 'GET /user':
         return reply(200, {
           id: ACCOUNT.id,
-          name: ACCOUNT.name,
+          name,
           email: ACCOUNT.email,
           avatar,
           config: { is_pin_enabled: 0, start_date_month: null },

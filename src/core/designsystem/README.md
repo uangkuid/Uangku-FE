@@ -160,8 +160,8 @@ heights (36px to 48px buttons become 40px with a 48px touch target), the filter 
 canvas's primary color, side sheets share one 480px width and a 32% scrim, and the sleep and wake
 dialogs use the dialog component's own motion. That covers the header actions too
 (`layout/OraHeaderActions`): the account is a 40px icon button holding an initial (32px in the phone home header,
-which also holds the balance toggle) that opens the My Account side sheet, and the unread
-dot is the M3 small badge, without the canvas's ring. `OraSheet` hides its overline line when the
+which also holds the balance toggle) that opens the My Account side sheet. The canvas's
+unread dot is left out until the backend has notifications. `OraSheet` hides its overline line when the
 sheet has none (My Account).
 
 A category with a picture from the backend (`CategoryIcon`'s `src`) shows it as it comes, with the

@@ -23,6 +23,9 @@ export interface AuthRepository {
 
   /** Sets the signed-in user's profile photo and returns its URL. The photo is not encrypted. */
   updateAvatar(photo: Blob): Promise<string>
+
+  /** Changes the signed-in user's name. It is not encrypted, and a family sees another one. */
+  updateName(name: string): Promise<void>
 }
 
 /** The Secret Key a user chose to remember on this device, kept encrypted. */

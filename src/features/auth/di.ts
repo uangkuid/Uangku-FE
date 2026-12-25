@@ -15,6 +15,7 @@ import {
   restoreSessionUseCase,
   signOutUseCase,
   updateAvatarUseCase,
+  updateNameUseCase,
 } from './domain/usecase/session'
 import { signInUseCase } from './domain/usecase/signIn'
 
@@ -42,6 +43,7 @@ export const authUseCases = {
   signIn: signInUseCase(authRepository, secretKeyStorage),
   signOut: signOutUseCase(authRepository),
   updateAvatar: updateAvatarUseCase(authRepository),
+  updateName: updateNameUseCase(authRepository),
   hasRememberedSecretKey: hasRememberedSecretKeyUseCase(secretKeyStorage),
 }
 

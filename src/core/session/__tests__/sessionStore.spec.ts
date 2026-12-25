@@ -57,3 +57,15 @@ describe('sessionStore.setAvatar', () => {
     expect(session.user?.avatar).toBeNull()
   })
 })
+
+describe('sessionStore.setName', () => {
+  it('shows the new name, unless the user is no longer signed in', () => {
+    const session = useSessionStore()
+    session.unlock(USER)
+
+    session.setName('u1', 'Budi Santoso')
+    session.setName('u2', 'Someone else')
+
+    expect(session.user).toEqual({ ...USER, name: 'Budi Santoso' })
+  })
+})

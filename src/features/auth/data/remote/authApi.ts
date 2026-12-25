@@ -54,6 +54,11 @@ export const userApi = {
     return apiRequest<UserDto>('/user')
   },
 
+  /** `PUT /user`: the name is not encrypted (§4.8). */
+  updateName(name: string) {
+    return apiRequest<{ name: string }>('/user', { method: 'PUT', body: { name } })
+  },
+
   /** `POST /user/avatar`: the picture is the `avatar` field of a multipart form (§4.8). */
   uploadAvatar(photo: Blob) {
     const form = new FormData()

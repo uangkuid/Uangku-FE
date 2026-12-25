@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import IconBell from '@/core/designsystem/icons/IconBell.vue'
 import OraAvatar from '@/core/designsystem/avatar/OraAvatar.vue'
-import OraBadge from '@/core/designsystem/badge/OraBadge.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import { useAccountSheetStore } from '@/core/layout/accountSheet'
 import { userInitials } from '@/core/model'
@@ -21,18 +20,18 @@ const initials = computed(() => userInitials(name.value))
 
 <!--
   The actions at the end of a signed-in screen's heading: notifications, then the account as the last
-  one, which opens the My Account sheet (App.vue renders it). Notifications has no screen yet.
+  one, which opens the My Account sheet (App.vue renders it). Notifications has no screen yet,
+  nor an endpoint that tells whether any is unread.
 -->
 <template>
   <div class="flex flex-none items-center gap-2">
     <OraIconButton
-      label="Notifications, 1 unread"
+      label="Notifications"
       title="Notifications"
       :size="compact ? 'xs' : 's'"
       class="bg-surface-container-high text-on-surface!"
     >
       <IconBell />
-      <OraBadge class="absolute" :class="compact ? 'top-1 right-1' : 'top-2 right-2'" />
     </OraIconButton>
     <OraIconButton
       :label="`Account, ${name}`"

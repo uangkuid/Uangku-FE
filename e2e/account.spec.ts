@@ -101,3 +101,39 @@ test('is a bottom sheet on a phone, and signs out from there too', async ({ page
   await sheet.getByRole('button', { name: 'Logout' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/login')
 })
+
+test('opens the Wallet and Family screens from My Account', async ({ page }) => {
+  await signIn(page, '/')
+  const account = page.getByRole('button', { name: `Account, ${ACCOUNT.name}` })
+  const sheet = page.getByRole('dialog', { name: 'My Account' })
+
+  await account.click()
+  await sheet.getByRole('link', { name: 'Wallet' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/wallets')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Without a family, its screen is the one that starts one.
+  await account.click()
+  await sheet.getByRole('link', { name: 'Family' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/family/start')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('changes the account name from Personal Settings', async ({ page }) => {
+  await signIn(page, '/')
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  const account = page.getByRole('dialog', { name: 'My Account' })
+  await account.getByRole('button', { name: 'Personal Settings' }).click()
+
+  const settings = page.getByRole('dialog', { name: 'Personal Settings' })
+  await settings.getByRole('textbox', { name: 'Name' }).fill('Orata Baru')
+  const request = page.waitForRequest((sent) => sent.method() === 'PUT')
+  await settings.getByRole('button', { name: 'Save' }).click()
+
+  expect((await request).postDataJSON()).toEqual({ name: 'Orata Baru' })
+  await expect(settings).toHaveCount(0)
+  await expect(account.getByText('Orata Baru', { exact: true })).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Account, Orata Baru' })).toBeVisible()
+})
