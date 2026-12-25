@@ -92,7 +92,10 @@ test('moves money between two wallets, then changes and deletes the transfer', a
 
   await page.getByRole('link', { name: 'Transactions' }).first().click()
   await row.click()
-  await page.getByRole('button', { name: 'Delete' }).click()
+  // A sheet on its way out keeps its buttons for a moment, which WebKit on macOS can still see.
+  const remove = page.getByRole('button', { name: 'Delete' })
+  await expect(remove).toHaveCount(1)
+  await remove.click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect(row).toHaveCount(0)
 })

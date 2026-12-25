@@ -1,6 +1,7 @@
 import type { UserWallet } from '../model/UserWallet'
 import type { WalletRepository } from '../WalletRepository'
 import type { WalletMember } from '../model/WalletMember'
+import type { WalletDeletion } from '../model/WalletDeletion'
 
 /**
  * The user's wallets, oldest first, so that the first one made (the "Cash" of sign-up) leads. The
@@ -44,6 +45,17 @@ export function renameWalletUseCase(repository: WalletRepository) {
 export function setWalletSleepingUseCase(repository: WalletRepository) {
   return (id: string, sleeping: boolean): Promise<void> =>
     repository.setWalletSleeping(id, sleeping)
+}
+
+export function requestWalletDeletionUseCase(repository: WalletRepository) {
+  return (id: string): Promise<void> => repository.requestWalletDeletion(id)
+}
+
+export function getWalletDeletionUseCase(repository: WalletRepository) {
+  return (id: string, familyId?: string): Promise<WalletDeletion | null> =>
+    familyId === undefined
+      ? repository.getWalletDeletion(id)
+      : repository.getWalletDeletion(id, familyId)
 }
 
 /** The wallet's balance as the backend has it now. */

@@ -11,6 +11,8 @@ defineProps<{
   action: 'sleep' | 'wake'
   walletName: string
   family: boolean
+  /** Waking it takes back the request to delete it. */
+  deleteRequested?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -58,7 +60,9 @@ const emit = defineEmits<{
     </template>
     <template v-else>
       “{{ walletName }}” becomes active again, so you can record transactions in it and track it in
-      your budget.
+      your budget.<template v-if="deleteRequested">
+        Your request to delete it is cancelled.</template
+      >
     </template>
 
     <template #actions>

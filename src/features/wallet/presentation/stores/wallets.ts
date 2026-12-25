@@ -41,6 +41,10 @@ export const useWalletsStore = defineStore('wallets', () => {
   let writes = 0
   /** Counts the accounts seen, so that an answer for the previous one is dropped. */
   let generation = 0
+  /** Per wallet, the sleeps and wakes made here: a deletion request answered after one is stale. */
+  const turns = new Map<string, number>()
+  /** Per wallet, the deletion lookups asked for: only the latest one is applied. */
+  const lookups = new Map<string, number>()
 
   // The wallets were opened with one user's keys: another account, or none, starts empty.
   watch(
@@ -213,8 +217,66 @@ export const useWalletsStore = defineStore('wallets', () => {
     const asked = generation
     await walletUseCases.setWalletSleeping(id, sleeping)
     writes++
+    turns.set(id, (turns.get(id) ?? 0) + 1)
     const wallet = asked === generation ? local.find(id) : undefined
-    if (wallet) wallet.sleeping = sleeping
+    if (!wallet) return
+    wallet.sleeping = sleeping
+    // Waking takes a request back; whether a sleeping wallet can be deleted is the backend's call.
+    wallet.canRequestDelete = false
+    wallet.deleteRequested = false
+    if (sleeping) void refreshDeletion(id)
+  }
+
+  async function requestDeletion(id: string): Promise<void> {
+    const asked = generation
+    const turn = turns.get(id)
+    try {
+      await walletUseCases.requestWalletDeletion(id)
+    } catch (error) {
+      // Refused, say because it was asked elsewhere or has a transaction now: show what holds.
+      void refreshDeletion(id)
+      throw error
+    }
+    writes++
+    // Put to sleep or woken up since: the backend says whether the request still stands.
+    if (turns.get(id) !== turn) return void refreshDeletion(id)
+    const wallet = asked === generation ? local.find(id) : undefined
+    if (wallet) {
+      wallet.canRequestDelete = false
+      wallet.deleteRequested = true
+    }
+  }
+
+  /** A read that fails leaves what is shown. */
+  async function refreshDeletion(id: string): Promise<void> {
+    const asked = generation
+    const lookup = (lookups.get(id) ?? 0) + 1
+    lookups.set(id, lookup)
+    let deletion
+    let before
+    // Read again when a change made meanwhile may have outdated the answer.
+    do {
+      const wallet = local.find(id)
+      if (!wallet?.sleeping || !wallet.canManage) return
+      before = writes
+      try {
+        deletion = await walletUseCases.getWalletDeletion(
+          id,
+          wallet.family ? session.user?.family?.id : undefined,
+        )
+      } catch {
+        return
+      }
+      if (asked !== generation || lookups.get(id) !== lookup) return
+    } while (before !== writes)
+    // So that a list asked for before this answer is read again.
+    writes++
+    if (deletion === null) {
+      list.value = list.value.filter((other) => other.id !== id)
+      return
+    }
+    const current = local.find(id)
+    if (current) Object.assign(current, deletion)
   }
 
   /** A transaction left the wallet with this balance. */
@@ -248,6 +310,8 @@ export const useWalletsStore = defineStore('wallets', () => {
     create,
     rename,
     setSleeping,
+    requestDeletion,
+    refreshDeletion,
     setBalance,
     refreshBalance,
     ...local,

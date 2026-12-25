@@ -17,6 +17,10 @@ export interface WalletDto {
   /** The caller's role in this wallet. */
   role: 'Admin' | 'Member'
   status: 'active' | 'inactive'
+  /** Asleep, without transactions, and the caller is its admin. */
+  can_request_delete?: boolean
+  /** A deletion request is waiting for our staff. */
+  delete_requested?: boolean
   created_at: string
   updated_at: string
 }

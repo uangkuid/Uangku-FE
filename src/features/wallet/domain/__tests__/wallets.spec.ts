@@ -11,6 +11,8 @@ function wallet(id: string, createdAt: string): UserWallet {
     sleeping: false,
     canManage: true,
     unverified: false,
+    canRequestDelete: false,
+    deleteRequested: false,
     createdAt,
   }
 }
@@ -21,6 +23,8 @@ describe('getWalletsUseCase', () => {
       getFamilyWallets: async () => [],
       getMembers: async () => [],
       addMember: async () => {},
+      requestWalletDeletion: async () => {},
+      getWalletDeletion: async () => null,
       removeMember: async () => {},
       getWallets: async () => [
         wallet('b', '2026-11-30T10:00:00+07:00'),

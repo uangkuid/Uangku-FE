@@ -835,12 +835,18 @@ Body `{ "id": "<UUID buatan klien>", "name": "<envelope>", "amount": "<envelope 
 | ------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `PUT /wallet/{id}`                         | wallet admin  | `{ name, amount, revision, family_id? }`: `revision` = tersimpan + 1, **kedua** envelope disegel ulang untuk revisi itu | `{ id, revision }`; `409` + `data.revision` kalau ada penulis lain lebih dulu          |
 | `POST /wallet/{id}/status`                 | wallet admin  | `{ status: "active"\|"inactive" }`                                                                                      | `null`                                                                                 |
+| `POST /wallet/{id}/delete-request`         | wallet admin  | —                                                                                                                       | `201 { id, wallet, status: "requested" }`; `400` kalau tidak eligible, `409` kalau sudah diajukan |
 | `GET /wallet/{id}/member` (paginated)      | wallet member | —                                                                                                                       | `[{ id (user id), email (ciphertext server!), avatar, role, created_at, updated_at }]` |
 | `GET /wallet/{id}/family` (paginated)      | wallet admin  | —                                                                                                                       | anggota family yang belum ada di wallet, bentuk sama dengan `member`                   |
 | `POST /wallet/{id}/member`                 | wallet admin  | `{ user_id }`                                                                                                           | `null`. User harus anggota aktif family wallet itu                                     |
 | `POST /wallet/{id}/member/{userId}/revoke` | wallet admin  | —                                                                                                                       | `null`                                                                                 |
 | `GET /wallet/{id}/snapshot`                | wallet member | —                                                                                                                       | snapshot terakhir atau `null`                                                          |
 | `GET /wallet/{id}/transaction`             | wallet member | —                                                                                                                       | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=`                |
+
+**Hapus wallet** (BE uangkuid/Uangku-BE#255): item `GET /wallet` membawa `can_request_delete` (sleep, tanpa
+transaksi, pemanggil admin wallet) dan `delete_requested`. Selama diajukan, transaksi dan transfer ke
+wallet itu dibalas `409`, dan wake membatalkan pengajuan. Staff menyetujui (wallet hilang dari list)
+atau menolak (wallet tetap sleep).
 
 Web client memakai `POST /wallet`, `PUT /wallet/{id}` dan `POST /wallet/{id}/status` untuk wallet pribadi
 dan family (wallet family: `family_id` + `key_version`, hanya wallet admin), serta `GET`/`POST

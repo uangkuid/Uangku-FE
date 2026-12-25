@@ -43,6 +43,33 @@ test("shows the backend's wallets on home and in the new transaction form", asyn
   await expect(wallet.getByRole('button', { name: 'Cash' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('asks to delete an empty wallet once it is asleep, and takes it back on wake', async ({
+  page,
+}) => {
+  await signIn(page, `/wallets/${JAGO_ID}`)
+  await page.getByRole('button', { name: 'Edit wallet' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Edit Wallet' })
+  await sheet.getByRole('button', { name: 'Put to sleep' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Put to sleep' }).click()
+
+  await sheet.getByRole('button', { name: 'Delete wallet' }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Delete wallet?' })
+  await expect(confirm).toContainText('This can’t be undone.')
+  await confirm.getByRole('button', { name: 'Delete wallet' }).click()
+
+  await expect(sheet.getByText('Requested', { exact: true })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Delete wallet' })).toHaveCount(0)
+
+  await sheet.getByRole('button', { name: 'Wake up' }).click()
+  const wake = page.getByRole('alertdialog', { name: 'Wake up wallet?' })
+  await expect(wake).toContainText('Your request to delete it is cancelled.')
+  await wake.getByRole('button', { name: 'Wake up' }).click()
+  await expect(sheet.getByRole('button', { name: 'Put to sleep' })).toBeVisible()
+  await expect(sheet.getByText('Requested', { exact: true })).toHaveCount(0)
+  // Undo could not restore the cancelled request.
+  await expect(sheet.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+})
+
 test('offers to try again when the wallets cannot be read', async ({ page }) => {
   let failing = true
   await signIn(page, '/wallets', {

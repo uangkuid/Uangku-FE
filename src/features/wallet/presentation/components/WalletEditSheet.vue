@@ -4,6 +4,10 @@ import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import IconMoon from '@/core/designsystem/icons/IconMoon.vue'
 import IconSun from '@/core/designsystem/icons/IconSun.vue'
+import IconTrash from '@/core/designsystem/icons/IconTrash.vue'
+import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraTag from '@/core/designsystem/tag/OraTag.vue'
+import DeleteWalletDialog from '@/features/wallet/presentation/components/DeleteWalletDialog.vue'
 import SleepWakeDialog from '@/features/wallet/presentation/components/SleepWakeDialog.vue'
 import WalletNameField from '@/features/wallet/presentation/components/WalletNameField.vue'
 import WalletPreview from '@/features/wallet/presentation/components/WalletPreview.vue'
@@ -39,7 +43,7 @@ const error = computed(() =>
 const notice = ref<{ message: string; undo?: () => void }>()
 watch(name, () => (notice.value = undefined))
 
-const dialog = useOverlay<'sleep' | 'wake'>()
+const dialog = useOverlay<'sleep' | 'wake' | 'delete'>()
 /** A change is on its way to the backend. */
 const saving = ref(false)
 /** Why the last change failed. */
@@ -63,14 +67,35 @@ async function change(whatFailed: string, run: () => Promise<void>): Promise<boo
   }
 }
 
+// Its transactions, or our staff's decision, may have changed since the list was read.
+void props.wallets.refreshDeletion(props.wallet.id)
+
+/** The sleeping wallet's buttons shrink to icons to make room for the trash, or once it is asked. */
+const compact = computed(
+  () => props.wallet.canRequestDelete || props.wallet.deleteRequested === true,
+)
+
+async function requestDeletion() {
+  const { id } = props.wallet
+  const done = await change('ask to delete the wallet', () => props.wallets.requestDeletion(id))
+  dialog.close()
+  if (done) notice.value = { message: 'Deletion requested.' }
+}
+
 async function confirm() {
   const sleeping = dialog.payload === 'sleep'
   const { id } = props.wallet
+  // Waking takes a deletion request back, and putting it to sleep again would not restore that.
+  const cancels = !sleeping && props.wallet.deleteRequested === true
   const done = await change(sleeping ? 'put the wallet to sleep' : 'wake the wallet up', () =>
     props.wallets.setSleeping(id, sleeping),
   )
   dialog.close()
   if (!done) return
+  if (cancels) {
+    notice.value = { message: 'Wallet is awake. The deletion request was cancelled.' }
+    return
+  }
   notice.value = {
     message: sleeping ? 'Wallet put to sleep.' : 'Wallet is awake and ready to use.',
     undo: () => void change('undo that', () => props.wallets.setSleeping(id, !sleeping)),
@@ -116,7 +141,18 @@ async function save() {
       />
 
       <div
-        v-if="wallet.sleeping"
+        v-if="wallet.deleteRequested"
+        role="status"
+        class="flex flex-col items-start gap-2 rounded-corner-lg-inc bg-surface-container-highest px-4.5 py-3.5"
+      >
+        <OraTag color="primary">Requested</OraTag>
+        <span class="text-body-medium">
+          Our team will review the request to delete this wallet. Wake it up to cancel.
+        </span>
+      </div>
+
+      <div
+        v-else-if="wallet.sleeping"
         role="status"
         class="flex items-start gap-3 rounded-corner-lg-inc bg-surface-container-highest px-4.5 py-3.5"
       >
@@ -181,6 +217,31 @@ async function save() {
         >
           Close
         </OraButton>
+        <template v-else-if="wallet.sleeping && compact">
+          <OraIconButton
+            v-if="wallet.canRequestDelete"
+            label="Delete wallet"
+            variant="outlined"
+            size="m"
+            class="border-error! text-error!"
+            aria-haspopup="dialog"
+            :disabled="saving"
+            @click="dialog.open('delete')"
+          >
+            <IconTrash />
+          </OraIconButton>
+          <OraIconButton
+            label="Wake up"
+            variant="outlined"
+            size="m"
+            class="border-outline!"
+            aria-haspopup="dialog"
+            :disabled="saving"
+            @click="dialog.open('wake')"
+          >
+            <IconSun />
+          </OraIconButton>
+        </template>
         <OraButton
           v-else-if="wallet.sleeping"
           variant="outlined"
@@ -219,8 +280,16 @@ async function save() {
 
       <!-- Inside the sheet, so that this component keeps one root for the sheet's transition. -->
       <OraOverlay>
+        <DeleteWalletDialog
+          v-if="dialog.isOpen && dialog.payload === 'delete'"
+          :wallet-name="wallet.name"
+          :family="wallet.family"
+          @close="dialog.close()"
+          @confirm="requestDeletion"
+        />
         <SleepWakeDialog
-          v-if="dialog.isOpen && dialog.payload"
+          v-else-if="dialog.isOpen && dialog.payload && dialog.payload !== 'delete'"
+          :delete-requested="wallet.deleteRequested"
           :action="dialog.payload"
           :wallet-name="wallet.name"
           :family="wallet.family"

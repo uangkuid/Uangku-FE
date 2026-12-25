@@ -353,6 +353,9 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       if (!known) return reply(403, null, 'You do not have admin access to this wallet!')
       if (setsStatus) {
         known.status = body.status
+        // Only a sleeping wallet without transactions can be deleted; waking it takes a request back.
+        known.can_request_delete = body.status === 'inactive' && !wallets.snapshots[walletOf[1]!]
+        known.delete_requested = false
         return reply(200, null, 'Success')
       }
       // Both envelopes are sealed again for the next revision; any other revision is a conflict.
@@ -362,6 +365,14 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       }
       Object.assign(known, { name: body.name, amount: body.amount, revision: body.revision })
       return reply(200, { id: known.id, revision: body.revision }, 'Wallet updated successfully.')
+    }
+
+    const deletionOf = /^\/wallet\/([^/]+)\/delete-request$/.exec(path)
+    if (request.method() === 'POST' && deletionOf) {
+      const known = wallets.list.find((wallet) => wallet.id === deletionOf[1])
+      if (!known?.can_request_delete) return reply(400, null, 'The wallet cannot be deleted')
+      Object.assign(known, { can_request_delete: false, delete_requested: true })
+      return reply(201, null, 'Wallet deletion requested.')
     }
 
     // Both sides of a transfer change, or neither does.
