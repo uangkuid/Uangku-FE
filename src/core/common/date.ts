@@ -84,6 +84,49 @@ export function withMonth(date: IsoDate, year: number, month: number) {
   return toIso(new Date(year, month, Math.min(dateParts(date).day, lastDay)))
 }
 
+export interface DateRange {
+  from: IsoDate
+  to: IsoDate
+}
+
+/** The first day of the period that starts in a month: a month too short starts on its last. */
+function periodStart(year: number, month: number, startDay: number) {
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  return toIso(new Date(year, month, Math.min(startDay, lastDay)))
+}
+
+/**
+ * The month a day is in, as the user counts it: from `startDay` (the day they are paid) to the day
+ * before the next one. With 1 it is the calendar month.
+ */
+export function monthPeriod(date: IsoDate, startDay = 1): DateRange {
+  const { year, month } = dateParts(date)
+  const starts = date >= periodStart(year, month, startDay) ? month : month - 1
+  return {
+    from: periodStart(year, starts, startDay),
+    to: addDays(periodStart(year, starts + 1, startDay), -1),
+  }
+}
+
+/** The month period `count` of them later, or earlier when it is negative. */
+export function shiftMonthPeriod({ from }: DateRange, count: number, startDay = 1): DateRange {
+  const { year, month } = dateParts(from)
+  return monthPeriod(periodStart(year, month + count, startDay), startDay)
+}
+
+/**
+ * The calendar month a month period goes by: the one in which `day` of the month falls inside it.
+ * With today's day, the period today is in is named after the current month, and the ones before and
+ * after it follow month by month.
+ */
+export function periodMonth({ from, to }: DateRange, day: number) {
+  const { year, month } = dateParts(from)
+  const { year: endYear, month: endMonth } = dateParts(to)
+  return periodStart(year, month, day) >= from
+    ? { year, month }
+    : { year: endYear, month: endMonth }
+}
+
 /** The weeks that cover a month, padded with the neighbouring months' days. */
 export function monthWeeks(year: number, month: number) {
   const lead = (new Date(year, month, 1).getDay() + 6) % 7

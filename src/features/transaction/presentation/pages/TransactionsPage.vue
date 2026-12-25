@@ -18,6 +18,7 @@ import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
+import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { rowOf } from '@/features/transaction/presentation/transactionEntry'
@@ -34,7 +35,9 @@ import {
   dateParts,
   formatDayMonth,
   formatRelativeDay,
+  monthPeriod,
   FULL_MONTH_NAMES,
+  shiftMonthPeriod,
   today as deviceToday,
   type IsoDate,
 } from '@/core/common/date'
@@ -75,12 +78,29 @@ const day = ref<IsoDate | undefined>(today)
 
 watch(year, () => (day.value = undefined))
 
-/** What the screen needs read: the year on show, or the filters' dates. */
-const scopes = computed(() =>
-  filtering.value ? scopesOf(filters.applied.from, filters.applied.to) : [year.value],
-)
+// A month starts on the day the user is paid. The list and its totals are of one such month.
+const months = useIncomeDayStore()
+void months.load()
+/** The last day picked: turning the calendar moves the listed month from the one it is in. */
+const picked = ref<IsoDate>(today)
+watch(day, (date) => date && (picked.value = date))
+const period = computed(() => {
+  if (day.value) return monthPeriod(day.value, months.startDay)
+  const from = dateParts(picked.value)
+  const turned = (year.value - from.year) * 12 + month.value - from.month
+  return shiftMonthPeriod(monthPeriod(picked.value, months.startDay), turned, months.startDay)
+})
+
+/** What the screen needs read: the year on show and the month's, or the filters' dates. */
+const scopes = computed(() => {
+  if (filtering.value) return scopesOf(filters.applied.from, filters.applied.to)
+  const { from, to } = period.value
+  return [...new Set([year.value, dateParts(from).year, dateParts(to).year])]
+})
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
-const status = computed(() => transactions.statusOf(scopes.value))
+const status = computed(() =>
+  months.ready ? transactions.statusOf(scopes.value) : ('loading' as const),
+)
 /** Only the family's are missing: the personal ones show all the same. */
 const familyFailed = computed(
   () => status.value === 'error' && transactions.statusOf(scopes.value, ['personal']) === 'ready',
@@ -100,8 +120,8 @@ const overline = computed(() => {
 
 const monthName = computed(() => FULL_MONTH_NAMES[month.value]!)
 const inMonth = computed(() => {
-  const prefix = `${year.value}-${String(month.value + 1).padStart(2, '0')}`
-  return transactions.entries.filter((entry) => entry.date.startsWith(prefix))
+  const { from, to } = period.value
+  return transactions.entries.filter((entry) => entry.date >= from && entry.date <= to)
 })
 const listed = computed(() =>
   inMonth.value.filter(

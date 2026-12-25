@@ -5,8 +5,9 @@ import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeyS
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
-import { addDays, toIso, type IsoDate } from '@/core/common/date'
+import { addDays, toIso, type IsoDate, monthPeriod } from '@/core/common/date'
 import { useClock } from '@/core/common/useClock'
+import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
@@ -132,13 +133,17 @@ const DAYS = 7
 const TOP = 5
 const now = useClock()
 const today = computed(() => toIso(now.value))
-const monthStart = computed(() => `${today.value.slice(0, 7)}-01`)
+// The month starts on the day the user is paid.
+const months = useIncomeDayStore()
+void months.load()
+const month = computed(() => monthPeriod(today.value, months.startDay))
 const transactions = useTransactionsStore()
 void useCategoriesStore().load()
 const details = useTransactionDetails()
 const scopes = computed(() => {
   const from: IsoDate = addDays(today.value, 1 - DAYS)
-  return scopesOf(from < monthStart.value ? from : monthStart.value, today.value)
+  const { from: first, to: last } = month.value
+  return scopesOf(from < first ? from : first, last)
 })
 // Other members may have written since they were read.
 void transactions.refreshFamily()
@@ -151,7 +156,7 @@ const recent = computed(() =>
   activity.value === 'ready' ? lastDays(entries.value, today.value, DAYS) : null,
 )
 const monthEntries = computed(() =>
-  entries.value.filter((entry) => entry.date.startsWith(today.value.slice(0, 7))),
+  entries.value.filter((entry) => entry.date >= month.value.from && entry.date <= month.value.to),
 )
 const topTransactions = computed(() =>
   monthEntries.value

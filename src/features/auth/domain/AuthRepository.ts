@@ -1,4 +1,5 @@
 import type { User } from '@/core/model'
+import type { IncomeDay } from './model/IncomeDay'
 
 export interface Credentials {
   email: string
@@ -26,6 +27,12 @@ export interface AuthRepository {
 
   /** Changes the signed-in user's name. It is not encrypted, and a family sees another one. */
   updateName(name: string): Promise<void>
+
+  /** Reads the signed-in user's income day from the server and opens it. */
+  readIncomeDay(): Promise<IncomeDay>
+
+  /** Saves the income day, encrypted to the user's own key. */
+  updateIncomeDay(day: number): Promise<void>
 }
 
 /** The Secret Key a user chose to remember on this device, kept encrypted. */

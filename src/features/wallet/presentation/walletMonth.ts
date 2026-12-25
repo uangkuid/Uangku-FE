@@ -1,4 +1,4 @@
-import { addDays, dateParts, formatDayMonth, type IsoDate } from '@/core/common/date'
+import { addDays, formatDayMonth, type DateRange, type IsoDate } from '@/core/common/date'
 import {
   uncountedText,
   type TransactionEntry,
@@ -63,19 +63,19 @@ function addUp(entries: TransactionEntry[], dates: IsoDate[], initialDay: number
 }
 
 /**
- * Adds up a wallet's `entries` in the month `today` is in, day by day from the 1st to today, or to the
- * last one dated later in the month: those count too, as on the other screens.
+ * Adds up a wallet's `entries` in a month, day by day from its first to today, or to the last one
+ * dated later in it: those count too, as on the other screens.
  */
-export function walletMonth(entries: TransactionEntry[], today: IsoDate): WalletDays {
-  const month = today.slice(0, 7)
-  const inMonth = entries.filter((entry) => entry.date.startsWith(month))
-  const now = dateParts(today).day
-  const last = Math.max(now, ...inMonth.map((entry) => dateParts(entry.date).day))
-  const dates = Array.from(
-    { length: last },
-    (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`,
-  )
-  return addUp(inMonth, dates, now - 1)
+export function walletMonth(
+  entries: TransactionEntry[],
+  { from, to }: DateRange,
+  today: IsoDate,
+): WalletDays {
+  const inMonth = entries.filter((entry) => entry.date >= from && entry.date <= to)
+  const last = inMonth.reduce((latest, { date }) => (date > latest ? date : latest), today)
+  const dates: IsoDate[] = []
+  for (let date = from; date <= last; date = addDays(date, 1)) dates.push(date)
+  return addUp(inMonth, dates, dates.indexOf(today))
 }
 
 /** Adds up `entries` over the last `count` days, up to and including today. */

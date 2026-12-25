@@ -18,10 +18,11 @@ import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { userInitials, type CategoryType } from '@/core/model'
-import { toIso, type IsoDate } from '@/core/common/date'
+import { dateParts, toIso, type IsoDate } from '@/core/common/date'
 import { formatCompact } from '@/core/common/rupiah'
 import { useClock } from '@/core/common/useClock'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useMemberNames } from '@/features/family/presentation/composables/useMemberNames'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
@@ -69,6 +70,9 @@ void wallets.load()
 void useCategoriesStore().load()
 const nameOf = useMemberNames()
 const details = useTransactionDetails()
+// A month starts on the day the user is paid.
+const months = useIncomeDayStore()
+void months.load()
 
 const now = useClock()
 const today = computed(() => toIso(now.value))
@@ -76,18 +80,20 @@ const today = computed(() => toIso(now.value))
 const period = ref<Period>('monthly')
 /** A day in the period on show; null follows today. */
 const anchor = ref<IsoDate | null>(null)
-const range = computed(() => periodOf(period.value, anchor.value ?? today.value))
+const range = computed(() => periodOf(period.value, anchor.value ?? today.value, months.startDay))
 const current = computed(() => contains(range.value, today.value))
 /** The backend takes no date before 1970. */
-const isFirst = computed(() => shiftPeriod(period.value, range.value, -1).from < '1970-01-01')
+const isFirst = computed(
+  () => shiftPeriod(period.value, range.value, -1, months.startDay).from < '1970-01-01',
+)
 
 function move(count: number) {
-  const next = shiftPeriod(period.value, range.value, count)
+  const next = shiftPeriod(period.value, range.value, count, months.startDay)
   anchor.value = contains(next, today.value) ? null : next.from
 }
 
 const scopes = computed(() => {
-  const { from, to } = reportSpan(period.value, range.value)
+  const { from, to } = reportSpan(period.value, range.value, months.startDay)
   return scopesOf(from, to)
 })
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
@@ -96,7 +102,7 @@ const status = computed(() => transactions.statusOf(scopes.value))
 const familyFailed = computed(
   () => status.value === 'error' && transactions.statusOf(scopes.value, ['personal']) === 'ready',
 )
-const ready = computed(() => status.value === 'ready' || familyFailed.value)
+const ready = computed(() => months.ready && (status.value === 'ready' || familyFailed.value))
 
 /** The figures stand without the wallets; only their names, and the way to their entries, do not. */
 const walletsFailed = computed(
@@ -109,11 +115,13 @@ const report = computed(() => {
   const entries = familyFailed.value
     ? transactions.entries.filter((entry) => !entry.family)
     : transactions.entries
-  return buildReport(entries, period.value, range.value, today.value)
+  return buildReport(entries, period.value, range.value, today.value, months.startDay)
 })
 
-const title = computed(() => periodTitle(period.value, range.value))
-const name = computed(() => periodName(period.value, range.value))
+const title = computed(() => periodTitle(period.value, range.value, dateParts(today.value).day))
+const name = computed(() =>
+  periodName(period.value, range.value, months.startDay, dateParts(today.value).day),
+)
 const badge = computed(() => {
   const net = report.value?.totals.net ?? 0
   return `${name.value} · ${net > 0 ? '+' : net < 0 ? '−' : ''}Rp ${formatCompact(Math.abs(net))}`

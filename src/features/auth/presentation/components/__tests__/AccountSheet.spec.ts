@@ -10,14 +10,19 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '@/features/auth/domain/model/AuthError'
+import type { IncomeDay } from '@/features/auth/domain/model/IncomeDay'
 import AccountSheet from '../AccountSheet.vue'
 
-const { signOut, updateAvatar, updateName } = vi.hoisted(() => ({
+const { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay } = vi.hoisted(() => ({
+  readIncomeDay: vi.fn<() => Promise<IncomeDay>>(),
+  updateIncomeDay: vi.fn<(day: number) => Promise<void>>(),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   updateAvatar: vi.fn<(photo: Blob) => Promise<string>>(async () => 'https://files/new.jpg'),
   updateName: vi.fn<(name: string) => Promise<void>>(async () => {}),
 }))
-vi.mock('@/features/auth/di', () => ({ authUseCases: { signOut, updateAvatar, updateName } }))
+vi.mock('@/features/auth/di', () => ({
+  authUseCases: { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay },
+}))
 
 const { decodePhoto } = vi.hoisted(() => ({
   decodePhoto: vi.fn<(file: Blob) => Promise<unknown>>(),
@@ -49,6 +54,10 @@ beforeEach(() => {
   updateAvatar.mockResolvedValue('https://files/new.jpg')
   updateName.mockReset()
   updateName.mockResolvedValue(undefined)
+  readIncomeDay.mockReset()
+  readIncomeDay.mockResolvedValue({ state: 'set', day: 25 })
+  updateIncomeDay.mockReset()
+  updateIncomeDay.mockResolvedValue(undefined)
   decodePhoto.mockReset()
   decodePhoto.mockResolvedValue({ width: 800, height: 600 })
 })
@@ -338,6 +347,90 @@ describe('AccountSheet', () => {
 
       finish()
       await flushPromises()
+    })
+  })
+
+  describe('date settings', () => {
+    const days = () => [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+    const picked = () =>
+      days()
+        .find((day) => day.getAttribute('aria-checked') === 'true')
+        ?.textContent?.trim()
+
+    async function openDates() {
+      const wrapper = mountSheet()
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Date Settings')!
+        .trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    async function save() {
+      document
+        .querySelector('[role="radiogroup"]')!
+        .closest('form')!
+        .dispatchEvent(new Event('submit', { cancelable: true }))
+      await flushPromises()
+    }
+
+    it('starts from the saved day, saves the picked one and closes', async () => {
+      await openDates()
+      expect(days()).toHaveLength(31)
+      expect(picked()).toBe('25')
+
+      days()[27]!.click()
+      await save()
+
+      expect(updateIncomeDay).toHaveBeenCalledExactlyOnceWith(28)
+      expect(days()).toHaveLength(0)
+    })
+
+    it('sends nothing for the same day', async () => {
+      await openDates()
+
+      await save()
+
+      expect(updateIncomeDay).not.toHaveBeenCalled()
+      expect(days()).toHaveLength(0)
+    })
+
+    it('offers the 1st while none is saved, and records it on save', async () => {
+      readIncomeDay.mockResolvedValue({ state: 'unset' })
+      await openDates()
+      expect(picked()).toBe('1')
+
+      await save()
+
+      expect(updateIncomeDay).toHaveBeenCalledExactlyOnceWith(1)
+    })
+
+    it('saves nothing before the date is read, and can try again', async () => {
+      readIncomeDay.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
+      await openDates()
+      expect(document.body.textContent).toContain("couldn't reach Uangku")
+      expect(days()[0]!.disabled).toBe(true)
+      await save()
+      expect(updateIncomeDay).not.toHaveBeenCalled()
+
+      ;[...document.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Retry')!
+        .click()
+      await flushPromises()
+
+      expect(picked()).toBe('25')
+    })
+
+    it('stays open with the pick and says why when saving fails', async () => {
+      updateIncomeDay.mockRejectedValue(new AuthFailure({ kind: 'unreachable' }))
+      await openDates()
+
+      days()[9]!.click()
+      await save()
+
+      expect(document.body.textContent).toContain("couldn't reach Uangku")
+      expect(picked()).toBe('10')
     })
   })
 

@@ -6,6 +6,7 @@ import {
   periodTitle,
   shiftPeriod,
   trendPeriods,
+  trendLabel,
 } from '../reportPeriod'
 
 describe('periodOf', () => {
@@ -82,5 +83,34 @@ describe('trendPeriods', () => {
     const year = trendPeriods('yearly', periodOf('yearly', '2026-02-10'))
     expect(year).toHaveLength(12)
     expect(year[11]).toEqual({ from: '2026-12-01', to: '2026-12-31' })
+  })
+})
+
+describe('a month from payday', () => {
+  const range = periodOf('monthly', '2025-01-05', 25)
+
+  it('runs from payday to the day before the next one', () => {
+    expect(range).toEqual({ from: '2024-12-25', to: '2025-01-24' })
+    expect(shiftPeriod('monthly', range, -1, 25)).toEqual({ from: '2024-11-25', to: '2024-12-24' })
+  })
+
+  it("goes by the current month's name, counted from today's day", () => {
+    // Today is 5 January.
+    expect(periodTitle('monthly', range, 5)).toBe('January 2025')
+    expect(periodName('monthly', range, 25, 5)).toBe('Jan')
+    expect(trendLabel('monthly', range, 5)).toBe('Jan')
+    // Today is 26 December, in the same period.
+    expect(periodTitle('monthly', range, 26)).toBe('December 2024')
+  })
+
+  it('is compared with as much of the one before as has passed', () => {
+    expect(comparedPeriod('monthly', range, '2025-01-05', 25)).toEqual({
+      from: '2024-11-25',
+      to: '2024-12-05',
+    })
+    expect(comparedPeriod('monthly', range, range.to, 25)).toEqual({
+      from: '2024-11-25',
+      to: '2024-12-24',
+    })
   })
 })

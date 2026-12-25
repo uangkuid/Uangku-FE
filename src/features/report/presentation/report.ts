@@ -1,5 +1,5 @@
 import type { CategoryKey, CategoryType } from '@/core/model'
-import type { IsoDate } from '@/core/common/date'
+import { dateParts, type IsoDate } from '@/core/common/date'
 import {
   uncountedText,
   type TransactionEntry,
@@ -116,9 +116,9 @@ function rowsOf(
 }
 
 /** The days whose transactions a report needs: its own, and those of its chart and comparison. */
-export function reportSpan(period: Period, range: DateRange): DateRange {
-  const compared = comparedPeriod(period, range, range.to)
-  const [first] = trendPeriods(period, range)
+export function reportSpan(period: Period, range: DateRange, startDay = 1): DateRange {
+  const compared = comparedPeriod(period, range, range.to, startDay)
+  const [first] = trendPeriods(period, range, startDay)
   return { from: compared.from < first!.from ? compared.from : first!.from, to: range.to }
 }
 
@@ -128,6 +128,7 @@ export function buildReport(
   period: Period,
   range: DateRange,
   today: IsoDate,
+  startDay = 1,
 ): Report {
   const within = (days: DateRange) => entries.filter((entry) => contains(days, entry.date))
   const uncounted = uncountedText(within(range))
@@ -137,7 +138,7 @@ export function buildReport(
 
   // What is dated ahead counts too, so the period has got as far as its last entry.
   const until = now.reduce((last, { date }) => (date > last ? date : last), today)
-  const compared = comparedPeriod(period, range, until)
+  const compared = comparedPeriod(period, range, until, startDay)
   const before = openedIn(compared)
   const uncountedBefore = uncountedText(within(compared))
 
@@ -149,16 +150,16 @@ export function buildReport(
       GROUPS.map((group) => [group, rowsOf(group, ofType(now, type), ofType(before, type))]),
     ) as Record<ReportGroup, ReportRow[]>
 
-  const points = trendPeriods(period, range).map((days) => ({
+  const points = trendPeriods(period, range, startDay).map((days) => ({
     days,
-    label: trendLabel(period, days),
+    label: trendLabel(period, days, dateParts(today).day),
   }))
   return {
     range,
     totals,
     savingsRate: totals.income ? (totals.net / totals.income) * 100 : null,
     before: {
-      name: periodName(period, compared),
+      name: periodName(period, compared, startDay, dateParts(today).day),
       range: compared,
       totals: before.length ? totalsOf(before) : null,
       uncounted: uncountedBefore,

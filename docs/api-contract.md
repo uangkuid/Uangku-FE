@@ -303,7 +303,7 @@ authKey   = base64( HKDF-SHA256(ikm = unlockKey, info = "uangku-auth-v1", 32 byt
 | `wallet.name`, `wallet.amount` (saldo awal)                                               | user (wallet pribadi) atau family (wallet family) | `(wallets, id wallet, name\|amount, id wallet, wallet.revision)`                                |
 | `transaction.amount`, `transaction.description` (tersimpan & dikembalikan sebagai `note`) | pemilik wallet: user atau family                  | `(transactions, id transaksi, amount\|note, id wallet, transaction.revision)`                   |
 | `snapshot.balance` (dikirim sebagai `balance`)                                            | sama dengan wallet-nya                            | `(wallet_snapshots, id wallet, balance, id wallet, snapshot.revision)`                          |
-| `start_date_month`; `PUT /user/date`                                                      | user                                              | —                                                                                               |
+| `start_date_month`; `PUT /user/date`                                                      | user                                              | `(user_configs, user id, start_date_month, user id, 1)`                                         |
 | `family.name`                                                                             | family                                            | `(families, id family, name, id family, family.revision)`                                       |
 | `family.wrapped_private_key` (per member)                                                 | public key **member** yang bersangkutan           | `(family_member_keys, user id member, wrapped_private_key, id family, key_version)`             |
 | `family_member.display_name` (nama anggota)                                               | family                                            | `(family_members, user id member, display_name, id family, display_name_revision)`              |
@@ -733,6 +733,22 @@ Body `{ "name": "…" }` (plaintext) → `200 { "data": { "name": "…" } }`.
 
 Body `{ "date": "<string>" }` → `200`, `data: null`. Menyimpan `config.start_date_month` (tanggal mulai
 bulan keuangan) apa adanya. Enkripsi sebagai envelope (§3.3) supaya konsisten dengan register.
+
+Kesepakatan web client (Date Settings, 25 Des 2026), **wajib diikuti client lain** karena backend tidak
+mendefinisikannya:
+
+- Plaintext: tanggal ISO `2000-01-DD`. Hanya harinya (`DD`, 1–31) yang berarti; pembaca mengabaikan
+  tahun dan bulan.
+- Konteks: `(user_configs, user id, start_date_month, user id, 1)`. Tabel ini tidak punya revision,
+  jadi selalu 1; akibatnya tidak ada anti-rollback untuk field ini.
+- Dibaca dari `config.start_date_month` di `GET /user`; envelope yang tidak bisa dibuka ditampilkan
+  sebagai "pilih ulang", bukan error.
+- Dipakai sebagai awal "bulan" di web (`monthPeriod` di `core/common/date.ts`): home, report (Monthly),
+  halaman wallet, family, layar transaksi, dan preset filter "This month"/"Last month". Belum ada atau
+  tidak terbaca = tanggal 1. Bulan yang lebih pendek mulai di hari terakhirnya. Yearly dan Weekly tetap
+  mengikuti kalender.
+  UI tetap menampilkan nama bulan (periode yang berjalan memakai nama bulan hari ini), bukan rentang
+  tanggalnya.
 
 #### `POST /user/avatar` 🔒 (`multipart/form-data`)
 
