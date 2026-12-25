@@ -102,7 +102,9 @@ const status = computed(() => transactions.statusOf(scopes.value))
 const familyFailed = computed(
   () => status.value === 'error' && transactions.statusOf(scopes.value, ['personal']) === 'ready',
 )
-const ready = computed(() => months.ready && (status.value === 'ready' || familyFailed.value))
+/** Only a month depends on the income day: a week and a year show without it. */
+const settled = computed(() => period.value !== 'monthly' || months.ready)
+const ready = computed(() => settled.value && (status.value === 'ready' || familyFailed.value))
 
 /** The figures stand without the wallets; only their names, and the way to their entries, do not. */
 const walletsFailed = computed(

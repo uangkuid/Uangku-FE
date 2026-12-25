@@ -5,7 +5,7 @@ import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeyS
 import FamilyLockedPanel from '@/features/family/presentation/components/FamilyLockedPanel.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
-import { addDays, toIso, type IsoDate, monthPeriod } from '@/core/common/date'
+import { addDays, toIso, monthPeriod } from '@/core/common/date'
 import { useClock } from '@/core/common/useClock'
 import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
@@ -140,16 +140,18 @@ const month = computed(() => monthPeriod(today.value, months.startDay))
 const transactions = useTransactionsStore()
 void useCategoriesStore().load()
 const details = useTransactionDetails()
-const scopes = computed(() => {
-  const from: IsoDate = addDays(today.value, 1 - DAYS)
-  const { from: first, to: last } = month.value
-  return scopesOf(from < first ? from : first, last)
-})
+/* The two are read and fail apart: a month from payday can reach into a year the days do not. */
+const dayScopes = computed(() => scopesOf(addDays(today.value, 1 - DAYS), today.value))
+const monthScopes = computed(() => scopesOf(month.value.from, month.value.to))
+const scopes = computed(() => [...new Set([...dayScopes.value, ...monthScopes.value])])
 // Other members may have written since they were read.
 void transactions.refreshFamily()
 void wallets.refreshFamily()
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
-const activity = computed(() => transactions.statusOf(scopes.value, ['family']))
+const activity = computed(() => transactions.statusOf(dayScopes.value, ['family']))
+const monthActivity = computed(() => transactions.statusOf(monthScopes.value, ['family']))
+/** Whether the month's biggest can be named: its days are known, and all of them read. */
+const ranked = computed(() => months.ready && monthActivity.value === 'ready')
 const entries = computed(() => transactions.entries.filter((entry) => entry.family))
 /** Null until they are read. */
 const recent = computed(() =>
@@ -518,7 +520,7 @@ const avatarColors = [
                 </span>
               </div>
               <OraButton
-                v-if="recent && entries.length && openWallets.length"
+                v-if="ranked && entries.length && openWallets.length"
                 :as="RouterLink"
                 :to="{ name: 'transactions' }"
                 variant="text"
@@ -528,13 +530,13 @@ const avatarColors = [
               </OraButton>
             </div>
             <p
-              v-if="recent && unverifiedEntries"
+              v-if="ranked && unverifiedEntries"
               class="px-2 text-body-medium text-on-surface-variant"
             >
               Some were written by someone you haven't verified yet. Verify the members above to
               read them.
             </p>
-            <OraList v-if="recent && months.ready && topTransactions.length">
+            <OraList v-if="ranked && topTransactions.length">
               <TransactionRow
                 v-for="entry in topTransactions"
                 :key="entry.id"
@@ -544,7 +546,7 @@ const avatarColors = [
               />
             </OraList>
             <p
-              v-else-if="recent && months.ready"
+              v-else-if="ranked"
               class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
             >
               {{
@@ -553,6 +555,15 @@ const avatarColors = [
                   : 'No transactions in the family wallets this month.'
               }}
             </p>
+            <div
+              v-else-if="monthActivity === 'error'"
+              class="flex flex-col items-center gap-3 rounded-list-outer bg-surface-container-lowest p-7"
+            >
+              <span role="alert" class="text-body-medium text-on-surface-variant">
+                Couldn't load this month's transactions
+              </span>
+              <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
+            </div>
           </OraCard>
         </div>
       </template>

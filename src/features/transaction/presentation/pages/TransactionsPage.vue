@@ -95,8 +95,9 @@ const scopes = computed(() => {
   return [...new Set([year.value, dateParts(from).year, dateParts(to).year])]
 })
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
+/** Filtered results have their own dates, so they do not wait for the income day. */
 const status = computed(() =>
-  months.ready ? transactions.statusOf(scopes.value) : ('loading' as const),
+  filtering.value || months.ready ? transactions.statusOf(scopes.value) : ('loading' as const),
 )
 /** Only the family's are missing: the personal ones show all the same. */
 const familyFailed = computed(

@@ -68,6 +68,21 @@ async function press(text: string) {
 }
 
 describe('TransactionsPage', () => {
+  it('shows filtered dates without waiting for the income day', async () => {
+    readIncomeDay.mockReturnValue(new Promise(() => {}))
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSessionStore().unlock({ ...user('u1'), family: null })
+    useTransactionFiltersStore().apply({ ...noFilters(), from: '2025-01-01', to: '2025-01-31' })
+    wrapper = mount(TransactionsPage, {
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Filtered · 1 transaction')
+  })
+
   it('lists the month from payday, and turns a whole one with the calendar', async () => {
     readIncomeDay.mockResolvedValue({ state: 'set', day: 25 })
     const recorded = ['2024-11-24', '2024-11-25', '2024-12-24', '2024-12-25', '2025-01-05'].map(
