@@ -634,6 +634,17 @@ describe('NewTransactionSheet', () => {
     expect(button(wrapper, 'Fri, 3 Jan').attributes('aria-pressed')).toBe('true')
   })
 
+  it('puts Save and Cancel away while the calendar is open', async () => {
+    const wrapper = await mountForm()
+    const actions = () => wrapper.get('[data-testid="form-actions"]').attributes('inert')
+
+    await button(wrapper, 'Pick date…').trigger('click')
+    expect(actions()).toBeDefined()
+
+    await button(wrapper, 'Confirm').trigger('click')
+    expect(actions()).toBeUndefined()
+  })
+
   it('walks the calendar with the arrow keys', async () => {
     const wrapper = await mountForm()
     await button(wrapper, 'Pick date…').trigger('click')
