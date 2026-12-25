@@ -27,6 +27,7 @@ const initials = computed(() => userInitials(name.value))
   <div class="flex flex-none items-center gap-2">
     <OraIconButton
       label="Notifications"
+      title="Notifications"
       :size="compact ? 'xs' : 's'"
       class="bg-surface-container-high text-on-surface!"
     >

@@ -24,6 +24,7 @@ import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { userInitials } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
+import { useChangeName } from '@/features/auth/presentation/composables/useChangeName'
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
 import EditNameSheet from './EditNameSheet.vue'
@@ -44,6 +45,8 @@ interface Row {
 }
 
 const editName = useOverlay()
+// Told here too when the change fails after its sheet was closed.
+const { failure: nameFailure } = useChangeName()
 
 // A row with neither `to` nor `open` is a placeholder until its screen exists.
 const cards: Row[][] = [
@@ -211,6 +214,9 @@ async function onPhotoPicked(event: Event) {
 
       <p v-if="photoFailure" role="alert" class="text-body-medium text-error">
         {{ photoFailure }}
+      </p>
+      <p v-if="nameFailure && !editName.isOpen" role="alert" class="text-body-medium text-error">
+        {{ nameFailure }}
       </p>
       <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
 

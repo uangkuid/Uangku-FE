@@ -272,7 +272,72 @@ describe('AccountSheet', () => {
     it('tells a family member that the family sees another name', async () => {
       await openSettings({ ...USER, family: { id: 'f1', role: 'Member' } })
 
-      expect(document.body.textContent).toContain('The name your family sees does not change.')
+      expect(document.body.textContent).toContain('Your name in the family does not change.')
+    })
+
+    const closeSettings = async () => {
+      nameField()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(nameField()).toBeNull()
+    }
+    const openAgain = (wrapper: VueWrapper) =>
+      wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Personal Settings')!
+        .trigger('click')
+
+    it('does not start a second change from a sheet opened again while one is pending', async () => {
+      let finish: () => void = () => {}
+      updateName.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+      const wrapper = await openSettings()
+      await saveAs('Orata K')
+      await closeSettings()
+
+      await openAgain(wrapper)
+      expect(nameField()!.value).toBe('Orata K')
+      await saveAs('Orata Kashi')
+      expect(updateName).toHaveBeenCalledExactlyOnceWith('Orata K')
+      expect(nameField()).not.toBeNull()
+
+      finish()
+      await flushPromises()
+      updateName.mockResolvedValue(undefined)
+      await saveAs('Kashi')
+      expect(updateName).toHaveBeenLastCalledWith('Kashi')
+      expect(nameField()).toBeNull()
+    })
+
+    it('says so when a change fails after its sheet was closed, until it has been seen', async () => {
+      let fail: (error: Error) => void = () => {}
+      updateName.mockReturnValue(new Promise<void>((_, reject) => (fail = reject)))
+      const wrapper = await openSettings()
+      await saveAs('Orata K')
+      await closeSettings()
+
+      fail(new AuthFailure({ kind: 'unreachable' }))
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain("couldn't reach Uangku")
+
+      await openAgain(wrapper)
+      expect(nameField()!.value).toBe('Orata K')
+      await closeSettings()
+      expect(wrapper.text()).not.toContain("couldn't reach Uangku")
+    })
+
+    it('keeps a pending change from another account', async () => {
+      let finish: () => void = () => {}
+      updateName.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+      const first = await openSettings()
+      await saveAs('Orata K')
+      first.unmount()
+
+      await openSettings({ ...USER, id: 'u2', name: 'Budi' })
+      expect(nameField()!.value).toBe('Budi')
+      await saveAs('Budi S')
+      expect(updateName).toHaveBeenLastCalledWith('Budi S')
+
+      finish()
+      await flushPromises()
     })
   })
 

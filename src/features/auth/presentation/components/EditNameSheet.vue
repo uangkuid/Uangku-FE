@@ -5,8 +5,7 @@ import IconUser from '@/core/designsystem/icons/IconUser.vue'
 import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { authUseCases } from '@/features/auth/di'
-import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
+import { useChangeName } from '@/features/auth/presentation/composables/useChangeName'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -15,15 +14,17 @@ const titleId = useId()
 const formId = useId()
 const fieldId = useId()
 const root = useTemplateRef('root')
-const name = ref(session.user?.name ?? '')
+// Shared with every sheet that is opened: one opened again while a change runs, or after it failed,
+// shows that change instead of starting over.
+const { save: saveName, dismissFailure, pending: busy, failure, unsaved } = useChangeName()
+const name = ref(unsaved.value ?? session.user?.name ?? '')
 const nameError = ref('')
-const busy = ref(false)
-const failure = ref('')
 
 // Focus goes to the field, and returns to the row that opened the sheet on close.
 const opener = document.activeElement as HTMLElement | null
 onMounted(() => root.value?.querySelector('input')?.focus({ preventScroll: true }))
 onUnmounted(() => {
+  dismissFailure()
   if (opener?.isConnected) opener.focus({ preventScroll: true })
 })
 
@@ -38,23 +39,14 @@ async function save() {
     emit('close')
     return
   }
-  busy.value = true
-  failure.value = ''
-  try {
-    // The session store shows the new name as soon as the server accepts it.
-    await authUseCases.updateName(wanted)
-    emit('close')
-  } catch (error) {
-    failure.value = authErrorMessage(reasonOf(error))
-  } finally {
-    busy.value = false
-  }
+  if (await saveName(wanted)) emit('close')
 }
 </script>
 
 <!--
   Personal Settings: the account's name, a sheet stacked over My Account like the photo crop. No
-  design yet. The name a family sees is another one, sealed to the family key.
+  design yet. The name a family sees is another one, sealed to the family key; an invitation falls
+  back to the account's while that one is missing or cannot be opened (InviteMemberSheet).
 -->
 <template>
   <div ref="root" class="fixed inset-0 z-50 overflow-clip" @keydown.esc.stop="emit('close')">
@@ -94,7 +86,9 @@ async function save() {
           required
           :error="nameError"
           :supporting-text="
-            session.user?.family ? 'The name your family sees does not change.' : undefined
+            session.user?.family
+              ? 'Your name in the family does not change. Invitations show this one only if that name is missing.'
+              : undefined
           "
           @update:model-value="nameError = ''"
         >
