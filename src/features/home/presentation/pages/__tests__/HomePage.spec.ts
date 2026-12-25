@@ -25,6 +25,9 @@ vi.mock('@/features/wallet/di', () => ({
   },
 }))
 
+const readIncomeDay = vi.hoisted(() => vi.fn<() => Promise<unknown>>())
+vi.mock('@/features/auth/di', () => ({ authUseCases: { readIncomeDay } }))
+
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
 
@@ -66,6 +69,7 @@ function recorded(transactions: UserTransaction[]) {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 19) })
+  readIncomeDay.mockReset().mockResolvedValue({ state: 'unset' })
   transactionUseCases.getTransactions.mockReset()
   transactionUseCases.getFamilyTransactions.mockReset().mockResolvedValue([])
   recorded(RECORDED)
@@ -232,6 +236,25 @@ describe('HomePage', () => {
     await flushPromises()
     expect(recent.find('[role="alert"]').exists()).toBe(false)
     expect(recent.text()).toContain('New year')
+  })
+
+  it('offers a Retry on the month when only its other year cannot be read', async () => {
+    readIncomeDay.mockResolvedValue({ state: 'set', day: 25 })
+    // Enough from this year, so that the recent list never asks for the one before.
+    const many = [1, 2, 3, 4, 5].map((n) => userTransaction(`n${n}`, { date: `2025-01-0${n}` }))
+    let failures = 1
+    transactionUseCases.getTransactions.mockImplementation(async (from) => {
+      if (from.startsWith('2024') && failures-- > 0) throw new Error('offline')
+      return from.startsWith('2025') ? many : []
+    })
+    const wrapper = mountHome(undefined, null)
+    await flushPromises()
+    const month = wrapper.get('[aria-labelledby="month-title"]')
+    expect(month.text()).toContain("This month couldn't be loaded.")
+
+    await month.get('button').trigger('click')
+    await flushPromises()
+    expect(month.text()).toContain('Income and spending this month.')
   })
 
   it('caps the ring at 100 when more went out than came in, but says how much', async () => {

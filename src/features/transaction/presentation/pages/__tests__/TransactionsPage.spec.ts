@@ -88,7 +88,10 @@ describe('TransactionsPage', () => {
     // 25 Dec to 24 Jan: two of them, one from last year.
     expect(wrapper.text()).toContain('January 2025 · 2 transactions')
 
+    // Picking a day after payday, then the whole month again, changes nothing about January.
+    await wrapper.get('[aria-label^="26 January"]').trigger('click')
     await press('Show all January')
+    expect(wrapper.text()).toContain('January 2025 · 2 transactions')
     await wrapper.get('[aria-label="Next month"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('February 2025 · 0 transactions')

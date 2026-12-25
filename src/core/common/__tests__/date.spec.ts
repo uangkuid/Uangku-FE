@@ -21,11 +21,24 @@ describe('monthPeriod', () => {
     expect(shiftMonthPeriod(january, -1, 31)).toEqual({ from: '2024-12-31', to: '2025-01-30' })
   })
 
-  it('goes by the month in which the given day falls inside it', () => {
+  it('names the current month after today, and the others month by month', () => {
     const range = monthPeriod('2025-01-05', 25)
 
-    expect(periodMonth(range, 25)).toEqual({ year: 2024, month: 11 })
-    expect(periodMonth(range, 5)).toEqual({ year: 2025, month: 0 })
-    expect(periodMonth(monthPeriod('2025-01-05'), 31)).toEqual({ year: 2025, month: 0 })
+    expect(periodMonth(range, '2025-01-05', 25)).toEqual({ year: 2025, month: 0 })
+    expect(periodMonth(range, '2024-12-26', 25)).toEqual({ year: 2024, month: 11 })
+    expect(periodMonth(shiftMonthPeriod(range, -1, 25), '2025-01-05', 25)).toEqual({
+      year: 2024,
+      month: 11,
+    })
+  })
+
+  it('never names two periods alike, short months included', () => {
+    const today = '2025-03-28'
+    const current = monthPeriod(today, 31)
+    const months = [-2, -1, 0, 1].map(
+      (count) => periodMonth(shiftMonthPeriod(current, count, 31), today, 31).month,
+    )
+
+    expect(months).toEqual([0, 1, 2, 3])
   })
 })

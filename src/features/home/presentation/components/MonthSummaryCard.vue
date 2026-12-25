@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraCircularProgress from '@/core/designsystem/circular-progress/OraCircularProgress.vue'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
@@ -11,6 +12,7 @@ const props = defineProps<{
   summary: MonthSummary | null
   failed?: boolean
 }>()
+defineEmits<{ retry: [] }>()
 
 const empty = computed(() => !props.summary?.income && !props.summary?.spending)
 const description = computed(() => {
@@ -46,6 +48,9 @@ const ringLabel = computed(() =>
       <p class="text-body-medium">
         {{ description }}
       </p>
+      <OraButton v-if="failed" variant="outlined" class="self-start" @click="$emit('retry')">
+        Retry
+      </OraButton>
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-4">

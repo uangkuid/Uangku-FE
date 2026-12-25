@@ -534,7 +534,7 @@ const avatarColors = [
               Some were written by someone you haven't verified yet. Verify the members above to
               read them.
             </p>
-            <OraList v-if="recent && topTransactions.length">
+            <OraList v-if="recent && months.ready && topTransactions.length">
               <TransactionRow
                 v-for="entry in topTransactions"
                 :key="entry.id"
@@ -544,7 +544,7 @@ const avatarColors = [
               />
             </OraList>
             <p
-              v-else-if="recent"
+              v-else-if="recent && months.ready"
               class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
             >
               {{

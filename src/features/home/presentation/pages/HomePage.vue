@@ -189,6 +189,7 @@ const previewed = computed(() =>
             :month="monthName"
             :summary="summary"
             :failed="monthFailed"
+            @retry="retry"
           />
         </div>
 
@@ -205,6 +206,7 @@ const previewed = computed(() =>
             :month="monthName"
             :summary="summary"
             :failed="monthFailed"
+            @retry="retry"
           />
           <TopSpending
             class="w-[calc(100%-0.5rem)] flex-none snap-center"

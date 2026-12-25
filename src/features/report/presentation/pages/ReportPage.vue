@@ -18,7 +18,7 @@ import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { userInitials, type CategoryType } from '@/core/model'
-import { dateParts, toIso, type IsoDate } from '@/core/common/date'
+import { toIso, type IsoDate } from '@/core/common/date'
 import { formatCompact } from '@/core/common/rupiah'
 import { useClock } from '@/core/common/useClock'
 import { useSessionStore } from '@/core/session/sessionStore'
@@ -118,10 +118,8 @@ const report = computed(() => {
   return buildReport(entries, period.value, range.value, today.value, months.startDay)
 })
 
-const title = computed(() => periodTitle(period.value, range.value, dateParts(today.value).day))
-const name = computed(() =>
-  periodName(period.value, range.value, months.startDay, dateParts(today.value).day),
-)
+const title = computed(() => periodTitle(period.value, range.value, today.value, months.startDay))
+const name = computed(() => periodName(period.value, range.value, months.startDay, today.value))
 const badge = computed(() => {
   const net = report.value?.totals.net ?? 0
   return `${name.value} · ${net > 0 ? '+' : net < 0 ? '−' : ''}Rp ${formatCompact(Math.abs(net))}`

@@ -115,16 +115,16 @@ export function shiftMonthPeriod({ from }: DateRange, count: number, startDay = 
 }
 
 /**
- * The calendar month a month period goes by: the one in which `day` of the month falls inside it.
- * With today's day, the period today is in is named after the current month, and the ones before and
- * after it follow month by month.
+ * The calendar month a month period goes by: the period `today` is in is named after the current
+ * month, and the ones before and after it follow month by month, so no two share a name.
  */
-export function periodMonth({ from, to }: DateRange, day: number) {
-  const { year, month } = dateParts(from)
-  const { year: endYear, month: endMonth } = dateParts(to)
-  return periodStart(year, month, day) >= from
-    ? { year, month }
-    : { year: endYear, month: endMonth }
+export function periodMonth({ from }: DateRange, today: IsoDate, startDay = 1) {
+  const now = dateParts(today)
+  const current = dateParts(monthPeriod(today, startDay).from)
+  const period = dateParts(from)
+  const offset = (period.year - current.year) * 12 + period.month - current.month
+  const named = dateParts(toIso(new Date(now.year, now.month + offset, 1)))
+  return { year: named.year, month: named.month }
 }
 
 /** The weeks that cover a month, padded with the neighbouring months' days. */

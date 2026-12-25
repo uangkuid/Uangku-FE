@@ -52,10 +52,14 @@ const presets = computed(() => {
   const thisMonth = monthPeriod(props.today, months.startDay)
   const day = (y: number, m: number, d: number) => toIso(new Date(y, m, d))
   return [
-    { label: 'This month', ...thisMonth },
-    { label: 'Last 7 days', from: addDays(props.today, -6), to: props.today },
-    { label: 'Last month', ...shiftMonthPeriod(thisMonth, -1, months.startDay) },
-    { label: 'This year', from: day(year, 0, 1), to: day(year, 11, 31) },
+    { label: 'This month', ...thisMonth, waiting: !months.ready },
+    { label: 'Last 7 days', from: addDays(props.today, -6), to: props.today, waiting: false },
+    {
+      label: 'Last month',
+      ...shiftMonthPeriod(thisMonth, -1, months.startDay),
+      waiting: !months.ready,
+    },
+    { label: 'This year', from: day(year, 0, 1), to: day(year, 11, 31), waiting: false },
   ]
 })
 
@@ -164,6 +168,7 @@ const ends = computed(() => [
         v-for="preset in presets"
         :key="preset.label"
         :selected="from === preset.from && to === preset.to"
+        :disabled="preset.waiting"
         @click="pickPreset(preset)"
       >
         {{ preset.label }}

@@ -38,8 +38,8 @@ export const useIncomeDayStore = defineStore('incomeDay', () => {
       result = { userId, day: 1, failed: true }
     }
     if (reading === userId) reading = null
-    // A day saved while the read ran is newer than what it brought.
-    if (known.value === before) known.value = result
+    // Another account's answer says nothing here, and a day saved while the read ran is newer.
+    if (session.user?.id === userId && known.value === before) known.value = result
   }
 
   /** Records what the server has now; ignored when the session belongs to another user by now. */

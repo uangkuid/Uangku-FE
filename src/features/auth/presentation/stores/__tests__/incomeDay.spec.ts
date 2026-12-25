@@ -65,6 +65,19 @@ describe('incomeDay store', () => {
     expect(store.startDay).toBe(10)
   })
 
+  it("lets an earlier account's late answer pass", async () => {
+    let fail: (error: Error) => void = () => {}
+    readIncomeDay.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+    const store = useIncomeDayStore()
+    const first = store.load()
+    useSessionStore().unlock(user('u2'))
+    const second = store.load()
+    fail(new Error('the keys changed'))
+    await Promise.all([first, second])
+
+    expect([store.ready, store.startDay]).toEqual([true, 25])
+  })
+
   it('does not show one account the day of another', async () => {
     const store = useIncomeDayStore()
     await store.load()

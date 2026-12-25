@@ -95,12 +95,12 @@ describe('a month from payday', () => {
   })
 
   it("goes by the current month's name, counted from today's day", () => {
-    // Today is 5 January.
-    expect(periodTitle('monthly', range, 5)).toBe('January 2025')
-    expect(periodName('monthly', range, 25, 5)).toBe('Jan')
-    expect(trendLabel('monthly', range, 5)).toBe('Jan')
-    // Today is 26 December, in the same period.
-    expect(periodTitle('monthly', range, 26)).toBe('December 2024')
+    const today = '2025-01-05'
+    expect(periodTitle('monthly', range, today, 25)).toBe('January 2025')
+    expect(periodName('monthly', range, 25, today)).toBe('Jan')
+    expect(trendLabel('monthly', range, today, 25)).toBe('Jan')
+    // In the same period, before the year turned.
+    expect(periodTitle('monthly', range, '2024-12-26', 25)).toBe('December 2024')
   })
 
   it('is compared with as much of the one before as has passed', () => {

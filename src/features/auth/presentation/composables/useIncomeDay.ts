@@ -18,6 +18,12 @@ interface DayChange {
  */
 const change = shallowRef<DayChange | null>(null)
 
+/**
+ * The last day the server accepted, and how many it has: a read that started before a save answers
+ * with what was there then, so it gives way to the save.
+ */
+const saved = shallowRef<{ userId: string; day: number; count: number } | null>(null)
+
 export function useIncomeDay() {
   const session = useSessionStore()
   const months = useIncomeDayStore()
@@ -30,8 +36,22 @@ export function useIncomeDay() {
   /** The day that is being saved, or that could not be. */
   const unsaved = computed(() => own.value?.day)
 
-  /** What the server has; null until it is read. */
-  const stored = shallowRef<IncomeDay | null>(null)
+  /** What the last read brought, and how many saves there had been when it started. */
+  const read = shallowRef<{ value: IncomeDay; after: number } | null>(null)
+  const savedCount = () => saved.value?.count ?? 0
+  const openedAfter = savedCount()
+  /** What the server has; null until it is known. */
+  const stored = computed<IncomeDay | null>(() => {
+    const last = saved.value
+    if (
+      last &&
+      last.userId === session.user?.id &&
+      last.count > (read.value?.after ?? openedAfter)
+    ) {
+      return { state: 'set', day: last.day }
+    }
+    return read.value?.value ?? null
+  })
   const loading = shallowRef(false)
   const loadFailure = shallowRef('')
 
@@ -41,9 +61,13 @@ export function useIncomeDay() {
     loadFailure.value = ''
     try {
       const userId = session.user?.id
-      stored.value = await authUseCases.readIncomeDay()
+      const after = savedCount()
+      const value = await authUseCases.readIncomeDay()
+      read.value = { value, after }
       // The screens follow what another device may have saved since they read it.
-      if (userId && stored.value.state === 'set') months.set(userId, stored.value.day)
+      if (userId && savedCount() === after) {
+        months.set(userId, value.state === 'set' ? value.day : 1)
+      }
     } catch (error) {
       loadFailure.value = authErrorMessage(reasonOf(error))
     } finally {
@@ -63,6 +87,7 @@ export function useIncomeDay() {
     change.value = started
     try {
       await authUseCases.updateIncomeDay(day)
+      saved.value = { userId, day, count: savedCount() + 1 }
       months.set(userId, day)
       settle(null)
       return true

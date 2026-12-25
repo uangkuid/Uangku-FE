@@ -81,14 +81,11 @@ watch(year, () => (day.value = undefined))
 // A month starts on the day the user is paid. The list and its totals are of one such month.
 const months = useIncomeDayStore()
 void months.load()
-/** The last day picked: turning the calendar moves the listed month from the one it is in. */
-const picked = ref<IsoDate>(today)
-watch(day, (date) => date && (picked.value = date))
+/** The month on show: the calendar's, counted from the one today is in, whatever day is picked. */
 const period = computed(() => {
-  if (day.value) return monthPeriod(day.value, months.startDay)
-  const from = dateParts(picked.value)
-  const turned = (year.value - from.year) * 12 + month.value - from.month
-  return shiftMonthPeriod(monthPeriod(picked.value, months.startDay), turned, months.startDay)
+  const now = dateParts(today)
+  const turned = (year.value - now.year) * 12 + month.value - now.month
+  return shiftMonthPeriod(monthPeriod(today, months.startDay), turned, months.startDay)
 })
 
 /** What the screen needs read: the year on show and the month's, or the filters' dates. */
@@ -123,11 +120,11 @@ const inMonth = computed(() => {
   const { from, to } = period.value
   return transactions.entries.filter((entry) => entry.date >= from && entry.date <= to)
 })
-const listed = computed(() =>
-  inMonth.value.filter(
-    (entry) => (!day.value || entry.date === day.value) && filters.matchesSearch(entry),
-  ),
+/** A picked day is listed as the calendar shows it, also when the month from payday leaves it out. */
+const onShow = computed(() =>
+  day.value ? transactions.entries.filter((entry) => entry.date === day.value) : inMonth.value,
 )
+const listed = computed(() => onShow.value.filter(filters.matchesSearch))
 
 /** The listed transactions by day, the latest day first. */
 const groups = computed(() => {
@@ -150,7 +147,9 @@ const list = useTemplateRef('list')
 useListMotion(() => list.value, groups)
 
 const emptyText = computed(() => {
-  if (!inMonth.value.length) return `No transactions in ${monthName.value} yet.`
+  if (!inMonth.value.length && !onShow.value.length) {
+    return `No transactions in ${monthName.value} yet.`
+  }
   const query = filters.search.trim()
   return query ? `Nothing matches “${query}”.` : 'No transactions on this day.'
 })

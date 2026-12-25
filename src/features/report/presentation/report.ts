@@ -1,5 +1,5 @@
 import type { CategoryKey, CategoryType } from '@/core/model'
-import { dateParts, type IsoDate } from '@/core/common/date'
+import type { IsoDate } from '@/core/common/date'
 import {
   uncountedText,
   type TransactionEntry,
@@ -152,14 +152,14 @@ export function buildReport(
 
   const points = trendPeriods(period, range, startDay).map((days) => ({
     days,
-    label: trendLabel(period, days, dateParts(today).day),
+    label: trendLabel(period, days, today, startDay),
   }))
   return {
     range,
     totals,
     savingsRate: totals.income ? (totals.net / totals.income) * 100 : null,
     before: {
-      name: periodName(period, compared, startDay, dateParts(today).day),
+      name: periodName(period, compared, startDay, today),
       range: compared,
       totals: before.length ? totalsOf(before) : null,
       uncounted: uncountedBefore,

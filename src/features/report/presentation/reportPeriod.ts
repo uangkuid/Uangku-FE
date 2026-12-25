@@ -88,27 +88,28 @@ export function formatRange({ from, to }: DateRange) {
 }
 
 /**
- * `21–27 Dec 2026`, `December 2026` or `2026`. A month goes by the name `periodMonth` gives it for
- * `day`, today's, here and in the functions below.
+ * `21–27 Dec 2026`, `December 2026` or `2026`. A month goes by the name `periodMonth` gives it, here
+ * and in the functions below; without `today`, by the month it starts in.
  */
-export function periodTitle(period: Period, { from, to }: DateRange, day = 1) {
+export function periodTitle(period: Period, { from, to }: DateRange, today = from, startDay = 1) {
   const { year } = dateParts(from)
   if (period === 'yearly') return String(year)
   if (period === 'monthly') {
-    const named = periodMonth({ from, to }, day)
+    const named = periodMonth({ from, to }, today, startDay)
     return `${FULL_MONTH_NAMES[named.month]} ${named.year}`
   }
   return `${formatRange({ from, to })} ${dateParts(to).year}`
 }
 
 /** A short name for a period, or for the part of one that `range` is: `Nov`, `1–24 Nov`, `2025`. */
-export function periodName(period: Period, range: DateRange, startDay = 1, day = 1) {
+export function periodName(period: Period, range: DateRange, startDay = 1, today = range.from) {
   const whole = periodOf(period, range.from, startDay)
   const { year } = dateParts(range.from)
   if (period === 'weekly') return formatRange(range)
   if (period === 'monthly') {
     // A part of a month is named by its days.
-    return range.to === whole.to ? MONTH_NAMES[periodMonth(whole, day).month]! : formatRange(range)
+    if (range.to !== whole.to) return formatRange(range)
+    return MONTH_NAMES[periodMonth(whole, today, startDay).month]!
   }
   return range.to === whole.to ? String(year) : `${formatRange(range)} ${year}`
 }
@@ -128,9 +129,9 @@ export function trendPeriods(period: Period, range: DateRange, startDay = 1): Da
 }
 
 /** The name of a point under the chart: a week goes by its Monday. */
-export function trendLabel(period: Period, range: DateRange, day = 1) {
+export function trendLabel(period: Period, range: DateRange, today = range.from, startDay = 1) {
   if (period === 'weekly') return formatDayMonth(range.from)
   // A year's points are calendar months.
-  const named = period === 'yearly' ? dateParts(range.from) : periodMonth(range, day)
+  const named = period === 'yearly' ? dateParts(range.from) : periodMonth(range, today, startDay)
   return MONTH_NAMES[named.month]!
 }

@@ -422,6 +422,30 @@ describe('AccountSheet', () => {
       expect(picked()).toBe('25')
     })
 
+    it('follows a save that finishes after the sheet was opened again', async () => {
+      let finish: () => void = () => {}
+      updateIncomeDay.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+      const wrapper = await openDates()
+      days()[9]!.click()
+      await save()
+      days()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      // The server still has the 25th while the save runs.
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Date Settings')!
+        .trigger('click')
+      await flushPromises()
+      finish()
+      await flushPromises()
+
+      days()[24]!.click()
+      await save()
+
+      expect(updateIncomeDay).toHaveBeenLastCalledWith(25)
+      expect(updateIncomeDay).toHaveBeenCalledTimes(2)
+    })
+
     it('stays open with the pick and says why when saving fails', async () => {
       updateIncomeDay.mockRejectedValue(new AuthFailure({ kind: 'unreachable' }))
       await openDates()
