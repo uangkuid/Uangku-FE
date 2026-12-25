@@ -24,17 +24,18 @@ Sumber kebijakan: `build/contentSecurityPolicy.ts`. Jangan menulis ulang daftarn
 Build dengan API di origin yang sama (tanpa env tambahan):
 
 ```text
-default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'
+default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'
 ```
 
 | Directive | Isi | Alasan |
 |---|---|---|
-| `default-src` | `'none'` | Yang tidak disebut ditolak (frame, worker, media, manifest, …) |
+| `default-src` | `'none'` | Yang tidak disebut ditolak (frame, worker, media, …) |
 | `script-src` | `'self'` | Hanya bundle app. Tanpa `unsafe-inline` dan `unsafe-eval` |
 | `style-src` | `'self'`, Google Fonts | CSS hasil build dan stylesheet font. `:style` di Vue tetap jalan karena lewat CSSOM |
 | `font-src` | `'self'`, `fonts.gstatic.com` | File font Poppins dan Montserrat |
 | `img-src` | `'self'`, `data:`, storage | `data:` untuk aset kecil yang di-inline Vite |
 | `connect-src` | `'self'`, origin API | Tujuan `fetch`. Membatasi ke mana data bisa dikirim |
+| `manifest-src` | `'self'` | `manifest.webmanifest` untuk instal ke home screen |
 | `object-src` | `blob:` | PDF Emergency Kit dibuka untuk dicetak dari URL `blob:`, yang mewarisi CSP ini, dan browser bisa menampilkan PDF lewat objek tersemat |
 | `base-uri` | `'none'` | URL relatif tidak bisa dibelokkan |
 | `form-action` | `'none'` | Semua form ditangani app. Submit native akan menaruh password di request |
@@ -64,7 +65,7 @@ belum diuji di host sungguhan.
 location / {
     try_files $uri $uri/ /index.html;
 
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header Strict-Transport-Security "max-age=31536000" always;
@@ -80,7 +81,7 @@ location / {
 
 ```text
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=31536000
@@ -98,7 +99,7 @@ Simpan sebagai `public/_headers` supaya ikut tersalin ke `dist/`.
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+          "value": "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
