@@ -59,6 +59,11 @@ export const userApi = {
     return apiRequest<{ name: string }>('/user', { method: 'PUT', body: { name } })
   },
 
+  /** `PUT /user/date`: `date` is an envelope, the server stores it as it is (§4.8). */
+  updateDate(date: string) {
+    return apiRequest<null>('/user/date', { method: 'PUT', body: { date } })
+  },
+
   /** `POST /user/avatar`: the picture is the `avatar` field of a multipart form (§4.8). */
   uploadAvatar(photo: Blob) {
     const form = new FormData()

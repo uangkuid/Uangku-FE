@@ -4,8 +4,9 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
-import { dateParts, FULL_MONTH_NAMES, toIso } from '@/core/common/date'
+import { dateParts, FULL_MONTH_NAMES, monthPeriod, toIso } from '@/core/common/date'
 import { useClock } from '@/core/common/useClock'
+import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import { useRecentTransactions } from '@/features/transaction/presentation/composables/useRecentTransactions'
@@ -15,6 +16,7 @@ import {
   useTransactionFiltersStore,
 } from '@/features/transaction/presentation/stores/transactionFilters'
 import {
+  scopesOf,
   useTransactionsStore,
   type Source,
 } from '@/features/transaction/presentation/stores/transactions'
@@ -30,6 +32,10 @@ const hidden = defineModel<boolean>('hidden', { required: true })
 
 const now = useClock()
 const today = computed(() => toIso(now.value))
+// The month starts on the day the user is paid.
+const months = useIncomeDayStore()
+void months.load()
+const period = computed(() => monthPeriod(today.value, months.startDay))
 const monthName = computed(() => FULL_MONTH_NAMES[dateParts(today.value).month]!)
 
 const transactions = useTransactionsStore()
@@ -44,11 +50,20 @@ const recent = useRecentTransactions(
   (entry) => entry.walletId === props.wallet.id,
   () => sources.value,
 )
-/** Null while this year is not read. */
+/** A month from payday can reach into another year. */
+const scopes = computed(() => scopesOf(period.value.from, period.value.to))
+watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
+const monthStatus = computed(() => transactions.statusOf(scopes.value, sources.value))
+function retryMonth() {
+  recent.retry()
+  void transactions.load(scopes.value)
+}
+/** Null while the month is not read. */
 const month = computed(() =>
-  recent.yearStatus === 'ready'
+  months.ready && monthStatus.value === 'ready'
     ? walletMonth(
         transactions.entries.filter((entry) => entry.walletId === props.wallet.id),
+        period.value,
         today.value,
       )
     : null,
@@ -120,11 +135,11 @@ function filterByWallet() {
           v-else
           class="flex min-h-60 flex-col items-center justify-center gap-3 rounded-list-outer bg-surface-container-lowest p-7"
         >
-          <template v-if="recent.yearStatus === 'error'">
+          <template v-if="monthStatus === 'error'">
             <span role="alert" class="text-body-medium text-on-surface-variant">
               Couldn't load this month
             </span>
-            <OraButton variant="tonal" @click="recent.retry()">Retry</OraButton>
+            <OraButton variant="tonal" @click="retryMonth">Retry</OraButton>
           </template>
           <OraLoadingIndicator v-else label="Loading this month" />
         </div>

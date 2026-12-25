@@ -31,6 +31,8 @@ vi.mock('@/features/wallet/di', () => ({
     readBalance: () => Promise.reject(new Error('offline')),
   },
 }))
+const readIncomeDay = vi.hoisted(() => vi.fn<() => Promise<unknown>>())
+vi.mock('@/features/auth/di', () => ({ authUseCases: { readIncomeDay } }))
 vi.mock('@/features/category/di', () => ({
   categoryUseCases: { getCategories: async () => CATEGORIES },
 }))
@@ -461,11 +463,25 @@ describe('FamilyPage, transactions', () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 20, 12) })
+    readIncomeDay.mockResolvedValue({ state: 'unset' })
   })
   afterEach(() => vi.useRealTimers())
 
   const top = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
     wrapper.get('[aria-labelledby="top-title"]')
+
+  it('keeps the last days when only the rest of the month cannot be read', async () => {
+    readIncomeDay.mockResolvedValue({ state: 'set', day: 25 })
+    // 25 December to 24 January: last year is needed for the ranking alone.
+    transactionUseCases.getFamilyTransactions.mockImplementation(async (...[, from]: string[]) => {
+      if (from?.startsWith('2024')) throw new Error('offline')
+      return [shared('a', { date: '2025-01-20', amount: 30_000 })]
+    })
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toContain('Out Rp 30.000')
+    expect(top(wrapper).text()).toContain("Couldn't load this month's transactions")
+  })
 
   it('adds up the last days and lists the biggest of the month', async () => {
     transactionUseCases.getFamilyTransactions.mockResolvedValue([

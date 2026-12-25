@@ -1,5 +1,6 @@
 import type { User } from '@/core/model'
 import type { AuthRepository, SecretKeyRepository } from '../AuthRepository'
+import type { IncomeDay } from '../model/IncomeDay'
 
 /** After a load: the user of a session that is still alive (locked), or null. */
 export function restoreSessionUseCase(auth: AuthRepository) {
@@ -22,6 +23,16 @@ export function updateAvatarUseCase(auth: AuthRepository) {
 /** Changes the name of the user's account. */
 export function updateNameUseCase(auth: AuthRepository) {
   return (name: string): Promise<void> => auth.updateName(name.trim())
+}
+
+/** The day of the month the signed-in user is paid. */
+export function readIncomeDayUseCase(auth: AuthRepository) {
+  return (): Promise<IncomeDay> => auth.readIncomeDay()
+}
+
+/** Changes the income day. */
+export function updateIncomeDayUseCase(auth: AuthRepository) {
+  return (day: number): Promise<void> => auth.updateIncomeDay(day)
 }
 
 /** Whether a Secret Key is remembered on this device for `email`. It stays encrypted until sign-in. */

@@ -11,13 +11,20 @@ import {
   dateParts,
   FULL_MONTH_NAMES,
   formatShortDate,
+  monthPeriod,
   monthWeeks,
+  shiftMonthPeriod,
   toIso,
   WEEKDAY_NAMES,
   type IsoDate,
 } from '@/core/common/date'
+import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 
 const props = defineProps<{ today: IsoDate }>()
+
+// A month starts on the day the user is paid.
+const months = useIncomeDayStore()
+void months.load()
 
 const from = defineModel<IsoDate | undefined>('from')
 const to = defineModel<IsoDate | undefined>('to')
@@ -41,13 +48,18 @@ const monthTitle = computed(() => `${FULL_MONTH_NAMES[view.value.month]} ${view.
 const weeks = computed(() => monthWeeks(view.value.year, view.value.month))
 
 const presets = computed(() => {
-  const { year, month } = dateParts(props.today)
+  const { year } = dateParts(props.today)
+  const thisMonth = monthPeriod(props.today, months.startDay)
   const day = (y: number, m: number, d: number) => toIso(new Date(y, m, d))
   return [
-    { label: 'This month', from: day(year, month, 1), to: day(year, month + 1, 0) },
-    { label: 'Last 7 days', from: addDays(props.today, -6), to: props.today },
-    { label: 'Last month', from: day(year, month - 1, 1), to: day(year, month, 0) },
-    { label: 'This year', from: day(year, 0, 1), to: day(year, 11, 31) },
+    { label: 'This month', ...thisMonth, waiting: !months.ready },
+    { label: 'Last 7 days', from: addDays(props.today, -6), to: props.today, waiting: false },
+    {
+      label: 'Last month',
+      ...shiftMonthPeriod(thisMonth, -1, months.startDay),
+      waiting: !months.ready,
+    },
+    { label: 'This year', from: day(year, 0, 1), to: day(year, 11, 31), waiting: false },
   ]
 })
 
@@ -156,6 +168,7 @@ const ends = computed(() => [
         v-for="preset in presets"
         :key="preset.label"
         :selected="from === preset.from && to === preset.to"
+        :disabled="preset.waiting"
         @click="pickPreset(preset)"
       >
         {{ preset.label }}

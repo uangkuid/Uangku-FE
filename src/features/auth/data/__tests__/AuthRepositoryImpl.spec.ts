@@ -15,6 +15,14 @@ const crypto = vi.hoisted(() => {
   }
   const session = { isDestroyed: false, destroy: vi.fn<() => void>() }
   const preparation = { destroy: vi.fn<() => void>() }
+  // An "envelope" here is its context and plaintext, so a test sees what was sealed for what.
+  const context = (c: {
+    table: string
+    recordId: string
+    field: string
+    scope: string
+    revision: number
+  }) => [c.table, c.recordId, c.field, c.scope, c.revision].join('|')
   return {
     UangkuCryptoError,
     session,
@@ -23,6 +31,7 @@ const crypto = vi.hoisted(() => {
       (...args: unknown[]) => Promise<{ authKey: string; preparation: typeof preparation }>
     >(async () => ({ authKey: 'AUTH', preparation })),
     completeLogin: vi.fn<(...args: unknown[]) => Promise<typeof session>>(async () => session),
+    context,
   }
 })
 
@@ -30,6 +39,26 @@ vi.mock('@uangku/core-crypto', () => ({
   UangkuCrypto: class {
     prepareLogin = crypto.prepareLogin
     completeLogin = crypto.completeLogin
+    async sealEnvelope(_s: unknown, userId: string, _key: string, c: never, plaintext: string) {
+      return `${userId}#${crypto.context(c)}#${plaintext}`
+    }
+    async envelopeSigner(envelope: string) {
+      return envelope.split('#')[0]
+    }
+    async openEnvelope(_s: unknown, envelope: string, c: never) {
+      const [, sealedFor, plaintext] = envelope.split('#')
+      if (sealedFor !== crypto.context(c)) throw new Error('wrong context')
+      return plaintext
+    }
+  },
+  EnvelopeContextInput: class {
+    constructor(
+      readonly table: string,
+      readonly recordId: string,
+      readonly field: string,
+      readonly scope: string,
+      readonly revision: number,
+    ) {}
   },
   UangkuCryptoError: crypto.UangkuCryptoError,
 }))
@@ -371,5 +400,40 @@ describe('updateName', () => {
       new AuthFailure({ kind }),
     )
     expect(useSessionStore().user?.name).toBe('Budi')
+  })
+})
+
+describe('income day', () => {
+  const SEALED = 'u1#user_configs|u1|start_date_month|u1|1#2000-01-25'
+  const profile = (start_date_month: string | null) => ({
+    '/user': { body: envelope({ ...USER_DTO, config: { is_pin_enabled: 0, start_date_month } }) },
+  })
+
+  beforeEach(() => {
+    keyring.set(crypto.session as never, 'u1')
+    useSessionStore().setAccessToken(tokenFor('u1'))
+  })
+
+  it('seals the day as an ISO date for the user config, and sends the envelope', async () => {
+    const fetchMock = backend({ '/user/date': { body: envelope(null) } })
+
+    await new AuthRepositoryImpl().updateIncomeDay(25)
+
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(init!.method).toBe('PUT')
+    expect(JSON.parse(init!.body as string)).toEqual({ date: SEALED })
+  })
+
+  it.each([
+    [null, { state: 'unset' }],
+    [SEALED, { state: 'set', day: 25 }],
+    // Another field's envelope, another signer, and something that is no date.
+    ['u1#wallets|u1|name|u1|1#2000-01-25', { state: 'unreadable' }],
+    ['u2#user_configs|u1|start_date_month|u1|1#2000-01-25', { state: 'unreadable' }],
+    ['u1#user_configs|u1|start_date_month|u1|1#25', { state: 'unreadable' }],
+  ])('reads %s', async (stored, expected) => {
+    backend(profile(stored))
+
+    expect(await new AuthRepositoryImpl().readIncomeDay()).toEqual(expected)
   })
 })

@@ -137,3 +137,22 @@ test('changes the account name from Personal Settings', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Account, Orata Baru' })).toBeVisible()
 })
+
+test('keeps the income date picked in Date Settings', async ({ page }) => {
+  await signIn(page, '/')
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  const account = page.getByRole('dialog', { name: 'My Account' })
+  await account.getByRole('button', { name: 'Date Settings' }).click()
+
+  const settings = page.getByRole('dialog', { name: 'Date Settings' })
+  await settings.getByRole('radio', { name: '25', exact: true }).click()
+  const request = page.waitForRequest((sent) => sent.method() === 'PUT')
+  await settings.getByRole('button', { name: 'Save' }).click()
+
+  // The server gets an envelope, never the day.
+  expect((await request).postDataJSON().date).toContain('"v":3')
+  await expect(settings).toHaveCount(0)
+
+  await account.getByRole('button', { name: 'Date Settings' }).click()
+  await expect(settings.getByRole('radio', { name: '25', exact: true })).toBeChecked()
+})

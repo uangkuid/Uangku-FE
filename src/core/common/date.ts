@@ -84,6 +84,49 @@ export function withMonth(date: IsoDate, year: number, month: number) {
   return toIso(new Date(year, month, Math.min(dateParts(date).day, lastDay)))
 }
 
+export interface DateRange {
+  from: IsoDate
+  to: IsoDate
+}
+
+/** The first day of the period that starts in a month: a month too short starts on its last. */
+function periodStart(year: number, month: number, startDay: number) {
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  return toIso(new Date(year, month, Math.min(startDay, lastDay)))
+}
+
+/**
+ * The month a day is in, as the user counts it: from `startDay` (the day they are paid) to the day
+ * before the next one. With 1 it is the calendar month.
+ */
+export function monthPeriod(date: IsoDate, startDay = 1): DateRange {
+  const { year, month } = dateParts(date)
+  const starts = date >= periodStart(year, month, startDay) ? month : month - 1
+  return {
+    from: periodStart(year, starts, startDay),
+    to: addDays(periodStart(year, starts + 1, startDay), -1),
+  }
+}
+
+/** The month period `count` of them later, or earlier when it is negative. */
+export function shiftMonthPeriod({ from }: DateRange, count: number, startDay = 1): DateRange {
+  const { year, month } = dateParts(from)
+  return monthPeriod(periodStart(year, month + count, startDay), startDay)
+}
+
+/**
+ * The calendar month a month period goes by: the period `today` is in is named after the current
+ * month, and the ones before and after it follow month by month, so no two share a name.
+ */
+export function periodMonth({ from }: DateRange, today: IsoDate, startDay = 1) {
+  const now = dateParts(today)
+  const current = dateParts(monthPeriod(today, startDay).from)
+  const period = dateParts(from)
+  const offset = (period.year - current.year) * 12 + period.month - current.month
+  const named = dateParts(toIso(new Date(now.year, now.month + offset, 1)))
+  return { year: named.year, month: named.month }
+}
+
 /** The weeks that cover a month, padded with the neighbouring months' days. */
 export function monthWeeks(year: number, month: number) {
   const lead = (new Date(year, month, 1).getDay() + 6) % 7

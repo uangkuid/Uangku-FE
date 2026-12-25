@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BalanceCard from '@/features/home/presentation/components/BalanceCard.vue'
 import FamilyKeyBanner from '@/features/home/presentation/components/FamilyKeyBanner.vue'
@@ -15,16 +15,20 @@ import OraHeaderActions from '@/core/layout/OraHeaderActions.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { dateParts, formatFullDate, FULL_MONTH_NAMES, toIso } from '@/core/common/date'
+import { dateParts, formatFullDate, FULL_MONTH_NAMES, monthPeriod, toIso } from '@/core/common/date'
 import { useClock } from '@/core/common/useClock'
 import { greetingAt, summarizeMonth } from '@/features/home/presentation/monthSummary'
+import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
 import { useRecentTransactions } from '@/features/transaction/presentation/composables/useRecentTransactions'
-import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
+import {
+  scopesOf,
+  useTransactionsStore,
+} from '@/features/transaction/presentation/stores/transactions'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
 const session = useSessionStore()
@@ -48,6 +52,10 @@ const personalOnly = computed(() => family.status !== 'ready')
 const now = useClock()
 const today = computed(() => toIso(now.value))
 const greeting = computed(() => greetingAt(now.value.getHours()))
+// The month starts on the day the user is paid.
+const months = useIncomeDayStore()
+void months.load()
+const month = computed(() => monthPeriod(today.value, months.startDay))
 const monthName = computed(() => FULL_MONTH_NAMES[dateParts(today.value).month]!)
 
 const transactions = useTransactionsStore()
@@ -61,18 +69,29 @@ const familyFailed = computed(
     family.status !== 'ready' &&
     transactions.statusOf([dateParts(today.value).year], ['family']) === 'error',
 )
+const sources = () =>
+  familyFailed.value ? (['personal'] as const) : (['personal', 'family'] as const)
 const recent = useRecentTransactions(
   () => today.value,
   5,
   () => true,
-  () => (familyFailed.value ? ['personal'] : ['personal', 'family']),
+  () => [...sources()],
 )
-const yearStatus = computed(() => recent.yearStatus)
+/** A month from payday can reach into another year. */
+const monthScopes = computed(() => scopesOf(month.value.from, month.value.to))
+watch(monthScopes, (wanted) => void transactions.load(wanted), { immediate: true })
+const monthStatus = computed(() => transactions.statusOf(monthScopes.value, [...sources()]))
+function retry() {
+  recent.retry()
+  void transactions.load(monthScopes.value)
+}
 
 const summary = computed(() =>
-  yearStatus.value === 'ready' ? summarizeMonth(transactions.entries, today.value) : null,
+  months.ready && monthStatus.value === 'ready'
+    ? summarizeMonth(transactions.entries, month.value)
+    : null,
 )
-const monthFailed = computed(() => yearStatus.value === 'error')
+const monthFailed = computed(() => monthStatus.value === 'error')
 
 function showWallet(id: string) {
   create.close()
@@ -170,6 +189,7 @@ const previewed = computed(() =>
             :month="monthName"
             :summary="summary"
             :failed="monthFailed"
+            @retry="retry"
           />
         </div>
 
@@ -186,6 +206,7 @@ const previewed = computed(() =>
             :month="monthName"
             :summary="summary"
             :failed="monthFailed"
+            @retry="retry"
           />
           <TopSpending
             class="w-[calc(100%-0.5rem)] flex-none snap-center"
@@ -202,7 +223,7 @@ const previewed = computed(() =>
             :status="recent.status"
             :incomplete="recent.incomplete"
             @open="details.open"
-            @retry="recent.retry()"
+            @retry="retry"
           />
           <TopSpending
             v-if="!isPhone"

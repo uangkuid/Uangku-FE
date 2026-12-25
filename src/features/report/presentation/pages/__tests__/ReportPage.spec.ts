@@ -21,6 +21,8 @@ vi.mock('@/features/wallet/di', () => ({
 }))
 const family = vi.hoisted(() => ({}) as ReturnType<typeof fakeFamilyUseCases>)
 vi.mock('@/features/family/di', () => family)
+const readIncomeDay = vi.hoisted(() => vi.fn<() => Promise<unknown>>())
+vi.mock('@/features/auth/di', () => ({ authUseCases: { readIncomeDay } }))
 vi.mock('@/features/category/di', () => ({
   categoryUseCases: { getCategories: async () => CATEGORIES },
 }))
@@ -58,6 +60,7 @@ const SHARED = userTransaction('shared', {
 })
 
 beforeEach(() => {
+  readIncomeDay.mockReset().mockResolvedValue({ state: 'unset' })
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2025, 0, 5, 19) })
   getWallets.mockReset().mockResolvedValue(WALLETS.filter((wallet) => !wallet.family))
   transactionUseCases.getTransactions
@@ -117,6 +120,15 @@ describe('ReportPage', () => {
     expect(insight).toContain('Food is your biggest spend at Rp 300.000 (75% of expenses)')
     expect(insight).toContain('50% higher than in 1–5 Dec')
     expect(insight).toContain('Without that rise your savings rate would be 70%.')
+  })
+
+  it('holds only the month back while the income day is being read', async () => {
+    readIncomeDay.mockReturnValue(new Promise(() => {}))
+    const { wrapper, press } = await mountReport()
+    expect(wrapper.find('dl').exists()).toBe(false)
+
+    await press('Weekly')
+    expect(wrapper.get('dl').text()).toContain('Rp')
   })
 
   it('names the largest expenses, one without notes by its category, and opens one', async () => {

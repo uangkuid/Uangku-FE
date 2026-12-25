@@ -26,7 +26,9 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
 import { useChangeName } from '@/features/auth/presentation/composables/useChangeName'
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
+import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
+import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
 
@@ -45,8 +47,10 @@ interface Row {
 }
 
 const editName = useOverlay()
+const dateSettings = useOverlay()
 // Told here too when the change fails after its sheet was closed.
 const { failure: nameFailure } = useChangeName()
+const { failure: dateFailure } = useIncomeDay()
 
 // A row with neither `to` nor `open` is a placeholder until its screen exists.
 const cards: Row[][] = [
@@ -58,7 +62,7 @@ const cards: Row[][] = [
   ],
   [
     { label: 'Personal Settings', icon: IconUser, open: () => editName.open() },
-    { label: 'Date Settings', icon: IconCalendar },
+    { label: 'Date Settings', icon: IconCalendar, open: () => dateSettings.open() },
   ],
 ]
 const securityRows: Row[] = [
@@ -115,8 +119,8 @@ async function onPhotoPicked(event: Event) {
   <OraModalSheet
     title="My Account"
     overline=""
-    :covered="crop.isOpen || editName.isOpen"
-    :receded="crop.isOpen || editName.isOpen"
+    :covered="crop.isOpen || editName.isOpen || dateSettings.isOpen"
+    :receded="crop.isOpen || editName.isOpen || dateSettings.isOpen"
     @close="emit('close')"
   >
     <div class="flex flex-col gap-4 px-7 pt-2 pb-6">
@@ -218,6 +222,13 @@ async function onPhotoPicked(event: Event) {
       <p v-if="nameFailure && !editName.isOpen" role="alert" class="text-body-medium text-error">
         {{ nameFailure }}
       </p>
+      <p
+        v-if="dateFailure && !dateSettings.isOpen"
+        role="alert"
+        class="text-body-medium text-error"
+      >
+        {{ dateFailure }}
+      </p>
       <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
 
       <p class="text-center text-body-small text-on-surface-variant">{{ APP_VERSION }}</p>
@@ -232,6 +243,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <EditNameSheet v-if="editName.isOpen" @close="editName.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <DateSettingsSheet v-if="dateSettings.isOpen" @close="dateSettings.close()" />
     </OraOverlay>
   </OraModalSheet>
 </template>

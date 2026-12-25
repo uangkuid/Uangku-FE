@@ -1,5 +1,5 @@
 import type { CategoryKey } from '@/core/model'
-import type { IsoDate } from '@/core/common/date'
+import type { DateRange } from '@/core/common/date'
 import {
   uncountedText,
   type TransactionEntry,
@@ -27,9 +27,9 @@ export interface MonthSummary {
 
 const TOP_CATEGORIES = 3
 
-/** Adds up the month `today` is in, like the transactions screen: also what is dated later in it. */
-export function summarizeMonth(entries: TransactionEntry[], today: IsoDate): MonthSummary {
-  const inMonth = entries.filter((entry) => entry.date.startsWith(today.slice(0, 7)))
+/** Adds up a month, like the transactions screen: also what is dated later in it than today. */
+export function summarizeMonth(entries: TransactionEntry[], { from, to }: DateRange): MonthSummary {
+  const inMonth = entries.filter((entry) => entry.date >= from && entry.date <= to)
   let income = 0
   let spending = 0
   const categories = new Map<string, SpendingCategory>()

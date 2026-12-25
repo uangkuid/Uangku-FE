@@ -1,4 +1,5 @@
 import { keyring } from '@/core/crypto/keyring'
+import { checkOwner, currentOwner } from '@/core/crypto/ownEnvelopes'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
 import type { User } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
@@ -8,8 +9,10 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { refreshAccessToken } from '@/core/session/tokenRefresher'
 import type { AuthRepository, Credentials } from '../domain/AuthRepository'
 import { AuthFailure } from '../domain/model/AuthError'
+import type { IncomeDay } from '../domain/model/IncomeDay'
+import { openIncomeDay, sealIncomeDay } from './incomeDay'
 import { authApi, userApi } from './remote/authApi'
-import { toAuthError, toNameError, toPhotoError, toUser } from './remote/mappers'
+import { toAuthError, toPhotoError, toSettingError, toUser } from './remote/mappers'
 
 /** Talks to the backend and keeps the session store and the keyring in step with it. */
 export class AuthRepositoryImpl implements AuthRepository {
@@ -98,7 +101,32 @@ export class AuthRepositoryImpl implements AuthRepository {
       // Ignored when another account signed in while the request ran.
       if (userId) session.setName(userId, name)
     } catch (error) {
-      throw new AuthFailure(toNameError(error))
+      throw new AuthFailure(toSettingError(error))
+    }
+  }
+
+  /** `docs/api-contract.md` §4.8. */
+  async readIncomeDay(): Promise<IncomeDay> {
+    try {
+      const owner = currentOwner()
+      const profile = (await userApi.profile()).data
+      // Another account may have signed in while the request ran.
+      checkOwner(owner)
+      return await openIncomeDay(owner, profile.config?.start_date_month ?? null)
+    } catch (error) {
+      throw new AuthFailure(toAuthError(error))
+    }
+  }
+
+  /** `docs/api-contract.md` §4.8. */
+  async updateIncomeDay(day: number): Promise<void> {
+    try {
+      const owner = currentOwner()
+      const envelope = await sealIncomeDay(owner, day)
+      checkOwner(owner)
+      await userApi.updateDate(envelope)
+    } catch (error) {
+      throw new AuthFailure(toSettingError(error))
     }
   }
 

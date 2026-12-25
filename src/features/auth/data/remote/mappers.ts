@@ -36,8 +36,11 @@ export function toPhotoError(error: unknown): AuthError {
   return toAuthError(error)
 }
 
-/** Maps a failed `PUT /user`: a 400 is about the name, not the credentials it means at sign-in. */
-export function toNameError(error: unknown): AuthError {
+/**
+ * Maps a failed `PUT /user` or `PUT /user/date`: a 400 is about the value, not the credentials it
+ * means at sign-in.
+ */
+export function toSettingError(error: unknown): AuthError {
   if (error instanceof ApiError && error.status === 400) return { kind: 'unexpected' }
   return toAuthError(error)
 }

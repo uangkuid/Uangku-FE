@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { monthPeriod } from '@/core/common/date'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { toTransactionEntry } from '@/features/transaction/presentation/transactionEntry'
@@ -7,7 +8,7 @@ import { greetingAt, summarizeMonth } from '../monthSummary'
 const summarize = (...transactions: Partial<UserTransaction>[]) =>
   summarizeMonth(
     transactions.map((fields, index) => toTransactionEntry(userTransaction(`t${index}`, fields))),
-    '2025-01-05',
+    monthPeriod('2025-01-05'),
   )
 
 describe('summarizeMonth', () => {

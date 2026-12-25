@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
+import type { IncomeDay } from '@/features/auth/domain/model/IncomeDay'
 import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, user } from '@/features/category/__tests__/fixtures'
@@ -22,6 +23,8 @@ const uc = vi.hoisted(() => ({
   remove: vi.fn<() => Promise<number>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
+const readIncomeDay = vi.hoisted(() => vi.fn<() => Promise<IncomeDay>>())
+vi.mock('@/features/auth/di', () => ({ authUseCases: { readIncomeDay } }))
 vi.mock('@/features/category/di', () => ({
   categoryUseCases: { getCategories: async () => CATEGORIES },
 }))
@@ -65,6 +68,50 @@ async function press(text: string) {
 }
 
 describe('TransactionsPage', () => {
+  it('shows filtered dates without waiting for the income day', async () => {
+    readIncomeDay.mockReturnValue(new Promise(() => {}))
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSessionStore().unlock({ ...user('u1'), family: null })
+    useTransactionFiltersStore().apply({ ...noFilters(), from: '2025-01-01', to: '2025-01-31' })
+    wrapper = mount(TransactionsPage, {
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Filtered · 1 transaction')
+  })
+
+  it('lists the month from payday, and turns a whole one with the calendar', async () => {
+    readIncomeDay.mockResolvedValue({ state: 'set', day: 25 })
+    const recorded = ['2024-11-24', '2024-11-25', '2024-12-24', '2024-12-25', '2025-01-05'].map(
+      (date) => userTransaction(date, { date }),
+    )
+    uc.getTransactions.mockImplementation(async (...[from = '', to = '']: string[]) =>
+      recorded.filter(({ date }) => date >= from && date <= to),
+    )
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSessionStore().unlock({ ...user('u1'), family: null })
+    wrapper = mount(TransactionsPage, {
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    // 25 Dec to 24 Jan: two of them, one from last year.
+    expect(wrapper.text()).toContain('January 2025 · 2 transactions')
+
+    // Picking a day after payday, then the whole month again, changes nothing about January.
+    await wrapper.get('[aria-label^="26 January"]').trigger('click')
+    await press('Show all January')
+    expect(wrapper.text()).toContain('January 2025 · 2 transactions')
+    await wrapper.get('[aria-label="Next month"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('February 2025 · 0 transactions')
+  })
+
   it("lists today's transactions and opens the form to change one", async () => {
     await open()
     expect(wrapper.text()).toContain('January 2025 · 1 transaction')

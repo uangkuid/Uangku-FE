@@ -12,9 +12,11 @@ import {
 } from './domain/usecase/registration'
 import {
   hasRememberedSecretKeyUseCase,
+  readIncomeDayUseCase,
   restoreSessionUseCase,
   signOutUseCase,
   updateAvatarUseCase,
+  updateIncomeDayUseCase,
   updateNameUseCase,
 } from './domain/usecase/session'
 import { signInUseCase } from './domain/usecase/signIn'
@@ -44,6 +46,8 @@ export const authUseCases = {
   signOut: signOutUseCase(authRepository),
   updateAvatar: updateAvatarUseCase(authRepository),
   updateName: updateNameUseCase(authRepository),
+  readIncomeDay: readIncomeDayUseCase(authRepository),
+  updateIncomeDay: updateIncomeDayUseCase(authRepository),
   hasRememberedSecretKey: hasRememberedSecretKeyUseCase(secretKeyStorage),
 }
 
