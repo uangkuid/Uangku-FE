@@ -257,6 +257,7 @@ async function record(another: boolean) {
     if (!stored || tries.size !== 1 || !tries.has(sent)) throw error
     transaction = {
       ...fields,
+      transfer: null,
       revision: 1,
       family: walletStore.find(fields.walletId)?.family ?? false,
       recordedBy: session.user?.id ?? '',

@@ -1,5 +1,5 @@
 import type { CategoryType } from '@/core/model'
-import type { UserTransaction } from '../../domain/model/UserTransaction'
+import type { TransferLink, UserTransaction } from '../../domain/model/UserTransaction'
 import type { TransactionDto } from './dto'
 
 /** The backend's transaction types, by name in lower case. */
@@ -13,17 +13,32 @@ export interface OpenedFields {
   unverified?: boolean
 }
 
+function toTransferLink({ transfer }: TransactionDto): TransferLink | null {
+  if (!transfer) return null
+  const { id, direction, counterpart } = transfer
+  return {
+    id,
+    direction,
+    counterpart: counterpart && {
+      transactionId: counterpart.transaction_id,
+      walletId: counterpart.wallet_id,
+    },
+  }
+}
+
 /** One that does not fully open keeps neither its amount nor its note: half would read as all. */
 export function toUserTransaction(
   dto: TransactionDto,
   { amount, notes, unverified = false }: OpenedFields,
 ): UserTransaction {
-  const type = TYPES[dto.transaction_type.name?.toLowerCase() ?? ''] ?? null
-  const opened = type !== null && amount !== null && notes !== null
+  const transfer = toTransferLink(dto)
+  const type = transfer ? null : (TYPES[dto.transaction_type.name?.toLowerCase() ?? ''] ?? null)
+  const opened = (transfer !== null || type !== null) && amount !== null && notes !== null
   return {
     id: dto.id,
     walletId: dto.wallet.id,
     type,
+    transfer,
     categoryId: dto.categories.id,
     categoryName: dto.categories.name ?? 'Others',
     subCategory: dto.sub_categories && { id: dto.sub_categories.id, name: dto.sub_categories.name },

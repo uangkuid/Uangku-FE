@@ -11,7 +11,7 @@ import {
   noFilters,
   useTransactionFiltersStore,
 } from '@/features/transaction/presentation/stores/transactionFilters'
-import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
 import { TransactionError } from '@/features/transaction/domain/TransactionError'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
@@ -122,6 +122,32 @@ describe('TransactionsPage', () => {
 
     expect(useTransactionFormStore().editId).toBe('t1')
     expect(document.body.textContent).not.toContain('Transaction Detail')
+  })
+
+  it('lists a transfer without counting it as money that came in or went out', async () => {
+    const { out, in: into } = transfer('x', { date: '2025-01-04' })
+    // An amount that does not open is missing from no total either.
+    const closed = transfer('y', { date: '2025-01-04', amount: null, notes: null })
+    uc.getTransactions.mockResolvedValue([
+      out,
+      into,
+      closed.out,
+      userTransaction('t1', { date: '2025-01-05' }),
+    ])
+    await open()
+    await press('Show all January')
+    const text = wrapper.text()
+    expect(text).toContain('January 2025 · 4 transactions')
+    expect(text).toMatch(/In\s*Rp 0\s*Out\s*Rp 45\.000/)
+    expect(text).not.toContain('Not counting')
+    // The day with nothing else has no total.
+    expect(
+      wrapper.findAll('h2').map((heading) => heading.element.parentElement!.textContent),
+    ).toEqual(expect.arrayContaining(['Yesterday']))
+
+    useTransactionFiltersStore().apply({ ...noFilters(), wallets: ['w-cash'] })
+    await flushPromises()
+    expect(wrapper.text()).toMatch(/Net result\s*−Rp 45\.000/)
   })
 
   it('offers to try again when they cannot be read, and claims no empty month', async () => {

@@ -9,8 +9,13 @@ import { transactionUseCases } from '../../di'
 import type {
   TransactionChanges,
   TransactionDraft,
+  Transfer,
+  TransferChanges,
+  TransferDirection,
+  TransferDraft,
   UserTransaction,
 } from '../../domain/model/UserTransaction'
+import type { SavedTransfer } from '../../domain/TransactionRepository'
 import { toTransactionEntry } from '../transactionEntry'
 
 /** What is read at once: a calendar year, or everything. */
@@ -27,6 +32,14 @@ const partOf = (source: Source, scope: Scope): Part => `${source}:${scope}`
 type PartStatus = ScopeStatus | 'absent'
 
 const sourceOf = ({ family }: UserTransaction): Source => (family ? 'family' : 'personal')
+
+/** One wallet that a change touches, and what the change does there once it went through. */
+interface Side<Result> {
+  walletId: string
+  source: Source
+  /** Updates the list and returns the wallet's new balance. */
+  apply: (result: Result) => number
+}
 
 /** Which kinds of transactions a day already has. */
 export interface DayActivity {
@@ -169,6 +182,20 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** The transaction behind an entry, for a change to build on. */
   function get(id: string) {
     return stored.value.find((transaction) => transaction.id === id)
+  }
+
+  /**
+   * Both sides of the transfer that a transaction is part of, for a change to build on. Null when it
+   * cannot be changed here: the other wallet is out of reach or not read yet, or a side did not open.
+   */
+  function getTransfer(id: string): Transfer | null {
+    const side = get(id)
+    const link = side?.transfer
+    if (!side || !link?.counterpart) return null
+    const other = get(link.counterpart.transactionId)
+    if (other?.transfer?.id !== link.id) return null
+    if (side.amount === null || other.amount === null) return null
+    return link.direction === 'out' ? { out: side, in: other } : { out: other, in: side }
   }
 
   /** Whether a source has the scope, or has nothing to wait for. */
@@ -314,17 +341,6 @@ export const useTransactionsStore = defineStore('transactions', () => {
     )
   }
 
-  /**
-   * After a failed change nobody knows what the backend holds: another device may have been first, or
-   * only the answer was lost. What is shown is read again, and stays when that fails too, as
-   * `outOfDate`.
-   */
-  function resync(walletId: string, source: Source) {
-    staleWallets.set(walletId, { source })
-    doubtLists(source)
-    void reconcile()
-  }
-
   function doubtLists(source: Source) {
     for (const scope of readyScopes(source)) staleParts.add(partOf(source, scope))
   }
@@ -384,97 +400,174 @@ export const useTransactionsStore = defineStore('transactions', () => {
     ])
   }
 
-  /** The balance a change that went through left the wallet with. */
-  function settle(walletId: string, source: Source, balance: number, overtaken: boolean) {
-    if (overtaken) {
-      // The answers need not arrive in the order of the changes, so only the backend knows.
-      staleWallets.set(walletId, { source })
-      void reconcile()
-      return
-    }
-    wallets.setBalance(walletId, balance)
-    settled(walletId)
-  }
-
   /**
-   * Sends a change, then runs `apply` with its outcome unless the account changed meanwhile. `apply`
-   * updates the list and returns the wallet's new balance.
+   * Sends one change to all the wallets of `sides`, then applies its outcome to each, except to those
+   * of an account or a family that is no longer the one here: a transfer can outlive the family that
+   * one of its wallets belongs to, and still counts in the other.
    */
   async function write<Result>(
-    { walletId, source }: { walletId: string; source: Source },
+    sides: Side<Result>[],
     send: () => Promise<Result>,
-    apply: (result: Result) => number,
   ): Promise<Result> {
-    const asked = generations[source]
-    const before = answered.get(walletId) ?? 0
+    const asked = { ...generations }
+    const before = new Map(sides.map(({ walletId }) => [walletId, answered.get(walletId) ?? 0]))
+    const stillHere = () => sides.filter(({ source }) => asked[source] === generations[source])
     /** Tells whether another change to the wallet was answered since this one was sent. */
-    const answer = () => {
+    const answer = (walletId: string) => {
       const count = answered.get(walletId) ?? 0
       answered.set(walletId, count + 1)
-      return count !== before
+      return count !== before.get(walletId)
     }
+    let result: Result
     try {
-      const result = await send()
-      writes++
-      if (asked === generations[source]) {
-        settle(walletId, source, apply(result), answer())
-        // The balance now has what other members did meanwhile, and so should the list: when it cannot
-        // be read, the two do not agree (`outOfDate`).
-        if (source === 'family') {
-          doubtLists(source)
-          void reconcile()
-        }
-      }
-      return result
+      result = await send()
     } catch (error) {
       // It may have reached the backend all the same: a read from before it is out of date.
       writes++
-      if (asked === generations[source]) {
-        answer()
-        resync(walletId, source)
+      // Nobody knows what the backend holds: another device may have been first, or only the answer
+      // was lost. What is shown is read again, and stays when that fails too, as `outOfDate`.
+      const doubted = stillHere()
+      for (const { walletId, source } of doubted) {
+        answer(walletId)
+        staleWallets.set(walletId, { source })
+        doubtLists(source)
       }
+      if (doubted.length) void reconcile()
       throw error
     }
+    writes++
+    let doubtful = false
+    for (const { walletId, source, apply } of stillHere()) {
+      const balance = apply(result)
+      if (answer(walletId)) {
+        // The answers need not arrive in the order of the changes, so only the backend knows.
+        staleWallets.set(walletId, { source })
+        doubtful = true
+      } else {
+        wallets.setBalance(walletId, balance)
+        settled(walletId)
+      }
+      // The balance now has what other members did meanwhile, and so should the list: when it cannot
+      // be read, the two do not agree (`outOfDate`).
+      if (source === 'family') {
+        doubtLists(source)
+        doubtful = true
+      }
+    }
+    if (doubtful) void reconcile()
+    return result
+  }
+
+  const sourceOfWallet = (id: string): Source => (wallets.find(id)?.family ? 'family' : 'personal')
+
+  function put(saved: UserTransaction) {
+    stored.value = [saved, ...stored.value.filter(({ id }) => id !== saved.id)]
+  }
+
+  /** Its new version; one that has left the list meanwhile stays off it. */
+  function replace(saved: UserTransaction) {
+    stored.value = stored.value.map((transaction) =>
+      transaction.id === saved.id ? saved : transaction,
+    )
+  }
+
+  function drop(id: string) {
+    stored.value = stored.value.filter((transaction) => transaction.id !== id)
   }
 
   async function record(draft: TransactionDraft): Promise<UserTransaction> {
+    const { walletId } = draft
     const { transaction } = await write(
-      {
-        walletId: draft.walletId,
-        source: wallets.find(draft.walletId)?.family ? 'family' : 'personal',
-      },
+      [
+        {
+          walletId,
+          source: sourceOfWallet(walletId),
+          apply: (saved) => {
+            put(saved.transaction)
+            return saved.balance
+          },
+        },
+      ],
       () => transactionUseCases.record(draft),
-      (saved) => {
-        const others = stored.value.filter(({ id }) => id !== saved.transaction.id)
-        stored.value = [saved.transaction, ...others]
-        return saved.balance
-      },
     )
     return transaction
   }
 
   async function update(original: UserTransaction, changes: TransactionChanges): Promise<void> {
     await write(
-      { walletId: original.walletId, source: sourceOf(original) },
+      [
+        {
+          walletId: original.walletId,
+          source: sourceOf(original),
+          apply: (saved) => {
+            replace(saved.transaction)
+            return saved.balance
+          },
+        },
+      ],
       () => transactionUseCases.update(original, changes),
-      (saved) => {
-        stored.value = stored.value.map((transaction) =>
-          transaction.id === original.id ? saved.transaction : transaction,
-        )
-        return saved.balance
-      },
     )
   }
 
   async function remove(original: UserTransaction): Promise<void> {
     await write(
-      { walletId: original.walletId, source: sourceOf(original) },
+      [
+        {
+          walletId: original.walletId,
+          source: sourceOf(original),
+          apply: (balance) => {
+            drop(original.id)
+            return balance
+          },
+        },
+      ],
       () => transactionUseCases.remove(original),
-      (balance) => {
-        stored.value = stored.value.filter(({ id }) => id !== original.id)
-        return balance
-      },
     )
+  }
+
+  async function recordTransfer(draft: TransferDraft): Promise<Transfer> {
+    const side = (direction: TransferDirection): Side<SavedTransfer> => {
+      const { walletId } = draft[direction]
+      return {
+        walletId,
+        source: sourceOfWallet(walletId),
+        apply: (saved) => {
+          put(saved[direction].transaction)
+          return saved[direction].balance
+        },
+      }
+    }
+    const saved = await write([side('out'), side('in')], () =>
+      transactionUseCases.recordTransfer(draft),
+    )
+    return { out: saved.out.transaction, in: saved.in.transaction }
+  }
+
+  /** `original` is from `getTransfer`. */
+  async function updateTransfer(original: Transfer, changes: TransferChanges): Promise<void> {
+    const side = (direction: TransferDirection): Side<SavedTransfer> => ({
+      walletId: original[direction].walletId,
+      source: sourceOf(original[direction]),
+      apply: (saved) => {
+        replace(saved[direction].transaction)
+        return saved[direction].balance
+      },
+    })
+    await write([side('out'), side('in')], () =>
+      transactionUseCases.updateTransfer(original, changes),
+    )
+  }
+
+  async function removeTransfer(original: Transfer): Promise<void> {
+    const side = (direction: TransferDirection): Side<Record<TransferDirection, number>> => ({
+      walletId: original[direction].walletId,
+      source: sourceOf(original[direction]),
+      apply: (balances) => {
+        drop(original[direction].id)
+        return balances[direction]
+      },
+    })
+    await write([side('out'), side('in')], () => transactionUseCases.removeTransfer(original))
   }
 
   return {
@@ -483,6 +576,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     outOfDate,
     find,
     get,
+    getTransfer,
     statusOf,
     activityOn,
     load,
@@ -491,5 +585,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
     record,
     update,
     remove,
+    recordTransfer,
+    updateTransfer,
+    removeTransfer,
   }
 })

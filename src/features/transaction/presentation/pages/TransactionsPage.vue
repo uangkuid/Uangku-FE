@@ -21,7 +21,7 @@ import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadin
 import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
-import { rowOf } from '@/features/transaction/presentation/transactionEntry'
+import { counted, rowOf } from '@/features/transaction/presentation/transactionEntry'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
 import {
   useTransactionFiltersStore,
@@ -132,13 +132,16 @@ const groups = computed(() => {
   const dates = [...new Set(listed.value.map((entry) => entry.date))].sort().reverse()
   return dates.map((date) => {
     const entries = listed.value.filter((entry) => entry.date === date)
+    const totalled = counted(entries)
     return {
       date,
       label: formatRelativeDay(date, today),
-      // One that did not open has no known amount, and so neither has its day.
-      total: entries.some((entry) => entry.unreadable)
-        ? null
-        : entries.reduce((sum, entry) => sum + entry.amount, 0),
+      // One that did not open has no known amount, and so neither has its day. Nor has a day with
+      // nothing but transfers.
+      total:
+        !totalled.length || totalled.some((entry) => entry.unreadable)
+          ? null
+          : totalled.reduce((sum, entry) => sum + entry.amount, 0),
       entries,
     }
   })

@@ -1,10 +1,21 @@
-import type { TransactionChanges, TransactionDraft, UserTransaction } from './model/UserTransaction'
+import type {
+  TransactionChanges,
+  TransactionDraft,
+  Transfer,
+  TransferChanges,
+  TransferDirection,
+  TransferDraft,
+  UserTransaction,
+} from './model/UserTransaction'
 
 /** A write's outcome: what is stored now, and the balance it left the wallet with. */
 export interface SavedTransaction {
   transaction: UserTransaction
   balance: number
 }
+
+/** A transfer's outcome in each of its wallets. */
+export type SavedTransfer = Record<TransferDirection, SavedTransaction>
 
 /** Writes seal to the family's key when the wallet is a family's. They fail with `TransactionError` or the request's own error. */
 export interface TransactionRepository {
@@ -22,4 +33,12 @@ export interface TransactionRepository {
 
   /** Deletes it and returns the balance the wallet goes back to. */
   remove(stored: UserTransaction): Promise<number>
+
+  /** Both wallets change, or neither does. The same goes for a change and a deletion. */
+  recordTransfer(draft: TransferDraft): Promise<SavedTransfer>
+
+  updateTransfer(stored: Transfer, changes: TransferChanges): Promise<SavedTransfer>
+
+  /** Deletes both sides and returns the balances the wallets go back to. */
+  removeTransfer(stored: Transfer): Promise<Record<TransferDirection, number>>
 }

@@ -1,5 +1,6 @@
 import { addDays, formatDayMonth, type DateRange, type IsoDate } from '@/core/common/date'
 import {
+  counted,
   uncountedText,
   type TransactionEntry,
 } from '@/features/transaction/presentation/transactionEntry'
@@ -71,7 +72,7 @@ export function walletMonth(
   { from, to }: DateRange,
   today: IsoDate,
 ): WalletDays {
-  const inMonth = entries.filter((entry) => entry.date >= from && entry.date <= to)
+  const inMonth = counted(entries).filter((entry) => entry.date >= from && entry.date <= to)
   const last = inMonth.reduce((latest, { date }) => (date > latest ? date : latest), today)
   const dates: IsoDate[] = []
   for (let date = from; date <= last; date = addDays(date, 1)) dates.push(date)
@@ -81,5 +82,5 @@ export function walletMonth(
 /** Adds up `entries` over the last `count` days, up to and including today. */
 export function lastDays(entries: TransactionEntry[], today: IsoDate, count: number): WalletDays {
   const dates = Array.from({ length: count }, (_, index) => addDays(today, index - count + 1))
-  return addUp(entries, dates, count - 1)
+  return addUp(counted(entries), dates, count - 1)
 }

@@ -9,13 +9,22 @@ import { parseRupiah } from '@/core/common/rupiah'
 import type { CategoryType } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
 import { fetchAllPages } from '@/core/network/pagination'
-import type {
-  TransactionChanges,
-  TransactionDraft,
-  UserTransaction,
+import {
+  TRANSFER_CATEGORY,
+  type TransactionChanges,
+  type TransactionDraft,
+  type Transfer,
+  type TransferChanges,
+  type TransferDirection,
+  type TransferDraft,
+  type UserTransaction,
 } from '../domain/model/UserTransaction'
 import { TransactionError } from '../domain/TransactionError'
-import type { SavedTransaction, TransactionRepository } from '../domain/TransactionRepository'
+import type {
+  SavedTransaction,
+  SavedTransfer,
+  TransactionRepository,
+} from '../domain/TransactionRepository'
 import type { BalanceBody, TransactionDto } from './remote/dto'
 import { toUserTransaction, type OpenedFields } from './remote/mappers'
 import {
@@ -47,6 +56,21 @@ interface Recipient {
   familyId: string | null
   publicKey: string
 }
+
+/** What a write does to one wallet's balance. */
+interface Move {
+  walletId: string
+  delta: number
+}
+
+/** A wallet's next balance as a write carries it, and whom the rest of it is sealed to. */
+interface SealedMove {
+  body: Omit<BalanceBody, 'key_version'>
+  to: Recipient
+}
+
+/** The family key's version that a write is sealed to; empty for personal wallets alone. */
+type KeyVersion = Pick<BalanceBody, 'key_version'>
 
 type Open = (envelope: string, context: EnvelopeContextInput) => Promise<Opened>
 
@@ -155,6 +179,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         id,
         walletId,
         type,
+        transfer: null,
         categoryId,
         categoryName,
         subCategory,
@@ -219,41 +244,203 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     return balance
   }
 
-  /**
-   * Sends a write with the balance it leaves the wallet with, both sealed to the same key. The
-   * snapshot named is a lock: when another write got there first, the balance is read and worked out
-   * again. So it is when the family rotated its key, which the write names the version of.
-   */
+  async recordTransfer(draft: TransferDraft): Promise<SavedTransfer> {
+    const owner = this.owner()
+    const { id, amount, notes, date } = draft
+    const moves = {
+      out: { walletId: draft.out.walletId, delta: -amount },
+      in: { walletId: draft.in.walletId, delta: amount },
+    }
+    const saved = await this.withBalances(owner, moves, async (sealed, version) => {
+      const side = async (direction: TransferDirection) => {
+        const { transactionId, walletId } = draft[direction]
+        const { body, to } = sealed[direction]
+        const envelopes = await this.sealFields(owner, to, transactionId, walletId, 1, draft)
+        return { transaction_id: transactionId, wallet: walletId, ...envelopes, ...body }
+      }
+      const sides = await bothSides(side)
+      checkOwner(owner)
+      try {
+        await transactionApi.createTransfer({
+          transfer_id: id,
+          transaction_date: date,
+          ...version,
+          ...sides,
+        })
+      } catch (error) {
+        // As in `record`: any of the ids taken means that an earlier try got through.
+        const ids = ['transfer_id', 'out.transaction_id', 'in.transaction_id']
+        if (error instanceof ApiError && ids.some((field) => fieldOf(error, field))) {
+          throw new TransactionError('alreadySaved')
+        }
+        throw error
+      }
+    })
+    const recordedAt = new Date().toISOString()
+    const outcome = (direction: TransferDirection): SavedTransaction => {
+      const { transactionId, walletId } = draft[direction]
+      const { balance, familyId } = saved[direction]
+      this.raise(transactionId, 1)
+      return {
+        transaction: {
+          id: transactionId,
+          walletId,
+          type: null,
+          transfer: { id, direction, counterpart: { ...draft[OTHER[direction]] } },
+          categoryId: TRANSFER_CATEGORY.id,
+          categoryName: TRANSFER_CATEGORY.name,
+          subCategory: null,
+          amount,
+          notes,
+          date,
+          revision: 1,
+          family: familyId !== null,
+          recordedBy: owner.userId,
+          recordedAt,
+          unverified: false,
+        },
+        balance,
+      }
+    }
+    return { out: outcome('out'), in: outcome('in') }
+  }
+
+  async updateTransfer(stored: Transfer, changes: TransferChanges): Promise<SavedTransfer> {
+    const owner = this.owner()
+    const { amount, notes, date } = changes
+    // Each side from its own amount: only the clients that sealed them made the two the same.
+    const moves = {
+      out: { walletId: stored.out.walletId, delta: openedTransfer(stored.out) - amount },
+      in: { walletId: stored.in.walletId, delta: amount - openedTransfer(stored.in) },
+    }
+    const saved = await this.withBalances(owner, moves, async (sealed, version) => {
+      // A rotation raises the revision of a family's side alone, so the two can differ.
+      const sides = await bothSides(async (direction) => {
+        const { id, walletId, revision: before } = stored[direction]
+        const { body, to } = sealed[direction]
+        const revision = before + 1
+        const envelopes = await this.sealFields(owner, to, id, walletId, revision, changes)
+        return { wallet: walletId, revision, ...envelopes, ...body }
+      })
+      checkOwner(owner)
+      await asChanged(() =>
+        transactionApi.updateTransfer(transferId(stored), {
+          transaction_date: date,
+          ...version,
+          ...sides,
+        }),
+      )
+    })
+    const outcome = (direction: TransferDirection): SavedTransaction => {
+      const revision = stored[direction].revision + 1
+      this.raise(stored[direction].id, revision)
+      return {
+        transaction: { ...stored[direction], amount, notes, date, revision },
+        balance: saved[direction].balance,
+      }
+    }
+    return { out: outcome('out'), in: outcome('in') }
+  }
+
+  async removeTransfer(stored: Transfer): Promise<Record<TransferDirection, number>> {
+    const owner = this.owner()
+    const moves = {
+      out: { walletId: stored.out.walletId, delta: openedTransfer(stored.out) },
+      in: { walletId: stored.in.walletId, delta: -openedTransfer(stored.in) },
+    }
+    const saved = await this.withBalances(owner, moves, async (sealed, version) => {
+      // Unlike `remove` it names the revisions, so the backend itself refuses a stale amount.
+      const side = (direction: TransferDirection) => {
+        const { walletId, revision } = stored[direction]
+        return { wallet: walletId, revision, ...sealed[direction].body }
+      }
+      await asChanged(() =>
+        transactionApi.removeTransfer(transferId(stored), {
+          ...version,
+          out: side('out'),
+          in: side('in'),
+        }),
+      )
+    })
+    return { out: saved.out.balance, in: saved.in.balance }
+  }
+
+  /** `withBalances` for one wallet. */
   private async withBalance(
     owner: Owner,
     walletId: string,
     delta: number,
     send: (body: BalanceBody, to: Recipient) => Promise<unknown>,
   ): Promise<{ balance: number; familyId: string | null }> {
+    const { only } = await this.withBalances(
+      owner,
+      { only: { walletId, delta } },
+      (sealed, version) => send({ ...sealed.only.body, ...version }, sealed.only.to),
+    )
+    return only
+  }
+
+  /**
+   * Sends a write with the balance it leaves each wallet with, sealed to the same key as the rest of
+   * what it holds there. The snapshots named are locks: when another write got to any of the wallets
+   * first, all the balances are read and worked out again. So they are when the family rotated its
+   * key, which the write names the version of.
+   */
+  private async withBalances<Name extends string>(
+    owner: Owner,
+    moves: Record<Name, Move>,
+    send: (sealed: Record<Name, SealedMove>, version: KeyVersion) => Promise<unknown>,
+  ): Promise<Record<Name, { balance: number; familyId: string | null }>> {
+    const names = Object.keys(moves) as Name[]
+    const each = <Value>(value: (name: Name, index: number) => Value) =>
+      Object.fromEntries(names.map((name, index) => [name, value(name, index)])) as Record<
+        Name,
+        Value
+      >
     for (let attempt = 1; ; attempt++) {
-      const current = await this.readBalance(walletId)
-      const next = current.amount + delta
-      if (!Number.isSafeInteger(next)) throw new TransactionError('tooLarge')
-      const { familyId } = current
+      const read = await Promise.all(names.map((name) => this.readBalance(moves[name].walletId)))
+      const wallets = each((name, index) => {
+        const { walletId, delta } = moves[name]
+        const { amount, familyId, snapshotId, revision } = read[index]!
+        const next = amount + delta
+        if (!Number.isSafeInteger(next)) throw new TransactionError('tooLarge')
+        return { walletId, next, familyId, snapshotId, revision: revision + 1 }
+      })
+      // One key for all of them: a write names a single version, and a user has a single family.
+      const familyIds = new Set(read.flatMap(({ familyId }) => familyId ?? []))
+      if (familyIds.size > 1) throw new Error('The wallets belong to different families')
+      const [familyId = null] = familyIds
       const key = familyId ? await this.family.key(owner, familyId) : null
       // Taken at once: a rotation from this tab destroys the key while this is on its way.
-      const to = { familyId, publicKey: key?.publicKeyBase64 ?? owner.session.publicKeyBase64 }
-      const version = key && { key_version: key.keyVersion }
-      const revision = current.revision + 1
-      const context = new EnvelopeContextInput(
-        'wallet_snapshots',
-        walletId,
-        'balance',
-        walletId,
-        revision,
+      const familyKey = key?.publicKeyBase64
+      const version = key ? { key_version: key.keyVersion } : {}
+      const recipients = each((name) => ({
+        familyId: wallets[name].familyId,
+        publicKey: wallets[name].familyId && familyKey ? familyKey : owner.session.publicKeyBase64,
+      }))
+      const balances = await Promise.all(
+        names.map((name) => {
+          const { walletId, next, revision } = wallets[name]
+          const context = new EnvelopeContextInput(
+            'wallet_snapshots',
+            walletId,
+            'balance',
+            walletId,
+            revision,
+          )
+          return seal(owner, String(next), context, recipients[name].publicKey)
+        }),
       )
-      const balance = await seal(owner, String(next), context, to.publicKey)
+      const sealed = each((name, index) => ({
+        body: { snapshot_id: wallets[name].snapshotId, balance: balances[index]! },
+        to: recipients[name],
+      }))
       // Never send what was sealed with one account's keys under another one's token.
       checkOwner(owner)
       try {
-        await send({ snapshot_id: current.snapshotId, balance, ...version }, to)
-        this.balances.stored(walletId, revision)
-        return { balance: next, familyId }
+        await send(sealed, version)
+        for (const name of names) this.balances.stored(moves[name].walletId, wallets[name].revision)
+        return each((name) => ({ balance: wallets[name].next, familyId: wallets[name].familyId }))
       } catch (error) {
         const rotated = familyId !== null && isRotated(error)
         if (!rotated && !isStaleSnapshot(error)) throw error
@@ -350,6 +537,25 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     }
     return owner
   }
+}
+
+const OTHER: Record<TransferDirection, TransferDirection> = { out: 'in', in: 'out' }
+
+/** Makes both sides of a transfer's request. */
+async function bothSides<Side>(make: (direction: TransferDirection) => Promise<Side>) {
+  const [out, into] = await Promise.all([make('out'), make('in')])
+  return { out, in: into }
+}
+
+function transferId({ out }: Transfer): string {
+  if (!out.transfer) throw new Error('The transaction is no transfer')
+  return out.transfer.id
+}
+
+/** The amount of one side of a transfer; one that did not open can be neither changed nor undone. */
+function openedTransfer({ transfer, amount }: UserTransaction): number {
+  if (!transfer || amount === null) throw new Error('The transfer is not open')
+  return amount
 }
 
 /** What the transaction did to the balance; one that did not open cannot be undone. */

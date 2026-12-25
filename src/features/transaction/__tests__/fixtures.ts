@@ -1,4 +1,8 @@
-import type { UserTransaction } from '../domain/model/UserTransaction'
+import {
+  TRANSFER_CATEGORY,
+  type Transfer,
+  type UserTransaction,
+} from '../domain/model/UserTransaction'
 import { toTransactionEntry, type TransactionEntry } from '../presentation/transactionEntry'
 
 /** An expense of Rp 45.000 on Food from the Cash wallet, unless `fields` says otherwise. */
@@ -7,6 +11,7 @@ export function userTransaction(id: string, fields: Partial<UserTransaction> = {
     id,
     walletId: 'w-cash',
     type: 'expense',
+    transfer: null,
     categoryId: 'expense-food',
     categoryName: 'Food',
     subCategory: null,
@@ -20,6 +25,29 @@ export function userTransaction(id: string, fields: Partial<UserTransaction> = {
     unverified: false,
     ...fields,
   } satisfies UserTransaction as UserTransaction
+}
+
+/** Both sides of a transfer of Rp 100.000 from the Cash to another personal wallet, unless `fields` say otherwise. */
+export function transfer(
+  id: string,
+  fields: Partial<UserTransaction> = {},
+  into: Partial<UserTransaction> = {},
+): Transfer {
+  const shared = {
+    type: null,
+    categoryId: TRANSFER_CATEGORY.id,
+    categoryName: TRANSFER_CATEGORY.name,
+    amount: 100_000,
+    notes: 'Savings',
+    ...fields,
+  }
+  const out = userTransaction(`${id}-out`, shared)
+  const other = userTransaction(`${id}-in`, { ...shared, walletId: 'w-permata', ...into })
+  const to = ({ id: transactionId, walletId }: UserTransaction) => ({ transactionId, walletId })
+  return {
+    out: { ...out, transfer: { id, direction: 'out', counterpart: to(other) } },
+    in: { ...other, transfer: { id, direction: 'in', counterpart: to(out) } },
+  }
 }
 
 function entry(

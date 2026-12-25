@@ -8,6 +8,7 @@ import OraCard from '@/core/designsystem/card/OraCard.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import { useListMotion } from '@/core/designsystem/shared/useListMotion'
 import {
+  counted,
   rowOf,
   uncountedText,
   type TransactionEntry,
@@ -36,13 +37,14 @@ useListMotion(
 )
 
 const count = computed(() => props.entries.length)
+const totalled = computed(() => counted(props.entries))
 const income = computed(() =>
-  props.entries.reduce((sum, entry) => sum + Math.max(entry.amount, 0), 0),
+  totalled.value.reduce((sum, entry) => sum + Math.max(entry.amount, 0), 0),
 )
 const spending = computed(() =>
-  props.entries.reduce((sum, entry) => sum - Math.min(entry.amount, 0), 0),
+  totalled.value.reduce((sum, entry) => sum - Math.min(entry.amount, 0), 0),
 )
-const uncounted = computed(() => uncountedText(props.entries))
+const uncounted = computed(() => uncountedText(totalled.value))
 const net = computed(() => income.value - spending.value)
 const summary = computed(() => filters.chips.map((chip) => chip.label).join(' · '))
 

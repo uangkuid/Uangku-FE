@@ -20,7 +20,7 @@ import {
   scopesOf,
   useTransactionsStore,
 } from '@/features/transaction/presentation/stores/transactions'
-import { rowOf } from '@/features/transaction/presentation/transactionEntry'
+import { counted, rowOf } from '@/features/transaction/presentation/transactionEntry'
 import { lastDays } from '@/features/wallet/presentation/walletMonth'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
@@ -158,7 +158,9 @@ const recent = computed(() =>
   activity.value === 'ready' ? lastDays(entries.value, today.value, DAYS) : null,
 )
 const monthEntries = computed(() =>
-  entries.value.filter((entry) => entry.date >= month.value.from && entry.date <= month.value.to),
+  counted(entries.value).filter(
+    (entry) => entry.date >= month.value.from && entry.date <= month.value.to,
+  ),
 )
 const topTransactions = computed(() =>
   monthEntries.value

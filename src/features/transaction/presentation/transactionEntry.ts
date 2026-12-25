@@ -2,7 +2,7 @@ import { formatShortDate, type IsoDate } from '@/core/common/date'
 import { categoryKeyFor } from '@/core/designsystem/category-icon/categoryIcons'
 import type { Category, CategoryType, Transaction } from '@/core/model'
 import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
-import type { UserTransaction } from '../domain/model/UserTransaction'
+import type { TransferLink, UserTransaction } from '../domain/model/UserTransaction'
 
 /** What stands in for the notes of a transaction that does not open. */
 export const UNREADABLE_TRANSACTION = "Can't be opened on this device"
@@ -21,6 +21,8 @@ export interface TransactionDetail extends Omit<Transaction, 'date'> {
 export interface TransactionEntry extends TransactionDetail {
   walletId: string
   type: CategoryType | null
+  /** Null for anything but one side of a transfer, whose amount is negative where it left. */
+  transfer: TransferLink | null
   iconUrl: string | null
   /** It did not open with the user's keys: it has no amount, and cannot be changed. */
   unreadable: boolean
@@ -36,13 +38,15 @@ export function toTransactionEntry(
   wallet?: WalletAccount,
   category?: Category,
 ): TransactionEntry {
-  const { id, walletId, type, categoryName, subCategory, amount, notes, date } = transaction
-  const { family, unverified, recordedBy } = transaction
-  const unreadable = type === null || amount === null || notes === null
+  const { id, walletId, type, transfer, categoryName, subCategory, amount, notes } = transaction
+  const { date, family, unverified, recordedBy } = transaction
+  const unreadable = (type === null && !transfer) || amount === null || notes === null
+  const incoming = transfer ? transfer.direction === 'in' : type === 'income'
   return {
     id,
     walletId,
     type,
+    transfer,
     date,
     category: categoryKeyFor(categoryName),
     categoryName,
@@ -51,11 +55,21 @@ export function toTransactionEntry(
     notes: unverified ? UNVERIFIED_TRANSACTION : unreadable ? UNREADABLE_TRANSACTION : notes,
     wallet: wallet?.name ?? '…',
     family,
-    amount: unreadable ? 0 : type === 'income' ? amount : -amount,
+    amount: unreadable ? 0 : incoming ? amount : -amount,
     unreadable,
     unverified,
     recordedBy,
   }
+}
+
+/**
+ * Those that count as income or spending: a transfer only moves money between wallets, so every total,
+ * and what it says about the amounts it leaves out, goes without it.
+ */
+export function counted<Entry extends Pick<TransactionEntry, 'transfer'>>(
+  entries: Entry[],
+): Entry[] {
+  return entries.filter((entry) => !entry.transfer)
 }
 
 /** Says how many amounts a total leaves out because they did not open; empty when it has them all. */
