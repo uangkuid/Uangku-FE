@@ -85,11 +85,17 @@ async function requestDeletion() {
 async function confirm() {
   const sleeping = dialog.payload === 'sleep'
   const { id } = props.wallet
+  // Waking takes a deletion request back, and putting it to sleep again would not restore that.
+  const cancels = !sleeping && props.wallet.deleteRequested === true
   const done = await change(sleeping ? 'put the wallet to sleep' : 'wake the wallet up', () =>
     props.wallets.setSleeping(id, sleeping),
   )
   dialog.close()
   if (!done) return
+  if (cancels) {
+    notice.value = { message: 'Wallet is awake. The deletion request was cancelled.' }
+    return
+  }
   notice.value = {
     message: sleeping ? 'Wallet put to sleep.' : 'Wallet is awake and ready to use.',
     undo: () => void change('undo that', () => props.wallets.setSleeping(id, !sleeping)),

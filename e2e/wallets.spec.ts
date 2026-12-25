@@ -66,6 +66,8 @@ test('asks to delete an empty wallet once it is asleep, and takes it back on wak
   await wake.getByRole('button', { name: 'Wake up' }).click()
   await expect(sheet.getByRole('button', { name: 'Put to sleep' })).toBeVisible()
   await expect(sheet.getByText('Requested', { exact: true })).toHaveCount(0)
+  // Undo could not restore the cancelled request.
+  await expect(sheet.getByRole('button', { name: 'Undo' })).toHaveCount(0)
 })
 
 test('offers to try again when the wallets cannot be read', async ({ page }) => {

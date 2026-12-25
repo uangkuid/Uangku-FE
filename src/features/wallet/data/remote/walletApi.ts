@@ -51,7 +51,10 @@ export const walletApi = {
   },
 
   requestDeletion(walletId: string) {
-    return apiRequest<null>(`${walletPath(walletId)}/delete-request`, { method: 'POST' })
+    return apiRequest<{ id: string; wallet: string; status: 'requested' }>(
+      `${walletPath(walletId)}/delete-request`,
+      { method: 'POST' },
+    )
   },
 
   setStatus(walletId: string, body: WalletStatusRequest) {

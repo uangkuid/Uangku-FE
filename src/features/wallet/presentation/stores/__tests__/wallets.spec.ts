@@ -257,6 +257,88 @@ describe('wallets store', () => {
     expect(store.find('w1')).toMatchObject({ canRequestDelete: false, deleteRequested: true })
   })
 
+  const asleep = (): UserWallet => ({ ...wallet('w1', 'Cash', 0), sleeping: true })
+
+  function later<T>() {
+    let answer!: (value: T) => void
+    const promise = new Promise<T>((resolve) => (answer = resolve))
+    return { promise, answer }
+  }
+
+  it('does not restore a deletion request that a later wake cancelled', async () => {
+    getWallets.mockResolvedValue([{ ...asleep(), canRequestDelete: true }])
+    uc.setWalletSleeping.mockResolvedValue()
+    const request = later<void>()
+    uc.requestWalletDeletion.mockReturnValue(request.promise)
+    const store = useWalletsStore()
+    await store.load()
+
+    const asked = store.requestDeletion('w1')
+    await store.setSleeping('w1', false)
+    request.answer()
+    await asked
+
+    expect(store.find('w1')).toMatchObject({ sleeping: false, deleteRequested: false })
+  })
+
+  it('asks again about deletion when another change was made meanwhile', async () => {
+    getWallets.mockResolvedValue([asleep()])
+    uc.renameWallet.mockResolvedValue()
+    const stale = later<WalletDeletion>()
+    uc.getWalletDeletion
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValue({ canRequestDelete: true, deleteRequested: false })
+    const store = useWalletsStore()
+    await store.load()
+
+    const read = store.refreshDeletion('w1')
+    await store.rename('w1', 'Savings')
+    stale.answer({ canRequestDelete: false, deleteRequested: false })
+    await read
+
+    expect(store.find('w1')).toMatchObject({ canRequestDelete: true })
+  })
+
+  it('applies only the latest deletion lookup', async () => {
+    getWallets.mockResolvedValue([asleep()])
+    const older = later<WalletDeletion>()
+    uc.getWalletDeletion
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValue({ canRequestDelete: true, deleteRequested: false })
+    const store = useWalletsStore()
+    await store.load()
+
+    const first = store.refreshDeletion('w1')
+    await store.refreshDeletion('w1')
+    older.answer({ canRequestDelete: false, deleteRequested: true })
+    await first
+
+    expect(store.find('w1')).toMatchObject({ canRequestDelete: true, deleteRequested: false })
+  })
+
+  it('does not bring back a removed wallet from a list asked for before', async () => {
+    signInAs('user-a', { id: 'f1' } as User['family'])
+    const shared = { ...asleep(), id: 'w2', family: true }
+    getWallets.mockResolvedValue([])
+    const stale = later<UserWallet[]>()
+    uc.getFamilyWallets
+      .mockResolvedValueOnce([shared])
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValue([])
+    uc.getWalletDeletion.mockResolvedValue(null)
+    const store = useWalletsStore()
+    await store.load()
+    await flushPromises()
+
+    const reread = store.refreshFamily()
+    await flushPromises()
+    await store.refreshDeletion('w2')
+    stale.answer([shared])
+    await reread
+
+    expect(store.list).toEqual([])
+  })
+
   it('forgets the wallets of the previous user, and drops an answer that comes too late', async () => {
     signInAs('user-a')
     let answer!: (wallets: UserWallet[]) => void
