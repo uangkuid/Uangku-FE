@@ -12,10 +12,11 @@ import { ApiError } from '@/core/network/ApiError'
 import { fetchAllPages } from '@/core/network/pagination'
 import type { UserWallet } from '../domain/model/UserWallet'
 import type { WalletBalance } from '../domain/model/WalletBalance'
+import type { WalletDeletion } from '../domain/model/WalletDeletion'
 import type { WalletMember } from '../domain/model/WalletMember'
 import type { WalletRepository } from '../domain/WalletRepository'
 import type { WalletDto } from './remote/dto'
-import { toUserWallet } from './remote/mappers'
+import { toUserWallet, toWalletDeletion } from './remote/mappers'
 import { walletApi } from './remote/walletApi'
 
 /** What a new wallet starts with: whole rupiah as text (`docs/api-contract.md` §3.3). */
@@ -177,6 +178,8 @@ export class WalletRepositoryImpl implements WalletRepository {
       canManage: true,
       unverified: false,
       sleeping: false,
+      canRequestDelete: false,
+      deleteRequested: false,
       createdAt: new Date().toISOString(),
     }
   }
@@ -201,6 +204,16 @@ export class WalletRepositoryImpl implements WalletRepository {
 
   async setWalletSleeping(id: string, sleeping: boolean): Promise<void> {
     await walletApi.setStatus(id, { status: sleeping ? 'inactive' : 'active' })
+  }
+
+  async requestWalletDeletion(id: string): Promise<void> {
+    await walletApi.requestDeletion(id)
+  }
+
+  /** There is no single-wallet read, so the list is; nothing in it is opened. */
+  async getWalletDeletion(id: string, familyId?: string): Promise<WalletDeletion | null> {
+    const dto = (await this.list(this.owner(), familyId)).find((item) => item.id === id)
+    return dto ? toWalletDeletion(dto) : null
   }
 
   async readBalance(id: string, familyId?: string): Promise<WalletBalance> {

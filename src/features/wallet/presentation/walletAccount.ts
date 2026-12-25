@@ -13,6 +13,9 @@ export interface WalletAccount extends Wallet {
   sleeping: boolean
   /** The user may rename it, put it to sleep and add people. */
   canManage: boolean
+  /** See `UserWallet`. */
+  canRequestDelete: boolean
+  deleteRequested: boolean
   /** Its name or balance did not open with the user's keys: it shows neither. */
   unreadable?: boolean
   /** Unreadable because whoever wrote it is not verified on this device. */
@@ -51,6 +54,8 @@ export function toWalletAccount(wallet: UserWallet): WalletAccount {
     family: wallet.family,
     sleeping: wallet.sleeping,
     canManage: wallet.canManage,
+    canRequestDelete: wallet.canRequestDelete,
+    deleteRequested: wallet.deleteRequested,
     ...(unreadable && { unreadable }),
     ...(unreadable && wallet.unverified && { unverified: true }),
   }
@@ -69,6 +74,9 @@ export interface WalletEditor {
   create(name: string, family?: boolean): Promise<WalletAccount>
   rename(id: string, name: string): Promise<void>
   setSleeping(id: string, sleeping: boolean): Promise<void>
+  requestDeletion(id: string): Promise<void>
+  /** Reads again whether it may be deleted or waits to be; a deleted one leaves the list. */
+  refreshDeletion(id: string): Promise<void>
 }
 
 /** Looks up wallets in a list. */

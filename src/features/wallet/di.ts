@@ -5,10 +5,12 @@ import {
   removeWalletMemberUseCase,
   createWalletUseCase,
   getFamilyWalletsUseCase,
+  getWalletDeletionUseCase,
   getWalletMembersUseCase,
   getWalletsUseCase,
   readBalanceUseCase,
   renameWalletUseCase,
+  requestWalletDeletionUseCase,
   setWalletSleepingUseCase,
 } from './domain/usecase/wallets'
 
@@ -27,6 +29,8 @@ export const walletUseCases = {
   renameWallet: renameWalletUseCase(walletRepository),
   setWalletSleeping: setWalletSleepingUseCase(walletRepository),
   readBalance: readBalanceUseCase(walletRepository),
+  requestWalletDeletion: requestWalletDeletionUseCase(walletRepository),
+  getWalletDeletion: getWalletDeletionUseCase(walletRepository),
 }
 
 /** What the transaction feature needs to keep a wallet's balance right. */

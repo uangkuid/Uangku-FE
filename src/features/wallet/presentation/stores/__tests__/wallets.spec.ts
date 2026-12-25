@@ -6,6 +6,7 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { fakeFamilyUseCases, MEMBERS } from '@/features/family/presentation/__tests__/fakeFamily'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
+import type { WalletDeletion } from '@/features/wallet/domain/model/WalletDeletion'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '../wallets'
 
@@ -16,6 +17,8 @@ const uc = vi.hoisted(() => ({
   renameWallet: vi.fn<(id: string, name: string) => Promise<void>>(),
   setWalletSleeping: vi.fn<(id: string, sleeping: boolean) => Promise<void>>(),
   readBalance: vi.fn<(id: string) => Promise<number>>(),
+  requestWalletDeletion: vi.fn<(id: string) => Promise<void>>(),
+  getWalletDeletion: vi.fn<(id: string, familyId?: string) => Promise<WalletDeletion | null>>(),
 }))
 const getWallets = uc.getWallets
 
@@ -33,6 +36,8 @@ function wallet(id: string, name: string | null, balance: number | null): UserWa
     sleeping: false,
     canManage: true,
     unverified: false,
+    canRequestDelete: false,
+    deleteRequested: false,
     createdAt: '2026-11-29',
   }
 }
@@ -79,6 +84,8 @@ describe('wallets store', () => {
         family: false,
         sleeping: false,
         canManage: true,
+        canRequestDelete: false,
+        deleteRequested: false,
       },
       {
         id: 'w2',
@@ -89,6 +96,8 @@ describe('wallets store', () => {
         family: false,
         sleeping: false,
         canManage: true,
+        canRequestDelete: false,
+        deleteRequested: false,
         unreadable: true,
       },
       {
@@ -100,6 +109,8 @@ describe('wallets store', () => {
         family: false,
         sleeping: false,
         canManage: true,
+        canRequestDelete: false,
+        deleteRequested: false,
         unreadable: true,
       },
     ])
@@ -203,6 +214,47 @@ describe('wallets store', () => {
     expect(uc.setWalletSleeping).toHaveBeenCalledWith('w1', true)
     // The initials follow the name.
     expect(store.find('w1')).toMatchObject({ name: 'Savings', glyph: 'SA', sleeping: true })
+  })
+
+  it('asks the backend whether a wallet put to sleep can be deleted', async () => {
+    getWallets.mockResolvedValue([wallet('w1', 'Cash', 0)])
+    uc.setWalletSleeping.mockResolvedValue()
+    uc.getWalletDeletion.mockResolvedValue({ canRequestDelete: true, deleteRequested: false })
+    const store = useWalletsStore()
+    await store.load()
+
+    await store.setSleeping('w1', true)
+    await flushPromises()
+    expect(store.find('w1')).toMatchObject({ canRequestDelete: true, deleteRequested: false })
+
+    await store.setSleeping('w1', false)
+    expect(store.find('w1')).toMatchObject({ canRequestDelete: false, deleteRequested: false })
+  })
+
+  it('drops a sleeping wallet that the backend no longer lists', async () => {
+    getWallets.mockResolvedValue([{ ...wallet('w1', 'Cash', 0), sleeping: true }])
+    uc.getWalletDeletion.mockResolvedValue(null)
+    const store = useWalletsStore()
+    await store.load()
+
+    await store.refreshDeletion('w1')
+
+    expect(store.list).toEqual([])
+  })
+
+  it('shows what holds after the backend refuses a deletion request', async () => {
+    getWallets.mockResolvedValue([
+      { ...wallet('w1', 'Cash', 0), sleeping: true, canRequestDelete: true },
+    ])
+    uc.requestWalletDeletion.mockRejectedValue(new Error('refused'))
+    uc.getWalletDeletion.mockResolvedValue({ canRequestDelete: false, deleteRequested: true })
+    const store = useWalletsStore()
+    await store.load()
+
+    await expect(store.requestDeletion('w1')).rejects.toThrow('refused')
+    await flushPromises()
+
+    expect(store.find('w1')).toMatchObject({ canRequestDelete: false, deleteRequested: true })
   })
 
   it('forgets the wallets of the previous user, and drops an answer that comes too late', async () => {

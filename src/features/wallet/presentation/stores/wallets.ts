@@ -214,7 +214,52 @@ export const useWalletsStore = defineStore('wallets', () => {
     await walletUseCases.setWalletSleeping(id, sleeping)
     writes++
     const wallet = asked === generation ? local.find(id) : undefined
-    if (wallet) wallet.sleeping = sleeping
+    if (!wallet) return
+    wallet.sleeping = sleeping
+    // Waking takes a request back; whether a sleeping wallet can be deleted is the backend's call.
+    wallet.canRequestDelete = false
+    wallet.deleteRequested = false
+    if (sleeping) void refreshDeletion(id)
+  }
+
+  async function requestDeletion(id: string): Promise<void> {
+    const asked = generation
+    try {
+      await walletUseCases.requestWalletDeletion(id)
+    } catch (error) {
+      // Refused, say because it was asked elsewhere or has a transaction now: show what holds.
+      void refreshDeletion(id)
+      throw error
+    }
+    writes++
+    const wallet = asked === generation ? local.find(id) : undefined
+    if (wallet) {
+      wallet.canRequestDelete = false
+      wallet.deleteRequested = true
+    }
+  }
+
+  /** A read that fails leaves what is shown. */
+  async function refreshDeletion(id: string): Promise<void> {
+    const wallet = local.find(id)
+    if (!wallet?.sleeping || !wallet.canManage) return
+    const asked = generation
+    const familyId = wallet.family ? session.user?.family?.id : undefined
+    let deletion
+    const before = writes
+    try {
+      deletion = await walletUseCases.getWalletDeletion(id, familyId)
+    } catch {
+      return
+    }
+    // A change made meanwhile knows better than this answer.
+    if (asked !== generation || before !== writes) return
+    if (deletion === null) {
+      list.value = list.value.filter((other) => other.id !== id)
+      return
+    }
+    const current = local.find(id)
+    if (current) Object.assign(current, deletion)
   }
 
   /** A transaction left the wallet with this balance. */
@@ -248,6 +293,8 @@ export const useWalletsStore = defineStore('wallets', () => {
     create,
     rename,
     setSleeping,
+    requestDeletion,
+    refreshDeletion,
     setBalance,
     refreshBalance,
     ...local,

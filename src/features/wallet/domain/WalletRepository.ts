@@ -1,5 +1,6 @@
 import type { UserWallet } from './model/UserWallet'
 import type { WalletBalance } from './model/WalletBalance'
+import type { WalletDeletion } from './model/WalletDeletion'
 import type { WalletMember } from './model/WalletMember'
 
 export interface WalletRepository {
@@ -19,6 +20,15 @@ export interface WalletRepository {
 
   /** A sleeping wallet is `inactive` on the backend. */
   setWalletSleeping(id: string, sleeping: boolean): Promise<void>
+
+  /**
+   * Asks our staff to delete a sleeping wallet without transactions. Waking it takes the request
+   * back.
+   */
+  requestWalletDeletion(id: string): Promise<void>
+
+  /** Null when the backend no longer lists the wallet: it was deleted. */
+  getWalletDeletion(id: string, familyId?: string): Promise<WalletDeletion | null>
 
   /** Reads a wallet's balance again; fails when it does not open. */
   readBalance(id: string, familyId?: string): Promise<WalletBalance>

@@ -15,6 +15,8 @@ export function userWallet(
     sleeping,
     canManage: true,
     unverified: false,
+    canRequestDelete: false,
+    deleteRequested: false,
     createdAt: '2026-11-29T23:30:36+07:00',
   }
 }
