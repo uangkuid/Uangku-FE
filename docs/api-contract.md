@@ -911,7 +911,8 @@ keduanya terpisah dan membuang transaksi wallet family dari daftar yang pertama.
       "sub_categories": null,
       "wallet": { "id": "…", "name": "<envelope>", "family_id": null, "key_version": null },
       "created_at": "2026-11-29T23:30:36+07:00",
-      "updated_at": "…"
+      "updated_at": "…",
+      "transfer": null
     }
   ],
   "meta": { "current_page": 1, "total_data": 1, "total_page": 1 }
@@ -920,6 +921,10 @@ keduanya terpisah dan membuang transaksi wallet family dari daftar yang pertama.
 
 `wallet.family_id` dan `wallet.key_version` (versi family key envelope-nya) `null` untuk wallet personal.
 `sub_categories`: `null` atau `{ "id", "name" }`. Validasi tanggal gagal → `400` dengan `data` per field.
+
+`transfer`: `null`, kecuali untuk salah satu sisi transfer:
+`{ "id", "direction": "out" | "in", "counterpart": { "transaction_id", "wallet_id" } }`. `counterpart`
+`null` kalau user tidak punya akses ke wallet lawannya. Tipe dan kategorinya bernama "Transfer".
 
 #### `POST /transaction` — guard: wallet member (dari `wallet` di body)
 
@@ -981,6 +986,39 @@ Body wajib `{ wallet, snapshot_id, balance }` (saldo setelah transaksi dibatalka
 Tidak ada `revision`, jadi FE membaca ulang revisi transaksinya setelah mengambil snapshot: nominal yang
 sudah berubah di perangkat lain akan merusak saldo.
 Tidak ditemukan di wallet itu → `400 "Transaction not found"`.
+
+#### `POST`, `PUT`, `DELETE /transaction/transfer` — guard: member kedua wallet
+
+Satu transfer adalah dua transaksi, satu di tiap wallet, yang ditulis, diubah, dan dihapus bersama.
+`PUT` dan `DELETE /transaction/{id}` menolak satu sisi saja (`400`).
+
+```json
+{
+  "transfer_id": "<UUID buatan klien>",
+  "transaction_date": "<YYYY-MM-DD, opsional>",
+  "key_version": "<wajib kalau salah satunya wallet family>",
+  "out": {
+    "transaction_id": "<UUID buatan klien>",
+    "wallet": "<wallet asal>",
+    "amount": "<envelope, revisi 1>",
+    "description": "<envelope revisi 1, opsional>",
+    "snapshot_id": "<id snapshot terakhir; null kalau belum ada>",
+    "balance": "<envelope saldo SETELAH transfer>"
+  },
+  "in": { "…": "sama, untuk wallet tujuan" }
+}
+```
+
+- `POST /transaction/transfer` → `201`. `400` dengan `data.transfer_id` atau
+  `data["out.transaction_id"]`/`data["in.transaction_id"]`: percobaan sebelumnya sebenarnya tersimpan.
+- `PUT /transaction/transfer/{transfer_id}`: tiap sisi `{ wallet, amount, description, revision,
+snapshot_id, balance }`, `revision` = tersimpan **+ 1**. Wallet tidak bisa diubah.
+- `DELETE /transaction/transfer/{transfer_id}`: tiap sisi `{ wallet, revision, snapshot_id, balance }`,
+  `revision` = yang **tersimpan**.
+- `409` + `data.revisions` (`{ out, in }`): diubah penulis lain. `409` + `data.key_version` dan `423`:
+  seperti transaksi family. `403`: tidak punya akses ke salah satu wallet. `400 "Transfer not found"`.
+
+Server tidak bisa membandingkan kedua nominal: klien yang menjamin keduanya sama dan **positif**.
 
 ### 4.12 Family (🔒)
 
@@ -1105,6 +1143,10 @@ Lakukan di dalam lock `uangku-auth`.
 Wallet family sama, dengan semua envelope disegel ke public key family dan `key_version` di body. Kalau
 `409` + `data.key_version`, buka ulang family key lalu ulangi dari langkah 1. Saldo yang terakhir ditulis
 anggota yang belum diverifikasi tidak terbuka, jadi tidak ada transaksi yang bisa dibangun di atasnya.
+
+Transfer sama, untuk dua wallet dalam satu request: saldo asal berkurang dan saldo tujuan bertambah
+sebesar nominal yang sama, dan kalau salah satu snapshot basi, keduanya dihitung ulang. Hanya sisi wallet
+family yang disegel ke family key. Transfer tidak dihitung sebagai pemasukan atau pengeluaran.
 
 Di FE: `features/transaction/data/TransactionRepositoryImpl.ts` (paling banyak tiga percobaan).
 

@@ -10,7 +10,7 @@ import type { CategoryType } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
 import { fetchAllPages } from '@/core/network/pagination'
 import {
-  TRANSFER_CATEGORY,
+  recordedTransfer,
   type TransactionChanges,
   type TransactionDraft,
   type Transfer,
@@ -246,7 +246,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
 
   async recordTransfer(draft: TransferDraft): Promise<SavedTransfer> {
     const owner = this.owner()
-    const { id, amount, notes, date } = draft
+    const { id, amount, date } = draft
     const moves = {
       out: { walletId: draft.out.walletId, delta: -amount },
       in: { walletId: draft.in.walletId, delta: amount },
@@ -276,33 +276,14 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         throw error
       }
     })
-    const recordedAt = new Date().toISOString()
-    const outcome = (direction: TransferDirection): SavedTransaction => {
-      const { transactionId, walletId } = draft[direction]
-      const { balance, familyId } = saved[direction]
-      this.raise(transactionId, 1)
-      return {
-        transaction: {
-          id: transactionId,
-          walletId,
-          type: null,
-          transfer: { id, direction, counterpart: { ...draft[OTHER[direction]] } },
-          categoryId: TRANSFER_CATEGORY.id,
-          categoryName: TRANSFER_CATEGORY.name,
-          subCategory: null,
-          amount,
-          notes,
-          date,
-          revision: 1,
-          family: familyId !== null,
-          recordedBy: owner.userId,
-          recordedAt,
-          unverified: false,
-        },
-        balance,
-      }
+    this.raise(draft.out.transactionId, 1)
+    this.raise(draft.in.transactionId, 1)
+    const family = { out: saved.out.familyId !== null, in: saved.in.familyId !== null }
+    const recorded = recordedTransfer(draft, family, owner.userId)
+    return {
+      out: { transaction: recorded.out, balance: saved.out.balance },
+      in: { transaction: recorded.in, balance: saved.in.balance },
     }
-    return { out: outcome('out'), in: outcome('in') }
   }
 
   async updateTransfer(stored: Transfer, changes: TransferChanges): Promise<SavedTransfer> {
@@ -538,8 +519,6 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     return owner
   }
 }
-
-const OTHER: Record<TransferDirection, TransferDirection> = { out: 'in', in: 'out' }
 
 /** Makes both sides of a transfer's request. */
 async function bothSides<Side>(make: (direction: TransferDirection) => Promise<Side>) {

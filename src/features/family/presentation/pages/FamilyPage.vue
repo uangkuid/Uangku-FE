@@ -554,7 +554,7 @@ const avatarColors = [
               {{
                 monthEntries.length
                   ? "This month's transactions can't be opened on this device."
-                  : 'No transactions in the family wallets this month.'
+                  : 'No income or spending in the family wallets this month.'
               }}
             </p>
             <div

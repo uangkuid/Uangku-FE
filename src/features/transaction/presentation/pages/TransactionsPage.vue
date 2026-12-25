@@ -21,7 +21,11 @@ import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadin
 import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
-import { counted, rowOf } from '@/features/transaction/presentation/transactionEntry'
+import {
+  counted,
+  onePerTransfer,
+  rowOf,
+} from '@/features/transaction/presentation/transactionEntry'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
 import {
   useTransactionFiltersStore,
@@ -55,7 +59,10 @@ const filter = useOverlay()
 /** While filters are in force, their results take the calendar's place. */
 const filtering = computed(() => filters.chips.length > 0)
 /** The matches, the latest first. */
-const results = computed(() => transactions.entries.filter(filters.matches))
+const results = computed(() => onePerTransfer(transactions.entries.filter(filters.matches)))
+
+/** All of them, for the calendar and the list under it. */
+const entries = computed(() => onePerTransfer(transactions.entries))
 
 const filterButton = useTemplateRef('filterButton')
 
@@ -119,11 +126,11 @@ const overline = computed(() => {
 const monthName = computed(() => FULL_MONTH_NAMES[month.value]!)
 const inMonth = computed(() => {
   const { from, to } = period.value
-  return transactions.entries.filter((entry) => entry.date >= from && entry.date <= to)
+  return entries.value.filter((entry) => entry.date >= from && entry.date <= to)
 })
 /** A picked day is listed as the calendar shows it, also when the month from payday leaves it out. */
 const onShow = computed(() =>
-  day.value ? transactions.entries.filter((entry) => entry.date === day.value) : inMonth.value,
+  day.value ? entries.value.filter((entry) => entry.date === day.value) : inMonth.value,
 )
 const listed = computed(() => onShow.value.filter(filters.matchesSearch))
 
@@ -223,7 +230,7 @@ const emptyText = computed(() => {
             class="max-w-115 flex-[1_1_340px] split:sticky split:top-6"
             :years="transactions.years"
             :today="today"
-            :entries="transactions.entries"
+            :entries="entries"
           />
 
           <section

@@ -13,9 +13,12 @@ import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
-import { formatSignedRupiah } from '@/core/common/rupiah'
+import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 import { formatDayMonth } from '@/core/common/date'
-import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
+import {
+  rowNotes,
+  type TransactionEntry,
+} from '@/features/transaction/presentation/transactionEntry'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 
 defineProps<{
@@ -88,7 +91,9 @@ const transactionForm = useTransactionFormStore()
         <template #headline>{{ transaction.categoryName }}</template>
         <template #supporting>
           <span class="max-sm:basis-full">
-            {{ [transaction.notes, formatDayMonth(transaction.date)].filter(Boolean).join(' · ') }}
+            {{
+              [rowNotes(transaction), formatDayMonth(transaction.date)].filter(Boolean).join(' · ')
+            }}
           </span>
           <OraTag>{{ transaction.wallet }}</OraTag>
           <FamilyIcon v-if="transaction.family" />
@@ -97,9 +102,19 @@ const transactionForm = useTransactionFormStore()
           <span
             v-if="!transaction.unreadable"
             class="text-[16px] leading-6 font-bold whitespace-nowrap tabular-nums max-sm:text-[15px]"
-            :class="transaction.amount < 0 ? 'text-error' : 'text-success'"
+            :class="
+              transaction.transfer
+                ? 'text-on-surface'
+                : transaction.amount < 0
+                  ? 'text-error'
+                  : 'text-success'
+            "
           >
-            {{ formatSignedRupiah(transaction.amount) }}
+            {{
+              transaction.transfer
+                ? formatRupiah(Math.abs(transaction.amount))
+                : formatSignedRupiah(transaction.amount)
+            }}
           </span>
         </template>
       </OraListItem>

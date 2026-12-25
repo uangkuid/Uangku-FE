@@ -12,14 +12,20 @@ import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import type { UserWallet } from '@/features/wallet/domain/model/UserWallet'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { ApiError } from '@/core/network/ApiError'
-import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type {
   TransactionChanges,
   TransactionDraft,
+  Transfer,
+  TransferChanges,
+  TransferDraft,
   UserTransaction,
 } from '@/features/transaction/domain/model/UserTransaction'
 import { TransactionError } from '@/features/transaction/domain/TransactionError'
-import type { SavedTransaction } from '@/features/transaction/domain/TransactionRepository'
+import type {
+  SavedTransaction,
+  SavedTransfer,
+} from '@/features/transaction/domain/TransactionRepository'
 import { useTransactionsStore } from '../../stores/transactions'
 import OraSheet from '@/core/designsystem/sheet/OraSheet.vue'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
@@ -48,6 +54,9 @@ const transactionUseCases = vi.hoisted(() => ({
   update:
     vi.fn<(stored: UserTransaction, changes: TransactionChanges) => Promise<SavedTransaction>>(),
   remove: vi.fn<(stored: UserTransaction) => Promise<number>>(),
+  recordTransfer: vi.fn<(draft: TransferDraft) => Promise<SavedTransfer>>(),
+  updateTransfer: vi.fn<(stored: Transfer, changes: TransferChanges) => Promise<SavedTransfer>>(),
+  removeTransfer: vi.fn<(stored: Transfer) => Promise<{ out: number; in: number }>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
 
@@ -709,6 +718,175 @@ describe('NewTransactionSheet', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
 
     await pressEscape()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+})
+
+describe('a transfer in the form', () => {
+  const saved = ({ out, in: into }: Transfer) => ({
+    out: { transaction: out, balance: 1 },
+    in: { transaction: into, balance: 2 },
+  })
+  /** The chips under "From wallet" or "To wallet". */
+  const chips = (wrapper: VueWrapper, label: string) => {
+    const group = wrapper
+      .findAll('[role="group"]')
+      .find(
+        (item) =>
+          document.getElementById(item.attributes('aria-labelledby') ?? '')?.textContent === label,
+      )
+    if (!group) throw new Error(`No "${label}"`)
+    return group.findAll('button')
+  }
+  const picked = (wrapper: VueWrapper) =>
+    ['From wallet', 'To wallet'].map((label) =>
+      chips(wrapper, label)
+        .find((chip) => chip.attributes('aria-pressed') === 'true')
+        ?.text(),
+    )
+  const pick = (wrapper: VueWrapper, label: string, name: string) =>
+    chips(wrapper, label)
+      .find((chip) => chip.text() === name)!
+      .trigger('click')
+  async function mountTransfer() {
+    const wrapper = await mountForm()
+    await press(wrapper, '⇄ Transfer')
+    return wrapper
+  }
+
+  beforeEach(() => {
+    transactionUseCases.recordTransfer.mockImplementation(async () => saved(transfer('x')))
+  })
+
+  it('moves money between two wallets, without a category', async () => {
+    const wrapper = await mountTransfer()
+    expect(wrapper.text()).not.toContain('Category')
+    expect(picked(wrapper)).toEqual(['Cash', 'Bank Permata'])
+
+    await amount(wrapper).setValue('50000')
+    await press(wrapper, 'Save')
+
+    const [draft] = transactionUseCases.recordTransfer.mock.calls[0]!
+    expect(draft).toMatchObject({
+      out: { walletId: 'w-cash' },
+      in: { walletId: 'w-permata' },
+      amount: 50_000,
+      notes: '',
+      date: '2025-01-05',
+    })
+    expect(new Set([draft.id, draft.out.transactionId, draft.in.transactionId]).size).toBe(3)
+    expect(transactionUseCases.record).not.toHaveBeenCalled()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('swaps the wallets, and refuses the same one twice', async () => {
+    const wrapper = await mountTransfer()
+    await press(wrapper, 'Swap wallets')
+    expect(picked(wrapper)).toEqual(['Bank Permata', 'Cash'])
+
+    await pick(wrapper, 'From wallet', 'Cash')
+    expect(alerts(wrapper)).toEqual(['Pick two different wallets'])
+    await amount(wrapper).setValue('50000')
+    await press(wrapper, 'Save')
+    expect(transactionUseCases.recordTransfer).not.toHaveBeenCalled()
+
+    await pick(wrapper, 'To wallet', 'Bank Permata')
+    expect(alerts(wrapper)).toEqual([])
+  })
+
+  it('keeps the destination it proposes apart from the wallet it starts from', async () => {
+    const wrapper = await mountTransfer()
+    await pick(wrapper, 'From wallet', 'Bank Permata')
+    expect(picked(wrapper)).toEqual(['Bank Permata', 'Cash'])
+  })
+
+  it('needs an amount, and a second wallet that is awake', async () => {
+    getWallets.mockResolvedValue(WALLETS.slice(0, 1))
+    const wrapper = await mountTransfer()
+    await press(wrapper, 'Save')
+    expect(alerts(wrapper)).toEqual([
+      'Enter an amount above Rp 0',
+      'You need two wallets that are awake to transfer',
+    ])
+    await amount(wrapper).setValue('50000')
+    await press(wrapper, 'Save')
+    expect(transactionUseCases.recordTransfer).not.toHaveBeenCalled()
+  })
+
+  it('confirms one and can undo both sides', async () => {
+    transactionUseCases.removeTransfer.mockResolvedValue({ out: 3, in: 4 })
+    const wrapper = await mountTransfer()
+    await amount(wrapper).setValue('50000')
+    await saveAndAddAnother(wrapper)
+    expect(status(wrapper).text()).toContain('Transfer Rp 50.000 saved')
+
+    await press(wrapper, 'Undo')
+    expect(transactionUseCases.removeTransfer).toHaveBeenCalledWith(
+      transfer('x', {
+        recordedAt: expect.any(String) as never,
+      }),
+    )
+    expect(status(wrapper).exists()).toBe(false)
+    expect(useTransactionsStore().entries).toEqual([])
+  })
+
+  it('takes a retry as saved when only the answer was lost', async () => {
+    transactionUseCases.recordTransfer
+      .mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+      .mockRejectedValueOnce(new TransactionError('alreadySaved'))
+    transactionUseCases.removeTransfer.mockResolvedValue({ out: 3, in: 4 })
+    const wrapper = await mountTransfer()
+    await amount(wrapper).setValue('50000')
+    await press(wrapper, 'Save')
+    expect(alerts(wrapper).join()).toContain('Couldn’t save the transfer')
+    await saveAndAddAnother(wrapper)
+
+    const [first, second] = transactionUseCases.recordTransfer.mock.calls.map(([draft]) => draft)
+    expect(second).toEqual(first)
+    expect(status(wrapper).text()).toContain('Transfer Rp 50.000 saved')
+    await press(wrapper, 'Undo')
+    const [undone] = transactionUseCases.removeTransfer.mock.calls[0]!
+    expect(undone.out).toMatchObject({
+      id: first!.out.transactionId,
+      revision: 1,
+      transfer: { id: first!.id, counterpart: first!.in },
+    })
+  })
+
+  it('never records a second time what an expense with a lost answer may have stored', async () => {
+    transactionUseCases.record.mockRejectedValueOnce(new ApiError(0, 'Failed to fetch'))
+    transactionUseCases.recordTransfer.mockRejectedValueOnce(new TransactionError('alreadySaved'))
+    const wrapper = await mountForm()
+    await fillIn(wrapper)
+    await press(wrapper, 'Save')
+    await press(wrapper, '⇄ Transfer')
+    await press(wrapper, 'Save')
+
+    // The same id goes out, so the backend can tell.
+    const [expense] = transactionUseCases.record.mock.calls[0]!
+    const [sent] = transactionUseCases.recordTransfer.mock.calls[0]!
+    expect(sent.out.transactionId).toBe(expense.id)
+    expect(alerts(wrapper).join()).toContain('An earlier try was saved')
+  })
+
+  it('changes the amount, notes and date, and names the wallets it cannot', async () => {
+    const original = transfer('x', { date: '2025-01-03' })
+    transactionUseCases.getTransactions.mockResolvedValue([original.out, original.in])
+    transactionUseCases.updateTransfer.mockResolvedValue(saved(original))
+    await useTransactionsStore().load([2025])
+    // Opened from either side.
+    const wrapper = await mountForm('x-in')
+    expect(wrapper.text()).toContain('Transfer from Cash to Bank Permata')
+    expect(wrapper.text()).not.toContain('From wallet')
+    expect(wrapper.text()).not.toContain('Category')
+
+    await button(wrapper, '+10rb').trigger('click')
+    await press(wrapper, 'Save changes')
+
+    expect(transactionUseCases.updateTransfer.mock.calls).toEqual([
+      [original, { amount: 110_000, notes: 'Savings', date: '2025-01-03' }],
+    ])
+    expect(transactionUseCases.update).not.toHaveBeenCalled()
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 })

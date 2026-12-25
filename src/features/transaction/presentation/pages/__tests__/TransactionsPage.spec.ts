@@ -21,6 +21,7 @@ const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
   getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(async () => []),
   remove: vi.fn<() => Promise<number>>(),
+  removeTransfer: vi.fn<() => Promise<{ out: number; in: number }>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
 const readIncomeDay = vi.hoisted(() => vi.fn<() => Promise<IncomeDay>>())
@@ -137,7 +138,10 @@ describe('TransactionsPage', () => {
     await open()
     await press('Show all January')
     const text = wrapper.text()
-    expect(text).toContain('January 2025 · 4 transactions')
+    // Its two sides are one transaction to the user.
+    expect(text).toContain('January 2025 · 3 transactions')
+    expect(text).toContain('Rp 100.000Cash → Bank Permata · Savings')
+    expect(text).not.toMatch(/[+−]Rp 100\.000/)
     expect(text).toMatch(/In\s*Rp 0\s*Out\s*Rp 45\.000/)
     expect(text).not.toContain('Not counting')
     // The day with nothing else has no total.
@@ -172,6 +176,59 @@ describe('TransactionsPage', () => {
     await flushPromises()
     expect(failed()).toBe("Couldn't load your family's transactions")
     expect(wrapper.text()).toContain('−Rp 45.000')
+  })
+
+  it('shows a transfer’s two wallets, and deletes both sides', async () => {
+    const { out, in: into } = transfer('x', { date: '2025-01-05' })
+    uc.getTransactions.mockResolvedValue([out, into])
+    uc.removeTransfer.mockResolvedValue({ out: 1, in: 2 })
+    await open()
+    await press('Savings')
+    const sheet = document.body.querySelector('[role="dialog"]')!
+    expect([...sheet.querySelectorAll('dl > div')].map((row) => row.textContent?.trim())).toEqual([
+      'Type Transfer',
+      'From walletCash',
+      'To walletBank Permata',
+      'DateSunday, 5 Jan 2025',
+    ])
+    await press('Delete')
+    expect(document.body.textContent).toContain('It goes from both wallets')
+    await press('Delete')
+
+    expect(uc.removeTransfer).toHaveBeenCalledWith({ out, in: into })
+    expect(uc.remove).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain('Transaction Detail')
+    expect(wrapper.text()).toContain('January 2025 · 0 transactions')
+  })
+
+  it.each([
+    ['is out of reach', null, 'Another wallet', "you don't have access to the other wallet"],
+    [
+      'is not on this device',
+      undefined,
+      'Bank Permata',
+      "its other side isn't open on this device",
+    ],
+  ])('offers no change of a transfer whose other side %s', async (_, counterpart, name, why) => {
+    const { out } = transfer('x', { date: '2025-01-05' })
+    const link = { ...out.transfer!, ...(counterpart === null && { counterpart }) }
+    uc.getTransactions.mockResolvedValue([{ ...out, transfer: link }])
+    await open()
+    await press('Savings')
+    expect(document.body.textContent).toContain(why)
+    expect(document.body.textContent).not.toContain('Edit Transfer')
+    expect(document.body.textContent).toContain(`To wallet${name}`)
+  })
+
+  it('says in a transfer’s own words why deleting it failed', async () => {
+    const { out, in: into } = transfer('x', { date: '2025-01-05' })
+    uc.getTransactions.mockResolvedValue([out, into])
+    uc.removeTransfer.mockRejectedValue(new TransactionError('busy'))
+    await open()
+    await press('Savings')
+    await press('Delete')
+    await press('Delete')
+    expect(document.body.textContent).toContain('One of these wallets is being changed')
   })
 
   it('closes the details once deleted', async () => {

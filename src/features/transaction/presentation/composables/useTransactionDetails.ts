@@ -22,6 +22,15 @@ export function useTransactionDetails() {
     (gone) => gone && overlay.close(),
   )
 
+  /** Why a transfer can be neither changed nor deleted here: both of its sides have to. */
+  const locked = computed(() => {
+    const transfer = entry.value?.transfer
+    if (!transfer || transactions.getTransfer(entry.value!.id)) return ''
+    return transfer.counterpart
+      ? "This transfer can't be changed here, because its other side isn't open on this device."
+      : "This transfer can't be changed here, because you don't have access to the other wallet."
+  })
+
   /** The deletions on their way, by id: other details can be opened meanwhile. */
   const pending = reactive(new Set<string>())
   const removing = computed(() => !!overlay.payload && pending.has(overlay.payload))
@@ -46,17 +55,29 @@ export function useTransactionDetails() {
     if (!transaction || pending.has(id)) return
     pending.add(id)
     failure.value = ''
+    const transfer = transactions.getTransfer(id)
     try {
-      await transactions.remove(transaction)
+      await (transfer ? transactions.removeTransfer(transfer) : transactions.remove(transaction))
     } catch (error) {
       // Another one's details may be open by now.
       if (overlay.payload === id) {
-        failure.value = transactionErrorCopy(error, 'delete the transaction')
+        failure.value = transfer
+          ? transactionErrorCopy(error, 'delete the transfer', true)
+          : transactionErrorCopy(error, 'delete the transaction')
       }
     } finally {
       pending.delete(id)
     }
   }
 
-  return reactive({ entry, removing, failure, open, close: () => overlay.close(), edit, remove })
+  return reactive({
+    entry,
+    locked,
+    removing,
+    failure,
+    open,
+    close: () => overlay.close(),
+    edit,
+    remove,
+  })
 }

@@ -29,6 +29,7 @@ const recordedBy = computed(() => {
       :unreadable="details.entry.unreadable"
       :unverified="details.entry.unverified"
       :recorded-by="recordedBy"
+      :locked="details.locked"
       :hidden="hidden"
       :removing="details.removing"
       :failure="details.failure"

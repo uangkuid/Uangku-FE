@@ -81,7 +81,11 @@ describe('transactions store', () => {
     expect(ids()).toEqual(['t2', 't1'])
     expect(store.find('t1')).toMatchObject({ wallet: 'Cash', amount: -45_000 })
     expect(store.find('t2')?.amount).toBe(45_000)
-    expect(store.activityOn('2025-01-01')).toEqual({ income: false, expense: true })
+    expect(store.activityOn('2025-01-01')).toEqual({
+      income: false,
+      expense: true,
+      transfer: false,
+    })
     expect(store.years).toContain(2025)
   })
 
@@ -488,10 +492,17 @@ describe('transfers in the store', () => {
     expect(readBalance).not.toHaveBeenCalled()
     expect(store.find('x-out')).toMatchObject({ amount: -100_000, unreadable: false })
     expect(store.find('x-in')?.amount).toBe(100_000)
+    const route = { from: { wallet: 'Cash' }, to: { wallet: 'Bank Permata' } }
+    expect(store.find('x-out')?.transfer).toMatchObject(route)
+    expect(store.find('x-in')?.transfer).toMatchObject(route)
     // It is neither income nor an expense.
     uc.getTransactions.mockResolvedValue([PERSONAL.out, PERSONAL.in])
     await store.load([2024, 'all'])
-    expect(store.activityOn('2025-01-01')).toEqual({ income: false, expense: false })
+    expect(store.activityOn('2025-01-01')).toEqual({
+      income: false,
+      expense: false,
+      transfer: true,
+    })
   })
 
   it('changes and deletes both sides, found from either', async () => {

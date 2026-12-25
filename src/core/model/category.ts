@@ -22,6 +22,7 @@ export type CategoryKey =
   | 'technology'
   | 'insurance'
   | 'donation'
+  | 'transfer'
 
 export type CategoryType = 'income' | 'expense'
 

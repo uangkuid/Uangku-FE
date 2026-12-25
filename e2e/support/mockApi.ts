@@ -137,6 +137,7 @@ function transactionRecord(fields: Fields & { category: string; type: string }) 
     wallet: { id: CASH_ID, name: 'sealed', family_id: null, key_version: null },
     recorded_by: ACCOUNT.id,
     created_at: '2026-12-01T09:00:00+07:00',
+    transfer: null,
   } as Fields
 }
 
@@ -241,6 +242,8 @@ export interface FakeBackend {
   createdWallets: Record<string, unknown>[]
   /** The bodies of `POST /transaction`. */
   createdTransactions: Record<string, unknown>[]
+  /** The bodies of `POST /transaction/transfer`. */
+  createdTransfers: Record<string, unknown>[]
   /** The bodies of `POST /family`. */
   createdFamilies: Record<string, unknown>[]
   /** The bodies of `POST /family/join`. */
@@ -271,6 +274,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     registrations: [],
     createdWallets: [],
     createdTransactions: [],
+    createdTransfers: [],
     avatarUploads: [],
     createdFamilies: [],
     joins: [],
@@ -278,10 +282,14 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
   }
   let transactions = (await transactionRecords()).map((transaction) => ({ ...transaction }))
   /** Stores a write's balance, or says that it does not build on the last snapshot. */
+  const lastSnapshot = (body: Record<string, unknown>) =>
+    wallets.snapshots[String(body.wallet)] as { id: string; revision: number } | null
+  const isStale = (body: Record<string, unknown>) =>
+    (lastSnapshot(body)?.id ?? null) !== (body.snapshot_id ?? null)
   const storeSnapshot = (body: Record<string, unknown>) => {
     const walletId = String(body.wallet)
-    const last = wallets.snapshots[walletId] as { id: string; revision: number } | null
-    if ((last?.id ?? null) !== (body.snapshot_id ?? null)) return false
+    const last = lastSnapshot(body)
+    if (isStale(body)) return false
     const revision = (last?.revision ?? 0) + 1
     wallets.snapshots[walletId] = {
       id: `snapshot-${walletId}-${revision}`,
@@ -354,6 +362,63 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       }
       Object.assign(known, { name: body.name, amount: body.amount, revision: body.revision })
       return reply(200, { id: known.id, revision: body.revision }, 'Wallet updated successfully.')
+    }
+
+    // Both sides of a transfer change, or neither does.
+    const transferPath = /^\/transaction\/transfer(?:\/([^/]+))?$/.exec(path)
+    if (transferPath) {
+      type Side = Record<string, unknown>
+      const sides = { out: body.out as Side, in: body.in as Side }
+      const both = [sides.out, sides.in]
+      if (request.method() === 'POST') backend.createdTransfers.push(body)
+      if (both.some(isStale)) return reply(400, null, STALE)
+      const id = String(transferPath[1] ?? body.transfer_id)
+      const isSide = (transaction: Fields) => (transaction.transfer as Side | null)?.id === id
+      if (request.method() === 'DELETE') {
+        both.forEach(storeSnapshot)
+        transactions = transactions.filter((transaction) => !isSide(transaction))
+        return reply(200, null, 'Transfer deleted successfully')
+      }
+      if (request.method() === 'PUT') {
+        for (const known of transactions.filter(isSide)) {
+          const side = both.find(({ wallet }) => wallet === (known.wallet as Side).id)!
+          if (side.revision !== (known.revision as number) + 1) {
+            return reply(409, { revisions: { out: 0, in: 0 } }, 'The transfer was changed.')
+          }
+          Object.assign(known, {
+            amount: side.amount,
+            note: side.description,
+            revision: side.revision,
+            transaction_date: body.transaction_date,
+          })
+        }
+        both.forEach(storeSnapshot)
+        return reply(200, null, 'Transfer updated successfully')
+      }
+      both.forEach(storeSnapshot)
+      for (const direction of ['in', 'out'] as const) {
+        const side = sides[direction]
+        const other = sides[direction === 'in' ? 'out' : 'in']
+        transactions.unshift({
+          id: side.transaction_id,
+          categories: { id: '8b7d4e19-2c35-4f6a-b1d8-0e9a6c3f5247', name: 'Transfer', icon: null },
+          transaction_type: { id: '3f0c1a52-6d1e-4b57-9a43-7c2e5d8b1f60', name: 'Transfer' },
+          amount: side.amount,
+          note: side.description,
+          transaction_date: body.transaction_date,
+          revision: 1,
+          sub_categories: null,
+          wallet: { id: side.wallet, name: 'sealed', family_id: null, key_version: null },
+          recorded_by: ACCOUNT.id,
+          created_at: new Date().toISOString(),
+          transfer: {
+            id,
+            direction,
+            counterpart: { transaction_id: other.transaction_id, wallet_id: other.wallet },
+          },
+        })
+      }
+      return reply(201, { transfer_id: id })
     }
 
     const transactionId = /^\/transaction\/([^/]+)$/.exec(path)?.[1]

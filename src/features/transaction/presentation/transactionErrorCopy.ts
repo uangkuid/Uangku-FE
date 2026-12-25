@@ -11,8 +11,24 @@ const COPY: Record<TransactionFailure, string> = {
     'Someone you haven’t verified changed this wallet last. Verify them on the Family page, then try again.',
 }
 
+/** The same for a transfer, which any of its two wallets can hold up. */
+const TRANSFER_COPY: Record<TransactionFailure, string> = {
+  changed: 'This transfer was changed or deleted since you opened it. Close it and look again.',
+  alreadySaved: COPY.alreadySaved,
+  busy: 'One of these wallets is being changed somewhere else. Try again in a moment.',
+  tooLarge: 'This would make a wallet’s balance too large.',
+  unverified:
+    'Someone you haven’t verified changed one of these wallets last. Verify them on the Family page, then try again.',
+}
+
 /** What the user reads when a transaction fails: our own words, never the server's message. */
-export function transactionErrorCopy(error: unknown, whatFailed: string): string {
-  if (error instanceof TransactionError) return COPY[error.reason]
+export function transactionErrorCopy(
+  error: unknown,
+  whatFailed: string,
+  isTransfer = false,
+): string {
+  if (error instanceof TransactionError) {
+    return (isTransfer ? TRANSFER_COPY : COPY)[error.reason]
+  }
   return walletErrorCopy(error, whatFailed)
 }

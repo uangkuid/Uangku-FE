@@ -45,6 +45,7 @@ interface Side<Result> {
 export interface DayActivity {
   income: boolean
   expense: boolean
+  transfer: boolean
 }
 
 /** A longer range of dates reads everything instead of year by year. */
@@ -162,6 +163,9 @@ export const useTransactionsStore = defineStore('transactions', () => {
           transaction,
           wallets.find(transaction.walletId),
           categories.list.find((category) => category.id === transaction.categoryId),
+          transaction.transfer?.counterpart
+            ? wallets.find(transaction.transfer.counterpart.walletId)
+            : undefined,
         ),
       ),
   )
@@ -217,10 +221,12 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** Null while the day's year has not been read. */
   function activityOn(date: IsoDate): DayActivity | null {
     if (statusOf([dateParts(date).year]) !== 'ready') return null
-    const types = stored.value
-      .filter((transaction) => transaction.date === date)
-      .map((transaction) => transaction.type)
-    return { income: types.includes('income'), expense: types.includes('expense') }
+    const found = stored.value.filter((transaction) => transaction.date === date)
+    return {
+      income: found.some(({ type }) => type === 'income'),
+      expense: found.some(({ type }) => type === 'expense'),
+      transfer: found.some(({ transfer }) => transfer),
+    }
   }
 
   async function fetch(source: Source, scope: Scope): Promise<UserTransaction[]> {

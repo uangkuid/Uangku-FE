@@ -1,5 +1,8 @@
 import type { CategoryType } from '@/core/model'
 
+/** What the form can record, and the filter tells apart. */
+export type TransactionKind = CategoryType | 'transfer'
+
 export type TransferDirection = 'out' | 'in'
 
 /** Ties the two transactions of a transfer: one in the wallet it left, one in the wallet it reached. */
@@ -87,3 +90,31 @@ export interface TransferDraft extends Record<
 
 /** What a change can touch: the backend keeps a transfer's wallets. */
 export type TransferChanges = Pick<TransferDraft, 'amount' | 'notes' | 'date'>
+
+/** Both sides of `draft` as they are once stored. `family` tells which wallets are a family's. */
+export function recordedTransfer(
+  draft: TransferDraft,
+  family: Record<TransferDirection, boolean>,
+  recordedBy: string,
+): Transfer {
+  const { id, amount, notes, date } = draft
+  const recordedAt = new Date().toISOString()
+  const side = (direction: TransferDirection): UserTransaction => ({
+    id: draft[direction].transactionId,
+    walletId: draft[direction].walletId,
+    type: null,
+    transfer: { id, direction, counterpart: { ...draft[direction === 'out' ? 'in' : 'out'] } },
+    categoryId: TRANSFER_CATEGORY.id,
+    categoryName: TRANSFER_CATEGORY.name,
+    subCategory: null,
+    amount,
+    notes,
+    date,
+    revision: 1,
+    family: family[direction],
+    recordedBy,
+    recordedAt,
+    unverified: false,
+  })
+  return { out: side('out'), in: side('in') }
+}

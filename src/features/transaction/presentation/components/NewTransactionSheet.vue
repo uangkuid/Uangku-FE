@@ -1,7 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  useId,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconClose from '@/core/designsystem/icons/IconClose.vue'
+import IconSwap from '@/core/designsystem/icons/IconSwap.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import AmountField from '@/features/transaction/presentation/components/AmountField.vue'
 import {
@@ -23,7 +34,11 @@ import OraSplitButton from '@/core/designsystem/split-button/OraSplitButton.vue'
 import OraTextArea from '@/core/designsystem/text-area/OraTextArea.vue'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import type { CategoryType } from '@/core/model'
-import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import {
+  recordedTransfer,
+  type TransactionKind,
+  type UserTransaction,
+} from '@/features/transaction/domain/model/UserTransaction'
 import { TransactionError } from '@/features/transaction/domain/TransactionError'
 import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
 import { transactionErrorCopy } from '@/features/transaction/presentation/transactionErrorCopy'
@@ -40,6 +55,12 @@ import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { useSessionStore } from '@/core/session/sessionStore'
 
 type DateChoice = 'yesterday' | 'today' | 'pick'
+
+/** Something the form recorded, which can still be taken back. */
+interface Saved {
+  text: string
+  undo: () => Promise<void>
+}
 
 const props = defineProps<{
   /** The transaction to change; without it the form makes a new one. */
@@ -59,6 +80,8 @@ const today = deviceToday()
 const transactions = useTransactionsStore()
 /** As it was when the form opened: a change made elsewhere since then is not written over. */
 const original = props.editId ? transactions.get(props.editId) : undefined
+/** Both of its sides, when that is a transfer. */
+const originalTransfer = props.editId ? transactions.getTransfer(props.editId) : null
 
 const categoryStore = useCategoriesStore()
 void categoryStore.load()
@@ -78,9 +101,10 @@ const walletsStatus = computed(() => {
   return shared === 'loading' && !wallets.value.length ? 'loading' : 'ready'
 })
 
-const types: { value: CategoryType; label: string; glyph: string }[] = [
+const types: { value: TransactionKind; label: string; glyph: string }[] = [
   { value: 'expense', label: 'Expense', glyph: '−' },
   { value: 'income', label: 'Income', glyph: '+' },
+  { value: 'transfer', label: 'Transfer', glyph: '⇄' },
 ]
 const saveOptions = [{ value: 'another', label: 'Save & add another' }]
 
@@ -90,10 +114,11 @@ const emit = defineEmits<{ close: [] }>()
 const titleId = useId()
 const notesId = useId()
 
-const type = ref<CategoryType>(original?.type ?? 'expense')
+const type = ref<TransactionKind>(original?.transfer ? 'transfer' : (original?.type ?? 'expense'))
+const isTransfer = computed(() => type.value === 'transfer')
 const amount = ref(original?.amount ?? 0)
 /** The picked category or subcategory. */
-const category = ref(original && choiceOf(original))
+const category = ref(original && !original.transfer ? choiceOf(original) : undefined)
 // A subcategory is its user's own: the pick does not outlive the user who made it.
 const session = useSessionStore()
 watch(
@@ -111,6 +136,29 @@ const wallet = computed({
     return (known(pickedWallet.value) ?? known(props.walletId) ?? first)?.id ?? ''
   },
   set: (id) => (pickedWallet.value = id),
+})
+/** Where a transfer goes, from `wallet`: until the user picks one, the first other wallet. */
+const pickedTo = ref<string>()
+const toWallet = computed({
+  get: () => {
+    const picked = wallets.value.find((item) => item.id === pickedTo.value)
+    const others = wallets.value.filter((item) => item.id !== wallet.value)
+    return (picked ?? others.find((item) => !item.family || !personalPending.value))?.id ?? ''
+  },
+  set: (id) => (pickedTo.value = id),
+})
+function swapWallets() {
+  const [from, to] = [wallet.value, toWallet.value]
+  wallet.value = to
+  toWallet.value = from
+}
+const routeError = computed(() => {
+  // With none at all, the pickers say so.
+  if (!isTransfer.value || !wallets.value.length) return ''
+  if (wallets.value.length === 1) {
+    return walletsStatus.value === 'ready' ? 'You need two wallets that are awake to transfer' : ''
+  }
+  return wallet.value === toWallet.value ? 'Pick two different wallets' : ''
 })
 const notes = ref(original?.notes ?? '')
 
@@ -131,10 +179,23 @@ const dateOptions = computed<{ value: DateChoice; label: string }[]>(() => [
 const pickerOpen = ref(false)
 const categoriesOpen = ref(false)
 
+/** What a change leaves as it is. */
+const originalText = computed(() => {
+  if (!original) return ''
+  const nameOf = (id?: string) => (id && walletStore.find(id)?.name) || 'its wallet'
+  if (originalTransfer) {
+    const { out, in: into } = originalTransfer
+    return `Transfer from ${nameOf(out.walletId)} to ${nameOf(into.walletId)}. The type and wallets can't be changed.`
+  }
+  return `${typeName.value} in ${nameOf(original.walletId)}. The type and wallet can't be changed.`
+})
+
 const typeName = computed(() => types.find((option) => option.value === type.value)!.label)
-const categoryList = computed(() => categoryStore.ofType(type.value))
+/** A transfer has no category. */
+const categoryType = computed<CategoryType>(() => (type.value === 'income' ? 'income' : 'expense'))
+const categoryList = computed(() => categoryStore.ofType(categoryType.value))
 const choices = computed(() =>
-  gridChoices(categoryList.value, GRID_SIZE[type.value], category.value),
+  gridChoices(categoryList.value, GRID_SIZE[categoryType.value], category.value),
 )
 
 // Errors show from the first attempt to save.
@@ -153,18 +214,14 @@ watch(saving, (now) => (formStore.saving = now), { flush: 'sync' })
 onUnmounted(() => (formStore.saving = false))
 /** Why the last try to save failed. */
 const failure = ref('')
-/** The transaction just saved with "Save & add another", until the form is used again. */
-const saved = ref<UserTransaction>()
-const savedText = computed(() => {
-  const label = types.find((option) => option.value === saved.value?.type)?.label
-  return `${label} ${formatRupiah(saved.value?.amount ?? 0)} saved · encrypted on this device`
-})
-watch([type, amount, category, wallet, date, notes], () => {
+/** What was just saved with "Save & add another", until the form is used again. */
+const saved = shallowRef<Saved>()
+watch([type, amount, category, wallet, toWallet, date, notes], () => {
   saved.value = undefined
   failure.value = ''
 })
 
-function pickType(value: CategoryType) {
+function pickType(value: TransactionKind) {
   if (value === type.value) return
   type.value = value
   category.value = undefined
@@ -218,8 +275,15 @@ function choiceOf({ categoryId, categoryName, subCategory }: UserTransaction): C
   }
 }
 
-/** The new transaction's id: kept until it is saved, so that trying again never records it twice. */
-let draftId = crypto.randomUUID()
+const newIds = () => ({
+  /** Of the transaction, and of a transfer's side in the wallet it leaves. */
+  own: crypto.randomUUID(),
+  /** Of a transfer's side in the wallet it reaches. */
+  other: crypto.randomUUID(),
+  transfer: crypto.randomUUID(),
+})
+/** The draft's ids: kept until it is saved, so that trying again never records it twice. */
+let draftIds = newIds()
 /** Everything that tries to save this draft have sent. */
 const tries = new Set<string>()
 
@@ -241,32 +305,86 @@ function filledIn() {
   }
 }
 
-async function record(another: boolean) {
+/** Sends a draft. `stored` is what the backend then has, for when it does but only a retry tells. */
+async function sendDraft<Result>(
+  draft: object,
+  request: () => Promise<Result>,
+  stored: () => Result,
+): Promise<Result> {
+  const sent = JSON.stringify(draft)
+  try {
+    return await request()
+  } catch (error) {
+    const alreadySaved = error instanceof TransactionError && error.reason === 'alreadySaved'
+    if (!alreadySaved) tries.add(sent)
+    // Only an answer was lost, and nothing else was ever sent: this very draft is stored.
+    if (!alreadySaved || tries.size !== 1 || !tries.has(sent)) throw error
+    return stored()
+  }
+}
+
+const isFamilyWallet = (id: string) => walletStore.find(id)?.family ?? false
+const savedText = (label: string, saved: number) =>
+  `${label} ${formatRupiah(saved)} saved · encrypted on this device`
+
+/** Sends the form's transaction; undefined while something is missing. */
+async function recordTransaction(): Promise<Saved | undefined> {
   const form = filledIn()
   if (!form?.typeId || !wallet.value) return
-  const fields = { id: draftId, walletId: wallet.value, type: type.value, ...form.changes }
+  const label = typeName.value
+  const fields = {
+    id: draftIds.own,
+    walletId: wallet.value,
+    type: categoryType.value,
+    ...form.changes,
+  }
   const draft = { ...fields, typeId: form.typeId }
-  const sent = JSON.stringify(draft)
-  let transaction: UserTransaction
-  try {
-    transaction = await transactions.record(draft)
-  } catch (error) {
-    const stored = error instanceof TransactionError && error.reason === 'alreadySaved'
-    if (!stored) tries.add(sent)
-    // Only an answer was lost, and nothing else was ever sent: this very transaction is stored.
-    if (!stored || tries.size !== 1 || !tries.has(sent)) throw error
-    transaction = {
+  const transaction = await sendDraft<UserTransaction>(
+    draft,
+    () => transactions.record(draft),
+    () => ({
       ...fields,
       transfer: null,
       revision: 1,
-      family: walletStore.find(fields.walletId)?.family ?? false,
+      family: isFamilyWallet(fields.walletId),
       recordedBy: session.user?.id ?? '',
       recordedAt: new Date().toISOString(),
       unverified: false,
-    }
+    }),
+  )
+  return {
+    text: savedText(label, fields.amount),
+    undo: () => transactions.remove(transaction),
   }
+}
+
+async function recordTransfer(): Promise<Saved | undefined> {
+  if (!wallet.value || !toWallet.value || routeError.value) return
+  const draft = {
+    id: draftIds.transfer,
+    out: { transactionId: draftIds.own, walletId: wallet.value },
+    in: { transactionId: draftIds.other, walletId: toWallet.value },
+    amount: amount.value,
+    notes: notes.value,
+    date: date.value,
+  }
+  const family = { out: isFamilyWallet(draft.out.walletId), in: isFamilyWallet(draft.in.walletId) }
+  const transfer = await sendDraft(
+    draft,
+    () => transactions.recordTransfer(draft),
+    () => recordedTransfer(draft, family, session.user?.id ?? ''),
+  )
+  return {
+    text: savedText('Transfer', draft.amount),
+    undo: () => transactions.removeTransfer(transfer),
+  }
+}
+
+async function record(another: boolean) {
+  const recorded = await (isTransfer.value ? recordTransfer() : recordTransaction())
+  if (!recorded) return
   if (!another) return emit('close')
-  draftId = crypto.randomUUID()
+  draftIds = newIds()
   tries.clear()
   amount.value = 0
   category.value = undefined
@@ -274,7 +392,20 @@ async function record(another: boolean) {
   tried.value = false
   // After the form's own changes, which take the confirmation away.
   await nextTick()
-  saved.value = transaction
+  saved.value = recorded
+}
+
+/** Saves the changes to `original`. */
+async function change() {
+  if (original?.transfer) {
+    // The other side went out of reach since the details offered to change it.
+    if (!originalTransfer) throw new TransactionError('changed')
+    const changes = { amount: amount.value, notes: notes.value, date: date.value }
+    await transactions.updateTransfer(originalTransfer, changes)
+  } else {
+    await transactions.update(original!, filledIn()!.changes)
+  }
+  emit('close')
 }
 
 /** Runs one request at a time and shows why it failed. */
@@ -286,7 +417,7 @@ async function send(whatFailed: string, request: () => Promise<unknown>) {
   try {
     await request()
   } catch (error) {
-    failure.value = transactionErrorCopy(error, whatFailed)
+    failure.value = transactionErrorCopy(error, whatFailed, isTransfer.value)
   } finally {
     saving.value = false
   }
@@ -298,20 +429,17 @@ async function send(whatFailed: string, request: () => Promise<unknown>) {
 
 function save(another = false) {
   tried.value = true
-  const form = filledIn()
-  if (!form) return
-  if (!original) return send('save the transaction', () => record(another))
-  return send('save the changes', async () => {
-    await transactions.update(original, form.changes)
-    emit('close')
-  })
+  if (isTransfer.value ? !amount.value : !filledIn()) return
+  if (original) return send('save the changes', change)
+  const what = isTransfer.value ? 'save the transfer' : 'save the transaction'
+  return send(what, () => record(another))
 }
 
 function undo() {
-  const transaction = saved.value
-  if (!transaction) return
+  const recorded = saved.value
+  if (!recorded) return
   return send('undo it', async () => {
-    await transactions.remove(transaction)
+    await recorded.undo()
     saved.value = undefined
   })
 }
@@ -402,8 +530,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           v-if="original"
           class="rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium text-on-surface-variant"
         >
-          {{ typeName }} in {{ walletStore.find(original.walletId)?.name ?? 'its wallet' }}. The
-          type and wallet can't be changed.
+          {{ originalText }}
         </p>
         <OraButtonGroup
           v-else
@@ -430,6 +557,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         />
 
         <CategoryGrid
+          v-if="!isTransfer"
           :model-value="category?.key"
           :choices="choices"
           :status="categoryStore.status"
@@ -440,13 +568,46 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           @retry="categoryStore.load()"
         />
         <WalletPicker
-          v-if="!original"
+          v-if="!original && !isTransfer"
           v-model="wallet"
           label="Wallet"
           :wallets="wallets"
           :status="walletsStatus"
           @retry="walletStore.load()"
         />
+        <div v-else-if="!original" class="flex flex-col gap-4">
+          <WalletPicker
+            v-model="wallet"
+            label="From wallet"
+            :wallets="wallets"
+            :status="walletsStatus"
+            @retry="walletStore.load()"
+          />
+          <OraButton
+            v-if="wallet && toWallet && !routeError"
+            variant="text"
+            size="s"
+            class="-my-2 self-start"
+            @click="swapWallets"
+          >
+            <IconSwap />
+            Swap wallets
+          </OraButton>
+          <WalletPicker
+            v-model="toWallet"
+            label="To wallet"
+            :wallets="wallets"
+            :status="walletsStatus"
+            @retry="walletStore.load()"
+          />
+          <span
+            v-if="routeError"
+            role="alert"
+            class="-mt-1.5 px-3 text-[13px] leading-4.5 font-semibold text-error"
+          >
+            {{ routeError }}
+          </span>
+        </div>
 
         <div ref="dateSection" class="flex flex-col gap-2.5">
           <span class="text-title-small font-semibold">Date</span>
@@ -500,7 +661,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             @action="undo"
           >
             <template #icon><IconCheck /></template>
-            {{ savedText }}
+            {{ saved.text }}
           </OraSnackbar>
           <p
             v-if="failure"
@@ -544,6 +705,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     </OraSheet>
 
     <CategorySheet
+      v-if="!isTransfer"
       :open="categoriesOpen"
       :type-name="typeName"
       :categories="categoryList"
