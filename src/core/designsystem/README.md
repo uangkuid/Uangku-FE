@@ -177,6 +177,8 @@ and the top app bar collapses when the caller sets `scrolled`, not along with th
 
 M3 Expressive replaces the segmented buttons, the navigation drawer and the bottom app bar with the
 connected button group, the expanded navigation rail and the docked toolbar, so they are not built.
+The one exception is in `layout/`: a section with several screens lists them in `OraNavPanel` beside
+the rail, and in the modal `OraNavDrawer` where the panel does not fit.
 Also missing: the search view, the date range picker as a component (`transaction/DateRangeFilter`
 has one for the filters), submenus, the standard (non-modal) bottom and side sheets, and the other
 colors and sizes of the split button.

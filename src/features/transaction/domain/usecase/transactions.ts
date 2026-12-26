@@ -9,19 +9,24 @@ import type {
 } from '../model/UserTransaction'
 import type {
   BeforeSend,
+  OnOpened,
   SavedTransaction,
   SavedTransfer,
   TransactionRepository,
 } from '../TransactionRepository'
 
 export function getTransactionsUseCase(repository: TransactionRepository) {
-  return (from: string, to: string): Promise<UserTransaction[]> =>
-    repository.getTransactions(from, to)
+  return (from: string, to: string, onOpened?: OnOpened): Promise<UserTransaction[]> =>
+    repository.getTransactions(from, to, onOpened)
 }
 
 export function getFamilyTransactionsUseCase(repository: TransactionRepository) {
-  return (familyId: string, from: string, to: string): Promise<UserTransaction[]> =>
-    repository.getFamilyTransactions(familyId, from, to)
+  return (
+    familyId: string,
+    from: string,
+    to: string,
+    onOpened?: OnOpened,
+  ): Promise<UserTransaction[]> => repository.getFamilyTransactions(familyId, from, to, onOpened)
 }
 
 export function recordTransactionUseCase(repository: TransactionRepository) {

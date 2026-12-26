@@ -30,6 +30,7 @@ import {
 import { TransactionError } from '../domain/TransactionError'
 import type {
   BeforeSend,
+  OnOpened,
   SavedTransaction,
   SavedTransfer,
   TransactionRepository,
@@ -88,6 +89,9 @@ const UNOPENED: OpenedFields = { amount: null, notes: null }
 /** How often a write is tried while other writes to the wallet get there first. */
 const ATTEMPTS = 3
 
+/** Transactions whose fields are opened side by side: enough to keep every core busy. */
+const OPENED_AT_ONCE = 32
+
 /** Envelope contexts (`docs/api-contract.md` §3.3): a transaction's scope is its wallet. */
 const transactionContext = (
   id: string,
@@ -110,7 +114,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     private readonly family: FamilyEnvelopes,
   ) {}
 
-  async getTransactions(from: string, to: string): Promise<UserTransaction[]> {
+  async getTransactions(from: string, to: string, onOpened?: OnOpened): Promise<UserTransaction[]> {
     const owner = this.owner()
     await this.highest.restore()
     const openOwn: Open = async (envelope, context) => ({
@@ -119,7 +123,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     for (let attempt = 1; ; attempt++) {
       // What the user recorded in family wallets is read with the family's.
       const dtos = (await this.list(owner, { from, to })).filter((dto) => !dto.wallet.family_id)
-      const { found, complete } = await this.openAll(owner, dtos, openOwn)
+      const { found, complete } = await this.openAll(owner, dtos, openOwn, onOpened)
       if (complete || attempt === 2) return found
     }
   }
@@ -128,6 +132,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     familyId: string,
     from: string,
     to: string,
+    onOpened?: OnOpened,
   ): Promise<UserTransaction[]> {
     const owner = this.owner()
     await this.highest.restore()
@@ -139,8 +144,11 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       if (!dtos.length) return []
       for (const { wallet } of dtos) this.families.set(wallet.id, familyId)
       const key = await this.family.key(owner, familyId, dtos[0]!.wallet.key_version)
-      const { found, complete } = await this.openAll(owner, dtos, (envelope, context) =>
-        this.family.open(owner, key, envelope, context),
+      const { found, complete } = await this.openAll(
+        owner,
+        dtos,
+        (envelope, context) => this.family.open(owner, key, envelope, context),
+        onOpened,
       )
       // A rotation can commit between two pages, or between the list and the key. Neither version
       // opens the other's envelopes, so the list is then read once more.
@@ -478,8 +486,26 @@ export class TransactionRepositoryImpl implements TransactionRepository {
    * back unopened, and the list is not `complete`. Reading once more tells that from a server that
    * keeps serving an old one.
    */
-  private async openAll(owner: Owner, dtos: TransactionDto[], openEnvelope: Open) {
-    const opened = await Promise.all(dtos.map((dto) => this.openFields(dto, openEnvelope)))
+  private async openAll(
+    owner: Owner,
+    dtos: TransactionDto[],
+    openEnvelope: Open,
+    onOpened?: OnOpened,
+  ) {
+    let next = 0
+    let done = 0
+    const opened: OpenedFields[] = []
+    onOpened?.(done, dtos.length)
+    // All at once they would all be done at the end, and `onOpened` had nothing to tell before.
+    const openNext = async () => {
+      while (next < dtos.length) {
+        checkOwner(owner)
+        const index = next++
+        opened[index] = await this.openFields(dtos[index]!, openEnvelope)
+        onOpened?.(++done, dtos.length)
+      }
+    }
+    await Promise.all(Array.from({ length: OPENED_AT_ONCE }, openNext))
     // Another account's revisions are not these.
     checkOwner(owner)
     // What opened is signed for its revision.

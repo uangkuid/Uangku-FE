@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import OraBottomNav from '@/core/layout/OraBottomNav.vue'
+import OraNavPanel from '@/core/layout/OraNavPanel.vue'
 import OraNavRail from '@/core/layout/OraNavRail.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 
@@ -14,12 +15,15 @@ const isPhone = useIsPhone()
 </script>
 
 <!--
-  The app chrome of a signed-in screen: the navigation rail beside the screen's `main`, or on a phone
-  the bottom navigation under it.
+  The app chrome of a signed-in screen: the navigation rail, and the panel of a section that has
+  one, beside the screen's `main`, or on a phone the bottom navigation under it.
 -->
 <template>
   <div class="flex min-h-dvh max-sm:flex-col" :class="isPhone && !bare && 'pb-20'">
-    <OraNavRail v-if="!isPhone" />
+    <template v-if="!isPhone">
+      <OraNavRail />
+      <OraNavPanel />
+    </template>
     <slot />
     <OraBottomNav v-if="isPhone && !bare" :no-fab="noFab" />
   </div>

@@ -23,15 +23,23 @@ export type SavedTransfer = Record<TransferDirection, SavedTransaction>
  */
 export type BeforeSend = () => Promise<void>
 
+/** Told how many of the transactions read so far are open: that takes much longer than reading them. */
+export type OnOpened = (opened: number, total: number) => void
+
 /** Writes seal to the family's key when the wallet is a family's. They fail with `TransactionError` or the request's own error. */
 export interface TransactionRepository {
   /** What the user recorded in personal wallets from `from` to `to`, both days included, the latest first. */
-  getTransactions(from: string, to: string): Promise<UserTransaction[]>
+  getTransactions(from: string, to: string, onOpened?: OnOpened): Promise<UserTransaction[]>
 
   /**
    * The same days in the wallets of the user's family that they were added to, whoever recorded it.
    */
-  getFamilyTransactions(familyId: string, from: string, to: string): Promise<UserTransaction[]>
+  getFamilyTransactions(
+    familyId: string,
+    from: string,
+    to: string,
+    onOpened?: OnOpened,
+  ): Promise<UserTransaction[]>
 
   record(draft: TransactionDraft, beforeSend?: BeforeSend): Promise<SavedTransaction>
 

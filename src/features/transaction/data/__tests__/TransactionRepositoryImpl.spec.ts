@@ -182,6 +182,17 @@ const refuse = (status: number, data: unknown, message = 'No') => ({
 })
 
 describe('reading', () => {
+  it('opens a long list part by part, in its order, and tells how far it has come', async () => {
+    const ids = Array.from({ length: 80 }, (_, index) => `t${index}`)
+    backend(ids.map((id, index) => dto(id, field(id, 'amount', String(index + 1)), null)))
+    const onOpened = vi.fn<(opened: number, total: number) => void>()
+    const found = await repository.getTransactions('2026-01-01', '2026-12-31', onOpened)
+    expect(found.map(({ id, amount }) => [id, amount])).toEqual(
+      ids.map((id, index) => [id, index + 1]),
+    )
+    expect(onOpened.mock.calls).toEqual(Array.from({ length: 81 }, (_, index) => [index, 80]))
+  })
+
   it('reads every page of the days asked for and opens each one', async () => {
     const many = Array.from({ length: 101 }, (_, index) => {
       const id = `t${index}`

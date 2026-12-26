@@ -1,4 +1,4 @@
-import { onScopeDispose, ref } from 'vue'
+import { useMediaQuery } from './useMediaQuery'
 
 /** The widths Tailwind's `max-sm:` covers, so that a script and its classes agree. */
 const PHONE = '(width < 40rem)'
@@ -9,12 +9,5 @@ const PHONE = '(width < 40rem)'
  */
 export function useIsPhone() {
   // Absent in jsdom, which therefore gets the wide layout.
-  const query = window.matchMedia?.(PHONE)
-  const isPhone = ref(query?.matches ?? false)
-
-  const update = (event: MediaQueryListEvent) => (isPhone.value = event.matches)
-  query?.addEventListener('change', update)
-  onScopeDispose(() => query?.removeEventListener('change', update))
-
-  return isPhone
+  return useMediaQuery(PHONE)
 }
