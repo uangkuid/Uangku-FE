@@ -21,7 +21,7 @@ test('creates a family, saves its kit and lands on the Family screen', async ({ 
   await expect(page.getByRole('heading', { name: 'Your Family Emergency Kit' })).toBeVisible()
   await page.getByRole('button', { name: 'Show Family Secret Key' }).click()
   const secretKey = await page.getByRole('textbox', { name: 'Your Family Secret Key' }).inputValue()
-  expect(secretKey).toMatch(/^UANGKU-/)
+  expect(secretKey).toMatch(/^ORATA-/)
   expect(JSON.stringify(sent)).not.toContain(secretKey)
 
   // The kit holds the user until they confirm it is stored.

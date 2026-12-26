@@ -38,7 +38,7 @@ test('creates an account, saves the Emergency Kit and opens home unlocked', asyn
   // The server got derived keys and encrypted values, never the password or the Secret Key.
   await page.getByRole('button', { name: 'Show Secret Key' }).click()
   const secretKey = await page.getByRole('textbox', { name: 'Your Secret Key' }).inputValue()
-  expect(secretKey).toMatch(/^UANGKU-[A-Z0-9]{6}-[A-Z0-9]{6}(-[A-Z0-9]{5}){3}$/)
+  expect(secretKey).toMatch(/^ORATA-[A-Z0-9]{6}-[A-Z0-9]{6}(-[A-Z0-9]{5}){3}$/)
   const [sent] = backend.registrations
   expect(sent).toMatchObject({ name: NEW_USER.name, email: NEW_USER.email, iterations: 600000 })
   expect(sent!.sign_public_key).toEqual(expect.any(String))

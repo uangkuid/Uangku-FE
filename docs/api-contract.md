@@ -298,9 +298,10 @@ authKey   = base64( HKDF-SHA256(ikm = unlockKey, info = "uangku-auth-v1", 32 byt
   dengan `dataKey` 32 byte acak per field dan konteks `uangku-env-v3|table|record|field|scope|revision`
   sebagai AAD, `ek` adalah `dataKey` yang dienkripsi RSA-OAEP, dan `sig` adalah tanda tangan ECDSA
   penulis (`kid`) atas konteks, `kid`, `ek`, dan `ct`. Envelope v2 ditolak.
-- Secret Key berformat `UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`, atau sama dengan prefix `ORATA-` (lihat
-  `Uangku-BE/docs/encryption.md` §1). Keduanya diterima; prefix ikut menjadi kunci, jadi tidak boleh ditulis ulang. Key `ORATA-` butuh
-  `@uangku/core-crypto` `0.0.1-snapshot.7.1` atau lebih baru.
+- Secret Key berformat `ORATA-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`; key yang dibuat sebelum nama Orata berawalan
+  `UANGKU-` (lihat `Uangku-BE/docs/encryption.md` §1). Keduanya diterima; prefix ikut menjadi kunci, jadi tidak boleh
+  ditulis ulang. Membaca `ORATA-` butuh `@uangku/core-crypto` `0.0.1-snapshot.7.1` atau lebih baru, dan key baru
+  berawalan `ORATA-` sejak `0.0.1-snapshot.8.1`.
 
 ### 3.3 Field yang dienkripsi
 

@@ -141,7 +141,7 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
   }, 60_000)
 
   it('invites by QR, and the invited person opens the family at once', async () => {
-    expect(secretKey).toMatch(/^UANGKU-/)
+    expect(secretKey).toMatch(/^ORATA-/)
     // 10 seconds into a code's 30.
     const boundary = Math.ceil(Date.now() / 30_000) * 30_000
     const { qrFrame, code, validUntil } = await invite(secretKey, boundary + 10_000)
@@ -211,7 +211,7 @@ describe('a family on two devices', { timeout: 120_000 }, () => {
     await utamiJoins()
     const result = await keys.rotateFamilyKey(familyId, [utami.id], { changeSecretKey: true })
     expect(result).toMatchObject({ keyVersion: 2, rotatedAgain: false })
-    expect(result.newSecretKey).toMatch(/^UANGKU-/)
+    expect(result.newSecretKey).toMatch(/^ORATA-/)
     const former = await keys.checkSecretKey(familyId, secretKey).catch((e) => e)
     expect((former as FamilyKeyError).failure).toEqual({ reason: 'wrongSecretKey' })
     await expect(keys.checkSecretKey(familyId, result.newSecretKey!)).resolves.toBeUndefined()
