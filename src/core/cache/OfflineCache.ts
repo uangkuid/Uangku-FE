@@ -146,8 +146,8 @@ export class OfflineCache {
 
   /**
    * Keeps what `make` returns; with `replacing`, only in the place of that sealed copy. It starts over
-   * for as long as another tab was first: giving up would lose the change, and since each time a tab
-   * got its own write through, they cannot hold each other up.
+   * for as long as another tab was first: giving up would lose the change. Tabs that never stopped
+   * writing could keep it waiting, but they write only now and then.
    */
   private async keep(
     owner: Owner,
