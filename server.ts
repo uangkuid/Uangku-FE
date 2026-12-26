@@ -11,6 +11,7 @@ const mimeTypes: Record<string, string> = {
   '.js': 'application/javascript',
   '.css': 'text/css',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -28,6 +29,23 @@ const indexFile = Bun.file(indexPath)
 if (!(await indexFile.exists())) {
   throw new Error('dist/index.html not found. Run bun run build first.')
 }
+
+// The build writes the policy in index.html. As a header it can also forbid framing the app
+// (docs/security-headers.md).
+const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(
+  await indexFile.text(),
+)?.[1]
+
+if (!policy) {
+  throw new Error('dist/index.html has no Content-Security-Policy.')
+}
+
+const securityHeaders = {
+  'Content-Security-Policy': `${policy}; frame-ancestors 'none'`,
+}
+
+// Files that name the current version, which a browser must ask for every time.
+const uncached = new Set(['index.html', 'sw.js'])
 
 const server = Bun.serve({
   port,
@@ -76,9 +94,10 @@ const server = Bun.serve({
 
         return new Response(req.method === 'HEAD' ? null : file, {
           headers: {
+            ...securityHeaders,
             'Content-Type':
               mimeTypes[extname(filePath)] || 'application/octet-stream',
-            'Cache-Control': relativePath === 'index.html'
+            'Cache-Control': uncached.has(relativePath)
               ? 'no-cache'
               : relativePath.startsWith('assets/')
                 ? 'public, max-age=31536000, immutable'
@@ -97,6 +116,7 @@ const server = Bun.serve({
     ) {
       return new Response(req.method === 'HEAD' ? null : indexFile, {
         headers: {
+          ...securityHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-cache',
         },

@@ -1,0 +1,263 @@
+# Plan: offline mode (PWA)
+
+Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 selesai**. Dasar:
+`docs/api-contract.md` §2, §3.5, §4.10, §4.11, §5.5; kode `features/auth`, `transaction`, `wallet`;
+backend `UserSessionServiceImplement`; core lib `docs/handover-core-database-cache.md`.
+
+## 1. Tujuan
+
+Di perangkat yang sudah pernah login, saat koneksi mati atau putus-putus, user tetap bisa:
+
+1. membuka app dan **unlock** dengan password;
+2. melihat wallet, saldo, dan transaksi terakhir yang tersimpan;
+3. **mencatat transaksi**, yang diberi label **"Not synced"** sampai diterima server.
+
+Saat koneksi kembali, transaksi itu terkirim sendiri, tepat satu kali, dan saldonya benar.
+
+**Di luar scope versi pertama:** login pertama kali di perangkat baru, mengubah atau menghapus transaksi
+yang sudah ada di server, membuat wallet, aksi family, dan ganti profil. Semuanya tetap butuh koneksi.
+
+## 2. Kondisi sekarang
+
+| Bagian | Sekarang | Yang kurang |
+| --- | --- | --- |
+| PWA | Ada `manifest.webmanifest` dan ikon | Tidak ada service worker, jadi app tidak terbuka tanpa koneksi |
+| Font | Dari Google Fonts | Tidak dijamin ada saat offline |
+| Buka app | `authGuard` menunggu `refresh-token`; gagal = `signedOut` | Perlu jalur "server tidak terjangkau, tapi perangkat dikenal" |
+| Unlock | Selalu login penuh ke server (`/auth/salt`, `/auth/login`) | Data untuk unlock lokal tidak disimpan |
+| Data | Hanya di memori | Tidak ada cache |
+| Simpan transaksi | Harus dijawab server; `fetch` tanpa timeout | Tidak ada antrean, dan koneksi buruk bisa membuat form menggantung |
+
+Yang sudah menguntungkan kita:
+
+- **Unlock lokal tidak butuh crypto baru.** `prepareLogin` dan `completeLogin` berjalan di perangkat. Yang
+  dari server hanya `salt`, `iterations`, dua private key terbungkus, dan dua public key.
+- **Enkripsi cache sudah ada** di `@uangku/core-crypto`: `createCacheKey`, `openCacheKey`,
+  `sealCacheChunk`, `openCacheChunk`.
+- **Kirim ulang sudah aman dari duplikat.** ID transaksi dibuat di perangkat, dan ID yang sudah dipakai
+  ditolak server (`alreadySaved`).
+- **Saldo dihitung dari snapshot terbaru saat mengirim** (`withBalances`), jadi antrean cukup menyimpan isi
+  form. Server menerima tanggal transaksi yang sudah lewat.
+
+## 3. Keputusan (disetujui 26 Des 2026)
+
+| # | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| 1 | Di perangkat mana offline aktif? | Hanya perangkat yang dipercaya: checkbox "Remember Secret Key" menjadi **"Trust this device"**, yang mengingat Secret Key **dan** mengaktifkan offline |
+| 2 | Wallet apa yang bisa dipakai offline? | **Personal dulu**, termasuk transfer antar wallet personal. Family di fase 5 |
+| 3 | Sign out saat ada yang belum sync? | Peringatan berisi jumlahnya: "Sync now" atau "Sign out and delete". Tanpa pilihan user, tidak ada yang dihapus |
+| 4 | Berapa lama boleh offline? | Unlock offline sampai **30 hari** sejak terakhir terhubung. Setelah itu wajib online, tetapi antrean tidak dihapus |
+| 5 | Backend memberi toleransi refresh token (§4)? | **Ya, sebelum rilis** |
+
+**Konsekuensi keputusan 1.** Saat ini menebak password harus lewat server, yang membatasi 10 percobaan per
+menit. Dengan offline, orang yang menguasai perangkat dan penyimpanan browsernya bisa menebak password
+tanpa batas itu, karena Secret Key juga tersimpan di sana. Penahannya tinggal kekuatan password dan
+PBKDF2 600.000 iterasi. Ini wajar untuk perangkat milik sendiri, tidak untuk komputer bersama, sehingga
+harus dipilih user secara sadar.
+
+## 4. Prasyarat backend: refresh token di koneksi buruk
+
+Ini masalah yang **sudah ada sekarang** dan akan lebih sering muncul di koneksi tidak stabil:
+
+1. App meminta refresh. Server merotasi token, tetapi jawabannya hilang di jalan.
+2. Browser masih memegang cookie lama dan mengirimnya lagi.
+3. `rotateSession` menganggapnya pencurian dan mencabut **semua** sesi user, termasuk di HP.
+
+FE tidak bisa mencegahnya, karena tidak tahu apakah refresh yang gagal sempat diproses. Usulan ke BE: token
+yang baru dirotasi masih diterima dalam waktu singkat (misalnya 60 detik) dan menghasilkan sesi pengganti
+yang sah. Sesudah itu, deteksi pencurian tetap seperti sekarang. Detailnya perlu ditinjau dari sisi
+keamanan BE.
+
+Tanpa perubahan ini offline tetap berfungsi dan antrean tidak hilang, tetapi user bisa sering diminta
+login ulang.
+
+## 5. Rancangan
+
+Padanan Android: service worker ≈ APK yang terpasang, IndexedDB ≈ Room, outbox ≈ tabel antrean yang
+diproses WorkManager.
+
+**Perbedaan penting:** di web tidak ada WorkManager yang cocok untuk ini. Kunci hanya ada di memori selama
+app terbuka dan ter-unlock, dan Background Sync tidak didukung semua browser. Jadi **sync hanya berjalan
+saat app terbuka dan sudah di-unlock**. UI tidak boleh menjanjikan sync di latar belakang.
+
+### 5.1 Service worker
+
+- `vite-plugin-pwa` (2.0.0 mendukung Vite 8), mode `generateSW`, memakai manifest yang ada. Registrasi lewat
+  modul, bukan script inline, supaya lolos CSP.
+- Precache file hasil build dan `index.html` sebagai fallback navigasi. **`/api` tidak pernah di-cache**:
+  data hanya disimpan lewat cache terenkripsi di §5.3.
+- Versi baru ditawarkan dengan "Update available · Reload", tidak pernah reload sendiri saat form terbuka.
+- Font Poppins dan Montserrat dipindah ke file sendiri. Google Fonts lalu dihapus dari CSP.
+- CSP: tambah `worker-src 'self'`. `server.ts`: `sw.js` dengan `no-cache`, dan MIME `.webmanifest`.
+
+### 5.2 Unlock offline
+
+- Setelah login online di perangkat terpercaya, simpan **vault**: user ID, email, profil yang dibutuhkan
+  layar, `salt`, `iterations`, private key terbungkus, public key, dan waktu terakhir terhubung. Password,
+  access token, dan kunci terbuka tidak pernah disimpan.
+- Aturan saat app dibuka:
+
+| Jawaban `refresh-token` | Yang terjadi |
+| --- | --- |
+| Berhasil | Unlock seperti sekarang |
+| Tidak terjangkau, 5xx, atau lebih dari ±5 detik | Ada vault: layar unlock dengan keterangan offline, lalu buka secara lokal. Tidak ada vault: pesan seperti sekarang |
+| 401 atau akun diblokir | Login online. Vault tidak dipakai, antrean tetap ada |
+
+- Refresh yang lambat **tidak dibatalkan** (kontrak §2.3). UI hanya berhenti menunggunya, dan jawaban yang
+  datang belakangan tidak boleh mengunci lagi sesi yang sudah terbuka.
+- `sessionStore` mendapat penanda koneksi yang terpisah dari `status`. Sesi offline tetap `unlocked` tanpa
+  access token; request pertama setelah online memicu refresh lewat jalur 401 yang sudah ada.
+- Password salah secara lokal menghasilkan `INTEGRITY_CHECK_FAILURE`. Di jalur ini artinya "password atau
+  Secret Key salah", bukan "keys couldn't be opened" seperti pemetaan sekarang.
+- Kalau password diganti di perangkat lain, password lama masih membuka data lokal sampai perangkat ini
+  terhubung. Ini batas yang melekat pada unlock offline.
+
+### 5.3 Cache baca
+
+- Database IndexedDB `uangku-offline`, dipisah per user. Isinya disegel dengan cache key: wallet dan saldo,
+  transaksi tahun ini dan tahun lalu, kategori (dengan `typeId`), subkategori yang pernah dibuka, dan
+  tanggal gajian.
+- Segel cache tidak mengikat identitas, jadi setiap isi memuat `{ userId, key, version }` dan dicek setelah
+  dibuka. Tidak cocok berarti dibuang.
+- Saat online, tampilkan cache dulu lalu perbarui dari server. Saat offline, cache tampil dengan "Last
+  updated …". Tahun yang tidak tersimpan mengatakan demikian, bukan tampil kosong seolah tanpa transaksi.
+- Revisi tertinggi ikut disimpan supaya perlindungan rollback bertahan setelah reload.
+- Dibuat di balik interface. `core_database` dari core lib masih usulan, jadi kita tidak menunggunya, dan
+  bisa berpindah nanti.
+
+### 5.4 Outbox (antrean)
+
+| Field | Isi |
+| --- | --- |
+| `id`, `userId`, `createdAt` | Metadata. `id` sama dengan ID transaksi atau transfer |
+| `state` | `pending`, `sending`, `failed` |
+| `attempted` | Pernah dikirim tanpa jawaban yang pasti |
+| `sealed` | Isi form (`TransactionDraft` atau `TransferDraft`), terenkripsi |
+
+- **Isi disegel dengan `seal()` ke kunci milik user, bukan cache key.** Cache key terikat pada password,
+  sehingga ganti password di HP akan membuat antrean di web tidak terbaca. Pasangan kunci user tetap sama
+  setelah ganti password. Lupa password mengganti kunci dan membuat antrean hilang, sama seperti data lain.
+- **Simpan dulu, baru kirim.** Transaksi masuk outbox sebelum request, sehingga tab yang tertutup di tengah
+  jalan tidak menghilangkannya. Kalau perangkat menolak menyimpan (kuota penuh, private window), form
+  mengatakannya dan tidak pernah menampilkan "saved".
+- Yang disimpan adalah isi form, **bukan request jadi**: saldo dan snapshot baru dihitung saat mengirim.
+
+Proses sync:
+
+1. Pemicu: setelah unlock, event `online`, app kembali terlihat, request lain berhasil, tombol "Sync now",
+   dan percobaan ulang berjeda makin panjang. `navigator.onLine` hanya petunjuk; hasil request yang
+   menentukan.
+2. Satu tab saja yang mengirim (Web Lock per user), berurutan, memakai `record` dan `recordTransfer` yang
+   ada.
+3. Hasil:
+
+| Hasil | Tindakan |
+| --- | --- |
+| Berhasil | Hapus dari outbox, perbarui daftar dan saldo |
+| `alreadySaved` | Dianggap berhasil, lalu baca ulang daftar dan saldo |
+| Tidak terjangkau, timeout, 5xx, 429, `busy` | Tetap `pending`, coba lagi nanti (`Retry-After` dihormati) |
+| 401 | Berhenti dan minta login. Antrean tetap ada |
+| Ditolak permanen (403, wallet hilang atau diajukan hapus, 400 lain) | `failed`: user memilih wallet lain, mencoba lagi, atau menghapus. Tidak pernah dibuang diam-diam |
+
+4. Satu entri yang `failed` tidak menahan entri lain.
+
+**Ubah dan hapus yang belum sync:** boleh selama `attempted` masih false. Setelah pernah dikirim, server
+mungkin sudah menyimpannya, jadi entri dikunci sampai statusnya pasti. Memilih wallet lain untuk entri
+`failed` membuat ID baru.
+
+**Timeout:** `sendRequest` mendapat batas 30 detik (upload 2 menit), kecuali refresh, register, dan logout. Penulisan yang timeout dianggap belum
+pasti dan aman dikirim ulang.
+
+### 5.5 Tampilan
+
+- **Baris transaksi:** tag **"Not synced"**, atau **"Couldn't sync"** dengan warna error. Muncul di Home,
+  Transactions, halaman wallet, laporan, dan detail, karena semuanya memakai `TransactionEntry`.
+- **Saldo dan total** ikut menghitung yang belum sync: saldo server ditambah antrean, dengan keterangan
+  "Includes 2 not synced".
+- **Banner global:** "You're offline. New transactions are saved on this device." Saat sync: "Syncing 3
+  transactions…".
+- **Form:** "Saved on this device · syncs when you're back online". Wallet yang tidak bisa dipakai offline
+  dinonaktifkan dengan alasannya.
+- **My Account:** jumlah yang belum sync, "Sync now", dan sakelar offline.
+- Aksi yang butuh koneksi dinonaktifkan dengan penjelasan. Copy tidak boleh memakai "zero-knowledge" atau
+  "all data is encrypted" (aturan `CLAUDE.md`).
+- Desainnya belum ada di FigCraft. Usulan: mulai dari `OraTag` dan `OraBanner` yang tersedia.
+
+### 5.6 Siklus data lokal
+
+| Peristiwa | Vault dan cache | Outbox |
+| --- | --- | --- |
+| Reload atau terkunci | Tetap | Tetap |
+| Sesi habis (401) | Tetap, terkunci | Tetap |
+| Sign out oleh user | Dihapus | Dihapus hanya setelah konfirmasi |
+| Akun lain login | Milik akun lama dihapus | Tetap, tidak terlihat akun lain |
+| Password diganti | Dibuat ulang | Tetap terbaca |
+| Offline dimatikan | Dihapus | Harus kosong dulu |
+
+App meminta `navigator.storage.persist()` saat offline diaktifkan. Browser tetap bisa menghapus data situs,
+terutama Safari untuk situs yang tidak dipasang ke Home Screen, jadi UI menyarankan pemasangan dan
+mengingatkan kalau ada antrean yang sudah lama.
+
+## 6. Fase
+
+Setiap fase satu PR, dan app tetap utuh di antaranya.
+
+**Fase 1: app terbuka tanpa koneksi.** Service worker, prompt update, font lokal, CSP, `server.ts`, timeout
+request, penanda koneksi, banner offline.
+_Selesai bila:_ build yang pernah dibuka bisa dimuat ulang tanpa jaringan sampai layar login.
+
+Catatan hasil (selesai):
+
+- Registrasi memakai `workbox-window` di `src/app/serviceWorker.ts`, bukan modul virtual plugin: modul itu
+  ikut me-reload tab lain, padahal di sana bisa ada form yang terisi. Tab lain hanya ditawari update.
+- Batas request 30 detik, bukan 15: daftar transaksi yang besar di koneksi lambat bisa butuh lebih lama.
+  Jawaban yang terputus di tengah dianggap tidak ada jawaban.
+- Selama server tidak terjangkau, app bertanya ulang tiap 15 detik (`watchConnection`).
+- Banner baru bilang "Reconnect to see the latest and save changes". Janji menyimpan di perangkat menunggu
+  fase 4.
+- `jspdf` dan pendukungnya tidak ikut disimpan, karena Kit hanya dibuat setelah request ke server.
+- Diuji di Chromium (e2e, dan alur update dengan dua tab lewat `server.ts`). Firefox dan Safari hanya
+  lewat CI, tanpa reload offline. HP fisik belum diuji.
+
+**Fase 2: unlock offline.** Vault, "Trust this device", aturan §5.2, sign out membersihkan vault.
+_Selesai bila:_ reload tanpa jaringan lalu password yang benar membuka app, dan yang salah ditolak.
+
+**Fase 3: cache baca.** `uangku-offline`, cache untuk wallet, transaksi, kategori, dan tanggal gajian.
+_Selesai bila:_ Home, Transactions, dan halaman wallet tampil benar setelah reload tanpa jaringan.
+
+**Fase 4: outbox dan label.** Antrean, sync, tag, saldo gabungan, ubah dan hapus yang belum sync, peringatan
+sign out.
+_Selesai bila:_ transaksi yang dicatat offline bertahan setelah reload, tersimpan tepat satu kali saat
+online, dan saldonya sama dengan perhitungan server.
+
+**Fase 5: wallet family.** Setelah fase 4 stabil. Tambahannya: rotasi kunci (423 dan 409 `key_version`),
+penulis yang belum diverifikasi, dan user yang dikeluarkan saat offline.
+
+Fase 2 sampai 4 sebaiknya dirilis bersama di balik satu flag, karena unlock offline tanpa data dan input
+belum berguna. Perubahan BE (§4) bisa dikerjakan paralel dan harus aktif sebelum flag dibuka.
+
+## 7. Pengujian
+
+- **Unit:** vault, pengikatan identitas cache, transisi outbox, dan setiap baris tabel hasil sync.
+- **Library asli:** unlock dari vault, password salah, dan antrean yang tetap terbaca setelah ganti password.
+- **E2E (hasil build):** `offline.spec.ts` memakai `context.setOffline(true)`: unlock, catat, reload, online,
+  lalu cek satu transaksi dan saldonya. Spec lama memblokir service worker supaya mock API tidak terganggu.
+- **Kasus wajib:** jawaban POST hilang setelah server menyimpan, dua tab sync bersamaan, saldo diubah
+  perangkat lain selama offline, sesi habis dengan antrean terisi, akun berganti, penyimpanan penuh.
+- **Manual:** Android Chrome dan iOS Safari yang terpasang ke Home Screen, dengan mode pesawat dan koneksi
+  lambat.
+
+## 8. Risiko
+
+| Risiko | Penanganan |
+| --- | --- |
+| Refresh hilang mencabut semua sesi | Perubahan BE §4 |
+| Password ditebak dari perangkat curian | Hanya perangkat terpercaya, KDF kuat, batas 30 hari. Batas hari hanya aturan di app, bukan penahan bagi yang menguasai penyimpanan |
+| Browser menghapus antrean | `persist()`, saran pemasangan, jumlah antrean selalu terlihat |
+| Service worker menyajikan versi lama | Prompt update, `sw.js` tanpa cache, versi skema IndexedDB |
+| Saldo lokal berbeda dengan perangkat lain | Diberi keterangan, dan dihitung ulang dari snapshot terbaru saat sync |
+
+`server.ts` sebelumnya tidak mengirim header CSP dengan `frame-ancestors`; sudah diperbaiki di fase 1.
+
+Perbarui `CLAUDE.md`, `docs/api-contract.md` §2 dan §3.5, serta `docs/security-headers.md` di PR yang
+mengubah perilakunya.

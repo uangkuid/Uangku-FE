@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../ApiError'
-import { sendRequest } from '../http'
+import { connection, reportAnswer, reportDevice } from '../connection'
+import { REQUEST_TIMEOUT_MS, sendRequest } from '../http'
 import { envelope, headersOf, stubFetch } from './fakeFetch'
 
 afterEach(() => {
+  vi.useRealTimers()
+  reportAnswer()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -95,5 +98,54 @@ describe('sendRequest', () => {
 
     expect(error.status).toBe(0)
     expect(error.isNetworkError).toBe(true)
+    expect(connection.value).toBe('unreachable')
+  })
+
+  /** A `fetch` that only ends when it is aborted. */
+  const hang = () =>
+    vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+        }),
+    )
+
+  it('gives up on an answer that does not come', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', hang())
+
+    const failed = failure(sendRequest('/wallet'))
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+
+    expect((await failed).status).toBe(0)
+  })
+
+  it('waits as long as it takes when told to', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', hang())
+    const settled = vi.fn<() => void>()
+
+    void sendRequest('/auth/refresh-token', { timeout: null }).catch(settled)
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS * 10)
+
+    expect(settled).not.toHaveBeenCalled()
+  })
+
+  it('takes an answer that breaks off for none, whatever its status', async () => {
+    const broken = () =>
+      new ReadableStream({ start: (controller) => controller.error(new TypeError('broken')) })
+    vi.stubGlobal('fetch', async () => new Response(broken(), { status: 400 }))
+
+    expect((await failure(sendRequest('/transaction'))).status).toBe(0)
+  })
+
+  it('counts any answer as a connection, even when the device says it has none', async () => {
+    reportDevice(false)
+    expect(connection.value).toBe('offline')
+    stubFetch(() => ({ status: 500, body: envelope(null, 500) }))
+
+    await failure(sendRequest('/wallet'))
+
+    expect(connection.value).toBe('online')
   })
 })

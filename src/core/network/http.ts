@@ -1,4 +1,5 @@
 import { ApiError } from './ApiError'
+import { reportAnswer, reportNoAnswer } from './connection'
 
 /** Every API response wraps its payload in this envelope (`docs/api-contract.md` §1.3). */
 export interface Envelope<T> {
@@ -19,7 +20,17 @@ export interface RequestOptions {
   /** JSON-encoded, except a `FormData`, which is sent as `multipart/form-data`. */
   body?: unknown
   headers?: Record<string, string>
+  /**
+   * How long to wait for the whole answer, in milliseconds. Null waits for as long as it takes: for
+   * the requests that change the session's cookie, whose answer must not be missed.
+   */
+  timeout?: number | null
 }
+
+/** On a bad connection a request may otherwise never end. */
+export const REQUEST_TIMEOUT_MS = 30_000
+/** An upload takes as long as the file is large. */
+export const UPLOAD_TIMEOUT_MS = 120_000
 
 /** Makes the server keep the refresh token in an HttpOnly cookie instead of the body. */
 export const WEB_CLIENT_HEADERS = { 'X-Client-Type': 'web' } as const
@@ -43,10 +54,13 @@ export function apiUrl(path: string): string {
  *
  * It fails when the HTTP status is not 2xx or the envelope's `status` is 400 or more (§1.4). An
  * envelope `status` of 500 on HTTP 200 is a server error the backend did not catch.
+ *
+ * An answer that does not arrive in time, or not whole, is no answer (status 0): the server may have
+ * done what was asked all the same.
  */
 export async function sendRequest<T>(
   path: string,
-  { method = 'GET', body, headers = {} }: RequestOptions = {},
+  { method = 'GET', body, headers = {}, timeout }: RequestOptions = {},
 ): Promise<Envelope<T>> {
   const init: RequestInit = {
     method,
@@ -61,14 +75,29 @@ export async function sendRequest<T>(
     init.headers = { ...init.headers, 'Content-Type': 'application/json' }
   }
 
+  const limit =
+    timeout === undefined
+      ? body instanceof FormData
+        ? UPLOAD_TIMEOUT_MS
+        : REQUEST_TIMEOUT_MS
+      : timeout
+  const controller = new AbortController()
+  const timer = limit === null ? undefined : setTimeout(() => controller.abort(), limit)
+  init.signal = controller.signal
+
   let response: Response
+  let payload: unknown
   try {
     response = await fetch(apiUrl(path), init)
+    payload = await readJson(response)
   } catch {
+    reportNoAnswer()
     throw new ApiError(0, 'Network error')
+  } finally {
+    clearTimeout(timer)
   }
+  reportAnswer()
 
-  const payload = await readJson(response)
   const envelope = isEnvelope(payload) ? (payload as Envelope<T>) : null
   // A 429 carries Laravel's own `{ message }`, not the envelope.
   const message =
@@ -88,9 +117,11 @@ export async function sendRequest<T>(
   return envelope
 }
 
+/** Null for a body that is not JSON. Fails when the connection broke before all of it arrived. */
 async function readJson(response: Response): Promise<unknown> {
+  const text = await response.text()
   try {
-    return await response.json()
+    return JSON.parse(text)
   } catch {
     return null
   }

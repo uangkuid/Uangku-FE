@@ -34,6 +34,7 @@ async function runRefresh(): Promise<RefreshResult> {
     const { data } = await sendRequest<{ token: string }>('/auth/refresh-token', {
       method: 'POST',
       headers: WEB_CLIENT_HEADERS,
+      timeout: null,
     })
     const owner = subjectOf(data.token)
     if (session.user && owner && owner !== session.user.id) {
