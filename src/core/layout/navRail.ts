@@ -5,5 +5,8 @@ import { defineStore } from 'pinia'
 export const useNavRailStore = defineStore('navRail', () => {
   const expanded = ref(false)
 
-  return { expanded }
+  /** Whether the panel with the section's screens is open beside it (`navPanels`). */
+  const panelOpen = ref(true)
+
+  return { expanded, panelOpen }
 })

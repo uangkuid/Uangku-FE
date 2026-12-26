@@ -71,6 +71,17 @@ const routes: RouteRecordRaw[] = [
     meta: { section: 'report' },
   },
   {
+    path: '/report/ledger/:account?',
+    name: 'ledger',
+    component: () => import('@/features/ledger/presentation/pages/GeneralLedgerPage.vue'),
+    props: ({ params, query }) => ({
+      account: params.account || undefined,
+      book: query.book === 'family' ? 'family' : 'personal',
+      view: query.view === 'journal' ? 'journal' : 'accounts',
+    }),
+    meta: { section: 'report' },
+  },
+  {
     path: '/family',
     name: 'family',
     component: () => import('@/features/family/presentation/pages/FamilyPage.vue'),

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { inject } from 'vue'
 import { storeToRefs } from 'pinia'
-import { routeLocationKey, RouterLink } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import logoUrl from '@/assets/orata-logo.svg'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import IconMenu from '@/core/designsystem/icons/IconMenu.vue'
 import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
 import { mainNavItems, sharedNavItems, type NavItem } from '@/core/layout/navItems'
+import { useNavPanel } from '@/core/layout/navPanels'
 import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraFab from '@/core/designsystem/fab/OraFab.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
@@ -15,16 +15,23 @@ import { useNavRailStore } from '@/core/layout/navRail'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 
 const transactionForm = useTransactionFormStore()
-/** `useRoute`, but silent where the rail is mounted without a router. */
-const route = inject(routeLocationKey, undefined)
-
-/** A `RouterLink` marks only its own route; a section also covers the screens under it. */
-function currentAttrs(item: NavItem) {
-  return route?.meta.section === item.section ? { 'aria-current': 'page' } : {}
-}
+const { route, panel, fits } = useNavPanel()
 
 /** Collapsed (icons over labels) or expanded (96px or 240px wide). */
-const { expanded } = storeToRefs(useNavRailStore())
+const { expanded, panelOpen } = storeToRefs(useNavRailStore())
+
+function attrsOf(item: NavItem) {
+  // A `RouterLink` marks only its own route; a section also covers the screens under it.
+  if (route?.meta.section !== item.section) return { as: RouterLink, to: item.to }
+  const current = { 'aria-current': 'page' }
+  if (!panel.value || !fits.value) return { as: RouterLink, to: item.to, ...current }
+  // Its screens are in the panel, which the current section's item opens and closes.
+  return {
+    ...current,
+    'aria-expanded': panelOpen.value,
+    onClick: () => (panelOpen.value = !panelOpen.value),
+  }
+}
 </script>
 
 <template>
@@ -77,8 +84,7 @@ const { expanded } = storeToRefs(useNavRailStore())
         <OraNavRailItem
           v-for="item in items"
           :key="item.label"
-          :as="RouterLink"
-          v-bind="{ to: item.to, ...currentAttrs(item) }"
+          v-bind="attrsOf(item)"
           :icon="item.icon"
           :label="item.label"
           :expanded="expanded"

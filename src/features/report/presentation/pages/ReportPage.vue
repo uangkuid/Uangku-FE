@@ -4,6 +4,7 @@ import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import IconChevronLeft from '@/core/designsystem/icons/IconChevronLeft.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import OraHeaderActions from '@/core/layout/OraHeaderActions.vue'
+import OraNavPanelButton from '@/core/layout/OraNavPanelButton.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
 import BiggestExpenses from '@/features/report/presentation/components/BiggestExpenses.vue'
 import MonthComparison from '@/features/report/presentation/components/MonthComparison.vue'
@@ -19,11 +20,8 @@ import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { userInitials, type CategoryType } from '@/core/model'
-import { toIso, type IsoDate } from '@/core/common/date'
 import { formatCompact } from '@/core/common/rupiah'
-import { useClock } from '@/core/common/useClock'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { useIncomeDayStore } from '@/features/auth/presentation/stores/incomeDay'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useMemberNames } from '@/features/family/presentation/composables/useMemberNames'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
@@ -41,25 +39,14 @@ import {
 } from '@/features/transaction/presentation/stores/transactions'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { buildReport, reportSpan, type ReportGroup, type ReportRow } from '../report'
-import {
-  contains,
-  periodName,
-  periodOf,
-  periodTitle,
-  shiftPeriod,
-  type Period,
-} from '../reportPeriod'
+import { PERIODS, usePeriod } from '../composables/usePeriod'
+import { periodName } from '../reportPeriod'
+import PeriodBar from '../components/PeriodBar.vue'
 
-const periods: { value: Period; label: string }[] = [
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'yearly', label: 'Yearly' },
-]
 const kinds: { value: CategoryType; label: string }[] = [
   { value: 'expense', label: 'Expense' },
   { value: 'income', label: 'Income' },
 ]
-const units: Record<Period, string> = { weekly: 'week', monthly: 'month', yearly: 'year' }
 
 const isPhone = useIsPhone()
 const session = useSessionStore()
@@ -71,30 +58,10 @@ void wallets.load()
 void useCategoriesStore().load()
 const nameOf = useMemberNames()
 const details = useTransactionDetails()
-// A month starts on the day the user is paid.
-const months = useIncomeDayStore()
-void months.load()
-
-const now = useClock()
-const today = computed(() => toIso(now.value))
-
-const period = ref<Period>('monthly')
-/** A day in the period on show; null follows today. */
-const anchor = ref<IsoDate | null>(null)
-const range = computed(() => periodOf(period.value, anchor.value ?? today.value, months.startDay))
-const current = computed(() => contains(range.value, today.value))
-/** The backend takes no date before 1970. */
-const isFirst = computed(
-  () => shiftPeriod(period.value, range.value, -1, months.startDay).from < '1970-01-01',
-)
-
-function move(count: number) {
-  const next = shiftPeriod(period.value, range.value, count, months.startDay)
-  anchor.value = contains(next, today.value) ? null : next.from
-}
+const period = usePeriod()
 
 const scopes = computed(() => {
-  const { from, to } = reportSpan(period.value, range.value, months.startDay)
+  const { from, to } = reportSpan(period.kind, period.range, period.startDay)
   return scopesOf(from, to)
 })
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
@@ -104,9 +71,7 @@ const status = computed(() => transactions.statusOf(scopes.value))
 const familyFailed = computed(
   () => status.value === 'error' && transactions.statusOf(scopes.value, ['personal']) === 'ready',
 )
-/** Only a month depends on the income day: a week and a year show without it. */
-const settled = computed(() => period.value !== 'monthly' || months.ready)
-const ready = computed(() => settled.value && (status.value === 'ready' || familyFailed.value))
+const ready = computed(() => period.settled && (status.value === 'ready' || familyFailed.value))
 
 /** The figures stand without the wallets; only their names, and the way to their entries, do not. */
 const walletsFailed = computed(
@@ -119,11 +84,10 @@ const report = computed(() => {
   const entries = familyFailed.value
     ? transactions.entries.filter((entry) => !entry.family)
     : transactions.entries
-  return buildReport(entries, period.value, range.value, today.value, months.startDay)
+  return buildReport(entries, period.kind, period.range, period.today, period.startDay)
 })
 
-const title = computed(() => periodTitle(period.value, range.value, today.value, months.startDay))
-const name = computed(() => periodName(period.value, range.value, months.startDay, today.value))
+const name = computed(() => periodName(period.kind, period.range, period.startDay, period.today))
 const badge = computed(() => {
   const net = report.value?.totals.net ?? 0
   return `${name.value} · ${net > 0 ? '+' : net < 0 ? '−' : ''}Rp ${formatCompact(Math.abs(net))}`
@@ -160,7 +124,7 @@ const filters = useTransactionFiltersStore()
 /** The transactions screen opens on this period's. */
 function filterBy(chosen: Partial<TransactionFilters>) {
   filters.search = ''
-  filters.apply({ ...noFilters(), ...range.value, ...chosen })
+  filters.apply({ ...noFilters(), ...period.range, ...chosen })
 }
 function filterByRow({ key }: NamedRow) {
   const chosen = group.value === 'wallet' ? { wallets: [key] } : { categories: [key] }
@@ -170,21 +134,22 @@ function filterByRow({ key }: NamedRow) {
 
 <template>
   <OraPageShell>
-    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
+    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-8">
       <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-4">
         <header
           class="flex flex-wrap items-center justify-between gap-4 max-sm:flex-nowrap max-sm:gap-2"
         >
-          <div class="flex flex-col gap-0.5">
+          <OraNavPanelButton />
+          <div class="flex min-w-0 flex-col gap-0.5">
             <span class="text-label-large text-on-surface-variant max-sm:text-body-small">{{
-              current ? 'Report · so far' : 'Report'
+              period.current ? 'Report · so far' : 'Report'
             }}</span>
             <div class="flex items-center gap-2">
               <OraIconButton
                 v-if="!isPhone"
-                :label="`Previous ${units[period]}`"
-                :disabled="isFirst"
-                @click="move(-1)"
+                :label="`Previous ${period.unit}`"
+                :disabled="period.isFirst"
+                @click="period.move(-1)"
                 class="bg-surface-container text-on-surface! disabled:opacity-38"
               >
                 <IconChevronLeft class="size-5!" />
@@ -192,13 +157,13 @@ function filterByRow({ key }: NamedRow) {
               <h1
                 class="font-display text-display-small font-bold tracking-[-0.5px] max-sm:text-title-large max-sm:font-bold"
               >
-                {{ title }}
+                {{ period.title }}
               </h1>
               <OraIconButton
                 v-if="!isPhone"
-                :label="`Next ${units[period]}`"
-                :disabled="current"
-                @click="move(1)"
+                :label="`Next ${period.unit}`"
+                :disabled="period.isLast"
+                @click="period.move(1)"
                 class="bg-surface-container text-on-surface! disabled:opacity-38"
               >
                 <IconChevronRight class="size-5!" />
@@ -209,41 +174,15 @@ function filterByRow({ key }: NamedRow) {
             <OraButtonGroup
               v-if="!isPhone"
               label="Period"
-              :options="periods"
-              :selected="period"
-              @select="period = $event"
+              :options="PERIODS"
+              :selected="period.kind"
+              @select="period.kind = $event"
             />
             <OraHeaderActions />
           </div>
         </header>
 
-        <!-- A phone gives the period its own row, between the arrows. -->
-        <div v-if="isPhone" class="flex items-center gap-2">
-          <OraIconButton
-            :label="`Previous ${units[period]}`"
-            :disabled="isFirst"
-            @click="move(-1)"
-            class="bg-surface-container text-on-surface! disabled:opacity-38"
-          >
-            <IconChevronLeft class="size-5!" />
-          </OraIconButton>
-          <OraButtonGroup
-            label="Period"
-            fill
-            class="min-w-0 flex-1"
-            :options="periods"
-            :selected="period"
-            @select="period = $event"
-          />
-          <OraIconButton
-            :label="`Next ${units[period]}`"
-            :disabled="current"
-            @click="move(1)"
-            class="bg-surface-container text-on-surface! disabled:opacity-38"
-          >
-            <IconChevronRight class="size-5!" />
-          </OraIconButton>
-        </div>
+        <PeriodBar v-if="isPhone" :period="period" @select="period.kind = $event" />
 
         <OutOfDateNotice />
         <div
@@ -341,7 +280,7 @@ function filterByRow({ key }: NamedRow) {
             <MonthComparison
               class="flex-[1_1_340px]"
               :report="report"
-              :period="period"
+              :period="period.kind"
               :name="name"
             />
           </div>

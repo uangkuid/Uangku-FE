@@ -32,7 +32,7 @@ const expense = computed(() => pill('expense'))
 
 const cardClasses = 'flex flex-col gap-2 rounded-corner-xl p-6 max-sm:p-4'
 const figureClasses =
-  'font-display text-headline-large font-bold tabular-nums max-sm:text-[18px] max-sm:leading-7 max-sm:font-bold'
+  'font-display text-[26px] leading-9 font-bold tabular-nums max-sm:text-[18px] max-sm:leading-7 max-sm:font-bold'
 const pillClasses =
   'inline-flex min-h-7 items-center self-start rounded-corner-lg px-3 py-1 text-label-medium font-semibold'
 </script>
