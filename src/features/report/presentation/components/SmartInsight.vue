@@ -50,9 +50,13 @@ const rise = computed(() => {
     aria-labelledby="insight-title"
     class="relative flex flex-wrap items-center gap-6 overflow-hidden rounded-card bg-secondary-container px-7 py-6 text-on-secondary-container max-sm:gap-3 max-sm:p-5"
   >
-    <ShapeScallop class="absolute -top-17.5 -right-15 size-55 text-primary-container opacity-35" />
+    <ShapeScallop
+      class="absolute -top-17.5 -right-15 size-55 text-primary-container opacity-35 origin-[50%_43%] animate-shape-spin motion-reduce:animate-none"
+    />
     <span class="relative flex size-16 flex-none items-center justify-center">
-      <ShapeScallop class="absolute inset-0 size-16 text-primary" />
+      <ShapeScallop
+        class="absolute inset-0 size-16 text-primary origin-[50%_43%] animate-shape-spin motion-reduce:animate-none"
+      />
       <IconLightbulb class="relative size-7 text-on-primary" />
     </span>
     <div class="relative flex flex-[2_1_360px] flex-col gap-1.5">
