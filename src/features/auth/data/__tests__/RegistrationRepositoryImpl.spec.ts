@@ -348,6 +348,31 @@ describe('the vault of a new account', () => {
     expect(new OfflineVault().access()).toEqual({ state: 'expired' })
   })
 
+  it('keeps the later contact of a sign-in from another tab', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const repository = await signUp()
+    const day = 24 * 60 * 60 * 1000
+    vi.setSystemTime(Date.now() + 20 * day)
+    // The other tab, signed in to the same account.
+    const vault = new OfflineVault()
+    vault.trust(
+      { ...ACCOUNT, id: 'u1', avatar: null, isPinEnabled: false, family: null },
+      {
+        salt: 'SALT',
+        iterations: 600000,
+        publicKey: 'PUB',
+        wrappedPrivateKey: 'WRAPPED',
+        signPublicKey: 'SIGN_PUB',
+        wrappedSignPrivateKey: 'SIGN_WRAPPED',
+      },
+    )
+
+    repository.trustDevice(true)
+
+    vi.setSystemTime(Date.now() + 20 * day)
+    expect(vault.access().state).toBe('ready')
+  })
+
   it("replaces the previous account's at once", async () => {
     const vault = new OfflineVault()
     vault.trust(

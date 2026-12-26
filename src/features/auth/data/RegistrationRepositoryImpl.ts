@@ -149,8 +149,11 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
     this.made = null
     // Another account may have signed in since, from another tab.
     if (!made || useSessionStore().user?.id !== made.user.id) return
-    if (trusted) this.offline.trust(made.user, made.keys, made.contactedAt)
-    else this.offline.distrust(made.user)
+    if (!trusted) return this.offline.distrust(made.user)
+    // Creating the account emptied the vault, so one that is there comes from a later sign-in to it
+    // in another tab: the server was reached more recently than this knows.
+    if (this.offline.find(made.user.email)) return
+    this.offline.trust(made.user, made.keys, made.contactedAt)
   }
 
   discard(): void {
