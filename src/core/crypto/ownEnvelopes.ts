@@ -18,7 +18,12 @@ export function currentOwner(): Owner {
 
 /** A sign-out or another account changes the keys: nothing more is sent for what was started. */
 export function checkOwner(owner: Owner) {
-  if (keyring.session !== owner.session || !keyring.isUnlocked) throw new Error('The keys changed')
+  if (!isOwner(owner)) throw new Error('The keys changed')
+}
+
+/** Like `checkOwner`, for what is only skipped then: a write went through all the same. */
+export function isOwner(owner: Owner): boolean {
+  return keyring.session === owner.session && keyring.isUnlocked
 }
 
 /** Seals to `publicKey` (the user's own or their family's) and signs as the user. */

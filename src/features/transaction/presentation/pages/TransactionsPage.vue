@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import IconFilter from '@/core/designsystem/icons/IconFilter.vue'
 import OraPageHeader from '@/core/layout/OraPageHeader.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
@@ -110,10 +111,11 @@ const status = computed(() =>
 const familyFailed = computed(
   () => status.value === 'error' && transactions.statusOf(scopes.value, ['personal']) === 'ready',
 )
+const copies = useSavedCopiesStore()
 const failedText = computed(() =>
   familyFailed.value
     ? "Couldn't load your family's transactions"
-    : "Couldn't load your transactions",
+    : copies.missingText("Couldn't load your transactions"),
 )
 
 const overline = computed(() => {

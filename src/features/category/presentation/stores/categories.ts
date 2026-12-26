@@ -1,5 +1,7 @@
 import { computed, reactive, shallowReactive, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { offlineCache } from '@/core/cache/OfflineCache'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import type { Category, CategoryType, SubCategory } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { categoryUseCases } from '../../di'
@@ -17,25 +19,54 @@ export const MAX_AGE_MS = 60 * 60 * 1000
 /**
  * A list filled by `fetchItems`. `load` does nothing while the list is fresh, and callers share a
  * request already on its way. A stale list stays on show while it is read again, also when that
- * fails; a list that never arrived turns to `error`, and the next `load` tries again.
+ * fails; a list that never arrived turns to `error`, and the next `load` tries again. A trusted
+ * device shows its copy, `name`, until there is an answer. `userId` tells whose list it is.
  */
-function cachedList<Item>(fetchItems: () => Promise<Item[]>) {
+function cachedList<Item>(
+  name: string,
+  userId: () => string | undefined,
+  fetchItems: () => Promise<Item[]>,
+) {
   const list = reactive({ status: 'idle', items: [] }) as CachedList<Item>
   let pending: Promise<void> | null = null
   let loadedAt = -Infinity
+  let failed = false
+  const copies = useSavedCopiesStore()
+
+  async function showCopy(): Promise<void> {
+    if (!offlineCache.available) return
+    const asker = userId()
+    const saved = await offlineCache.read<Item[]>(name)
+    if (!saved || list.status !== 'loading' || userId() !== asker) return
+    list.items = saved.value
+    list.status = 'ready'
+    copies.show(name, saved.savedAt)
+  }
 
   function load(): Promise<void> {
     if (pending) return pending
     if (Date.now() - loadedAt < MAX_AGE_MS) return Promise.resolve()
-    if (list.status !== 'ready') list.status = 'loading'
+    let copy: Promise<void> | null = null
+    if (list.status !== 'ready') {
+      list.status = 'loading'
+      copy = showCopy()
+    }
+    const asker = userId()
     pending = fetchItems()
       .then(
         (items) => {
           list.items = items
           list.status = 'ready'
           loadedAt = Date.now()
+          failed = false
+          if (userId() !== asker) return
+          copies.settle(name)
+          void offlineCache.write(name, items, loadedAt)
         },
-        () => {
+        async () => {
+          await copy
+          failed = true
+          if (userId() === asker) copies.fail(name)
           if (list.status !== 'ready') list.status = 'error'
         },
       )
@@ -43,7 +74,12 @@ function cachedList<Item>(fetchItems: () => Promise<Item[]>) {
     return pending
   }
 
-  return { list, load }
+  /** Asks again for a list whose last request failed, or got no answer yet. */
+  function retry() {
+    if (failed || (list.status !== 'idle' && loadedAt === -Infinity)) void load()
+  }
+
+  return { list, load, retry }
 }
 
 const NOT_ASKED: CachedList<SubCategory> = { status: 'idle', items: [] }
@@ -52,7 +88,10 @@ const NOT_ASKED: CachedList<SubCategory> = { status: 'idle', items: [] }
 export const useCategoriesStore = defineStore('categories', () => {
   const session = useSessionStore()
 
-  const categories = cachedList<Category>(() => categoryUseCases.getCategories())
+  const userId = () => session.user?.id
+  const categories = cachedList<Category>('categories', userId, () =>
+    categoryUseCases.getCategories(),
+  )
   const subCategories = shallowReactive(
     new Map<string, ReturnType<typeof cachedList<SubCategory>>>(),
   )
@@ -64,6 +103,11 @@ export const useCategoriesStore = defineStore('categories', () => {
     () => subCategories.clear(),
     { flush: 'sync' },
   )
+
+  useSavedCopiesStore().onRefresh(() => {
+    categories.retry()
+    for (const entry of subCategories.values()) entry.retry()
+  })
 
   const status = computed(() => categories.list.status)
   const list = computed(() => categories.list.items)
@@ -79,7 +123,9 @@ export const useCategoriesStore = defineStore('categories', () => {
   function loadSubCategories(categoryId: string) {
     let entry = subCategories.get(categoryId)
     if (!entry) {
-      entry = cachedList(() => categoryUseCases.getSubCategories(categoryId))
+      entry = cachedList(`subcategories:${categoryId}`, userId, () =>
+        categoryUseCases.getSubCategories(categoryId),
+      )
       subCategories.set(categoryId, entry)
     }
     return entry.load()

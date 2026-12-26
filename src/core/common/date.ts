@@ -172,3 +172,15 @@ export function formatRelativeDay(date: IsoDate, today: IsoDate) {
   if (date === addDays(today, -1)) return 'Yesterday'
   return `${FULL_WEEKDAY_NAMES[weekday(date)]}, ${formatDayMonth(date)}`
 }
+
+/** When something was saved, e.g. "today at 14:05" or "on 24 Dec 2026 at 14:05". */
+export function formatSavedAt(at: number, now: IsoDate = today()) {
+  const time = new Date(at)
+  const clock = [time.getHours(), time.getMinutes()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':')
+  const date = toIso(time)
+  if (date === now) return `today at ${clock}`
+  const { year, month, day } = dateParts(date)
+  return `on ${day} ${MONTH_NAMES[month]} ${year} at ${clock}`
+}

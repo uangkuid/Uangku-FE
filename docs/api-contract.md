@@ -447,6 +447,10 @@ dengan mobile.
   memasukkan password + Secret Key lagi. UI perlu state "terkunci" yang terpisah dari "belum login".
 - Untuk cache terenkripsi di IndexedDB, pakai `createCacheKey` dan simpan hanya
   `wrappedCacheKeyBase64`. Setelah ganti kredensial, panggil `rewrapCacheKey` dengan sesi baru.
+  FE memakainya untuk salinan baca offline (`OfflineCache`, di balik flag; `docs/offline-mode-plan.md` fase 3):
+  hanya untuk user yang vault-nya ada di perangkat itu, dan dihapus bersama vault-nya. Segelnya tidak mengikat
+  identitas, jadi tiap isi memuat user id dan namanya sendiri, dan yang tidak cocok dibuang. Kunci lama yang
+  tidak terbuka (password diganti) digantikan kunci baru, dan isi lamanya dihapus.
 
 ---
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monthPeriod, periodMonth, shiftMonthPeriod } from '../date'
+import { monthPeriod, periodMonth, shiftMonthPeriod, formatSavedAt } from '../date'
 
 describe('monthPeriod', () => {
   it.each([
@@ -40,5 +40,13 @@ describe('monthPeriod', () => {
     )
 
     expect(months).toEqual([0, 1, 2, 3])
+  })
+})
+
+describe('formatSavedAt', () => {
+  it('names the time, and the day unless it is today', () => {
+    const at = new Date(2026, 11, 24, 9, 5).getTime()
+    expect(formatSavedAt(at, '2026-12-24')).toBe('today at 09:05')
+    expect(formatSavedAt(at, '2026-12-26')).toBe('on 24 Dec 2026 at 09:05')
   })
 })

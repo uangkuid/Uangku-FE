@@ -1,5 +1,7 @@
 import { computed, reactive, shallowReactive, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { offlineCache, type SavedCopy } from '@/core/cache/OfflineCache'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import { dateParts, today, type IsoDate } from '@/core/common/date'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
@@ -64,17 +66,27 @@ function daysOf(scope: Scope): [from: IsoDate, to: IsoDate] {
   return scope === 'all' ? ['1970-01-01', '9999-12-31'] : [`${scope}-01-01`, `${scope}-12-31`]
 }
 
+/** The years this device keeps a copy of (`offlineCache`), of personal transactions alone. */
+function copiedYears(): [now: number, before: number] {
+  const { year } = dateParts(today())
+  return [year, year - 1]
+}
+const COPY_PREFIX = 'transactions:'
+const copyName = (year: number) => `${COPY_PREFIX}${year}`
+
 /**
  * The transactions in the user's personal and family wallets, from the backend and opened on this
  * device. They are read a year at a time as the screens ask for them. A change reaches the backend
  * first, and then this list and the wallet's balance, so both stay right without a second read; a
- * family's are read again all the same, since other members write there too.
+ * family's are read again all the same, since other members write there too. Until a year is
+ * answered, a trusted device shows its copy.
  */
 export const useTransactionsStore = defineStore('transactions', () => {
   const session = useSessionStore()
   const family = useFamilyStore()
   const wallets = useWalletsStore()
   const categories = useCategoriesStore()
+  const copies = useSavedCopiesStore()
 
   const stored = shallowRef<UserTransaction[]>([])
   const statuses = reactive(new Map<Part, PartStatus>())
@@ -91,6 +103,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** Counts the reads sent, and holds the last one kept per part: an older answer is dropped. */
   let reads = 0
   const kept = new Map<Part, number>()
+  /** When those of the personal parts were answered. */
+  const readAt = new Map<Scope, number>()
   /** Counts the accounts, or families, seen, so that an answer for the previous one is dropped. */
   const generations: Record<Source, number> = { personal: 0, family: 0 }
 
@@ -106,7 +120,9 @@ export const useTransactionsStore = defineStore('transactions', () => {
       kept.delete(part)
       staleParts.delete(part)
       failedReads.delete(part)
+      copies.settle(part)
     }
+    if (source === 'personal') readAt.clear()
   }
 
   // They were opened with one user's keys: another account, or none, starts empty.
@@ -273,6 +289,74 @@ export const useTransactionsStore = defineStore('transactions', () => {
     statuses.set(part, 'ready')
     staleParts.delete(part)
     failedReads.delete(part)
+    if (source !== 'personal') return
+    readAt.set(scope, Date.now())
+    // Everything has every year.
+    if (scope === 'all') for (const year of copiedYears()) copies.settle(partOf(source, year))
+    copies.settle(part)
+    saveCopies()
+  }
+
+  /** Keeps the personal transactions of the latest years on this device, where they are certain. */
+  function saveCopies() {
+    if (!offlineCache.available) return
+    if ([...staleParts].some((part) => part.startsWith('personal:'))) return
+    for (const year of copiedYears()) {
+      const answered = Math.max(readAt.get('all') ?? 0, readAt.get(year) ?? 0)
+      const rows = stored.value.filter(
+        (transaction) =>
+          sourceOf(transaction) === 'personal' && dateParts(transaction.date).year === year,
+      )
+      if (answered) {
+        void offlineCache.write(copyName(year), rows, answered)
+      } else if (rows.length) {
+        // A change moved these into a year that was not read: its copy has them too, but is no newer.
+        const ids = new Set(rows.map(({ id }) => id))
+        void offlineCache.update<UserTransaction[]>(
+          copyName(year),
+          (saved) =>
+            saved && {
+              ...saved,
+              value: [...rows, ...saved.value.filter(({ id }) => !ids.has(id))],
+            },
+        )
+      }
+    }
+  }
+
+  /** The years before those that are kept do not stay behind. */
+  function dropOldCopies() {
+    const names = copiedYears().map(copyName)
+    void offlineCache.remove((name) => name.startsWith(COPY_PREFIX) && !names.includes(name))
+  }
+
+  async function readCopy(year: number): Promise<SavedCopy<UserTransaction[]> | null> {
+    const saved = await offlineCache.read<UserTransaction[]>(copyName(year))
+    const [now, before] = copiedYears()
+    if (saved || year !== now) return saved
+    // The year has begun since the last answer: nothing of it is known, as of then.
+    const last = await offlineCache.read<UserTransaction[]>(copyName(before))
+    return last && new Date(last.savedAt).getFullYear() < now
+      ? { value: [], savedAt: last.savedAt }
+      : null
+  }
+
+  /** Shows this device's copy, unless there is an answer or a change by the time it is open. */
+  async function showCopy(scope: Scope): Promise<void> {
+    if (scope === 'all' || !copiedYears().includes(scope) || !offlineCache.available) return
+    const part = partOf('personal', scope)
+    const asked = generations.personal
+    const before = writes
+    const saved = await readCopy(scope)
+    if (!saved || asked !== generations.personal || before !== writes) return
+    // Reading everything answers the year as well.
+    if (statuses.get(part) !== 'loading' || isReady(scope, 'personal')) return
+    // The year was not read, so whatever is here of it, or by another date, is newer: the backend
+    // answered with it, or took a change to it.
+    const known = new Set(stored.value.map(({ id }) => id))
+    stored.value = [...saved.value.filter(({ id }) => !known.has(id)), ...stored.value]
+    copies.show(part, saved.savedAt)
+    statuses.set(part, 'ready')
   }
 
   /** Reads one part, and settles its status. `quietly` keeps the status until there is an answer. */
@@ -280,8 +364,10 @@ export const useTransactionsStore = defineStore('transactions', () => {
     const part = partOf(source, scope)
     const waiting = pending.get(part)
     if (waiting) return waiting
-    if (!quietly) statuses.set(part, 'loading')
+    const copied = copies.has(part)
+    if (!quietly && !copied) statuses.set(part, 'loading')
     const asked = generations[source]
+    const copy = source === 'personal' && !copied ? showCopy(scope) : null
     const request: Promise<void> = (async () => {
       if (source === 'family') {
         await family.load()
@@ -295,8 +381,11 @@ export const useTransactionsStore = defineStore('transactions', () => {
       }
       await read(source, scope)
     })()
-      .catch(() => {
-        if (asked === generations[source]) statuses.set(part, 'error')
+      .catch(async () => {
+        await copy
+        if (asked !== generations[source]) return
+        if (copies.has(part)) copies.fail(part)
+        else statuses.set(part, 'error')
       })
       .finally(() => {
         if (pending.get(part) === request) pending.delete(part)
@@ -307,15 +396,29 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   /** Reads the scopes that are not here or on their way. After an error it tries again. */
   async function load(scopes: Scope[]): Promise<void> {
+    if (offlineCache.available) dropOldCopies()
     await Promise.all(
       SOURCES.flatMap((source) =>
         scopes.map((scope) => {
-          const waiting = pending.get(partOf(source, scope))
-          return waiting || isReady(scope, source) ? waiting : loadPart(source, scope)
+          const part = partOf(source, scope)
+          const waiting = pending.get(part)
+          const settled = isReady(scope, source) && !copies.has(part)
+          return waiting || settled ? waiting : loadPart(source, scope)
         }),
       ),
     )
   }
+
+  copies.onRefresh(() => {
+    for (const source of SOURCES) {
+      const again = scopesWith(source, 'ready', 'error').filter((scope) => {
+        const part = partOf(source, scope)
+        return copies.has(part) || statuses.get(part) === 'error'
+      })
+      for (const scope of again) void loadPart(source, scope, true)
+    }
+    if (outOfDate.value) void reconcile()
+  })
 
   /** The source's scopes with one of these statuses. */
   function scopesWith(source: Source, ...wanted: PartStatus[]): Scope[] {
@@ -461,6 +564,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
       }
     }
     if (doubtful) void reconcile()
+    saveCopies()
     return result
   }
 

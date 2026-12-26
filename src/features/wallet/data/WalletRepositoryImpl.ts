@@ -6,8 +6,16 @@ import {
   type Opened,
 } from '@/core/crypto/familyEnvelopes'
 import { keyPins, type KeyPinStore } from '@/core/crypto/keyPins'
-import { checkOwner, currentOwner, open, seal, type Owner } from '@/core/crypto/ownEnvelopes'
+import {
+  checkOwner,
+  currentOwner,
+  isOwner,
+  open,
+  seal,
+  type Owner,
+} from '@/core/crypto/ownEnvelopes'
 import { parseRupiah } from '@/core/common/rupiah'
+import { HighestRevisions } from '@/core/cache/HighestRevisions'
 import { ApiError } from '@/core/network/ApiError'
 import { fetchAllPages } from '@/core/network/pagination'
 import type { UserWallet } from '../domain/model/UserWallet'
@@ -46,8 +54,8 @@ export class WalletRepositoryImpl implements WalletRepository {
    * The highest revisions seen, per wallet and per wallet's snapshots. A lower one later on is a
    * rollback (the server serving an older, still validly signed version) and does not open.
    */
-  private readonly highestWallet = new Map<string, number>()
-  private readonly highestSnapshot = new Map<string, number>()
+  private readonly highestWallet = new HighestRevisions('revisions:wallets')
+  private readonly highestSnapshot = new HighestRevisions('revisions:snapshots')
   /** The owner these maps describe: another account starts them over. */
   private mapsOwner: string | null = null
 
@@ -68,11 +76,11 @@ export class WalletRepositoryImpl implements WalletRepository {
    * settled, so that a Retry never runs alongside requests still on their way.
    */
   async getWallets(): Promise<UserWallet[]> {
-    const owner = this.owner()
+    const owner = await this.restoredOwner()
 
     // A sign-out or another account changes the keys: no further request is made for this read.
     const dtos = await this.list(owner)
-    return this.openAll(dtos, async (envelope, context) => ({
+    return this.openAll(owner, dtos, async (envelope, context) => ({
       text: await open(owner, envelope, context),
     }))
   }
@@ -82,10 +90,10 @@ export class WalletRepositoryImpl implements WalletRepository {
    * only when their keys are verified on this device (`keyPins`).
    */
   async getFamilyWallets(familyId: string): Promise<UserWallet[]> {
-    const owner = this.owner()
+    const owner = await this.restoredOwner()
     const { dtos, key } = await this.listFamily(owner, familyId)
     if (!key) return []
-    return this.openAll(dtos, (envelope, context) =>
+    return this.openAll(owner, dtos, (envelope, context) =>
       this.family.open(owner, key, envelope, context),
     )
   }
@@ -106,28 +114,40 @@ export class WalletRepositoryImpl implements WalletRepository {
     }
   }
 
-  private async openAll(dtos: WalletDto[], openEnvelope: Open): Promise<UserWallet[]> {
+  private async openAll(
+    owner: Owner,
+    dtos: WalletDto[],
+    openEnvelope: Open,
+  ): Promise<UserWallet[]> {
     const results = await Promise.allSettled(
       dtos.map(async (dto) => {
         const snapshot = (await walletApi.snapshot(dto.id)).data
-        const fresh = this.raise(this.highestWallet, dto.id, dto.revision)
+        // Another account's revisions are not these.
+        checkOwner(owner)
+        const fresh = this.highestWallet.raise(dto.id, dto.revision)
         const [openedName, openedAmount, openedBalance] = await Promise.all([
           fresh ? openEnvelope(dto.name, walletContext(dto.id, 'name', dto.revision)) : NOTHING,
           fresh ? openEnvelope(dto.amount, walletContext(dto.id, 'amount', dto.revision)) : NOTHING,
-          snapshot && this.raise(this.highestSnapshot, dto.id, snapshot.revision)
+          snapshot && this.highestSnapshot.raise(dto.id, snapshot.revision)
             ? openEnvelope(snapshot.balance, snapshotContext(dto.id, snapshot.revision))
             : NOTHING,
         ])
+        checkOwner(owner)
         const name = openedName.text
         const amount = openedAmount.text
+        // What opened is signed for its revision.
+        if (name !== null || amount !== null) this.highestWallet.prove(dto.id, dto.revision)
+        if (snapshot && openedBalance.text !== null) {
+          this.highestSnapshot.prove(dto.id, snapshot.revision)
+        }
         const unverified = [openedName, openedAmount, openedBalance].some((item) => item.unverified)
         // A rename or another read may have seen a newer revision while these were opening: what
         // was opened is then out of date, and is neither kept nor shown.
-        const current = fresh && this.isCurrent(this.highestWallet, dto.id, dto.revision)
+        const current = fresh && this.highestWallet.isCurrent(dto.id, dto.revision)
         const familyId = dto.family_id ?? null
         if (current) this.states.set(dto.id, { familyId, revision: dto.revision, amount })
         if (snapshot) {
-          const balance = this.isCurrent(this.highestSnapshot, dto.id, snapshot.revision)
+          const balance = this.highestSnapshot.isCurrent(dto.id, snapshot.revision)
             ? openedBalance.text
             : null
           return toUserWallet(dto, current ? name : null, balance, unverified)
@@ -163,12 +183,15 @@ export class WalletRepositoryImpl implements WalletRepository {
       return (await walletApi.create({ id, name: sealedName, amount: sealedAmount, ...to.body }))
         .data
     })
-    this.states.set(created.id, {
-      familyId: familyId ?? null,
-      revision: created.revision,
-      amount: STARTING_BALANCE,
-    })
-    this.raise(this.highestWallet, created.id, created.revision)
+    if (isOwner(owner)) {
+      this.states.set(created.id, {
+        familyId: familyId ?? null,
+        revision: created.revision,
+        amount: STARTING_BALANCE,
+      })
+      // The one it was sealed for, whatever the answer says.
+      this.highestWallet.prove(created.id, 1)
+    }
     return {
       id: created.id,
       name,
@@ -190,7 +213,9 @@ export class WalletRepositoryImpl implements WalletRepository {
    * wallet is read again and the rename is tried once more on top of it.
    */
   async renameWallet(id: string, name: string): Promise<void> {
-    const owner = this.owner()
+    const owner = await this.restoredOwner()
+    // Shown from this device's copy, and not read yet since the page loaded.
+    if (!this.states.has(id)) await this.reload(owner, id, null)
     try {
       await this.rename(owner, id, name)
     } catch (error) {
@@ -217,7 +242,7 @@ export class WalletRepositoryImpl implements WalletRepository {
   }
 
   async readBalance(id: string, familyId?: string): Promise<WalletBalance> {
-    const owner = this.owner()
+    const owner = await this.restoredOwner()
     const read = () => this.currentBalance(owner, id, familyId ?? null)
     // A transaction may store a newer balance while one is being read: that one is read instead. A
     // server that keeps answering with an old one gets no second chance.
@@ -238,13 +263,15 @@ export class WalletRepositoryImpl implements WalletRepository {
     const snapshot = (await walletApi.snapshot(id)).data
     checkOwner(owner)
     if (snapshot) {
-      if (!this.raise(this.highestSnapshot, id, snapshot.revision)) return null
+      if (!this.highestSnapshot.raise(id, snapshot.revision)) return null
       const familyId = this.states.get(id)?.familyId ?? ofFamily
       const context = snapshotContext(id, snapshot.revision)
       const opened = familyId
         ? await this.openFamilyBalance(owner, familyId, snapshot.balance, context)
         : await open(owner, snapshot.balance, context)
-      if (!this.isCurrent(this.highestSnapshot, id, snapshot.revision)) return null
+      checkOwner(owner)
+      if (opened !== null) this.highestSnapshot.prove(id, snapshot.revision)
+      if (!this.highestSnapshot.isCurrent(id, snapshot.revision)) return null
       const amount = parseRupiah(opened)
       if (amount === null) throw new Error('The balance is not open')
       return { amount, familyId, snapshotId: snapshot.id, revision: snapshot.revision }
@@ -281,7 +308,7 @@ export class WalletRepositoryImpl implements WalletRepository {
   }
 
   balanceStored(id: string, revision: number) {
-    this.raise(this.highestSnapshot, id, revision)
+    this.highestSnapshot.prove(id, revision)
   }
 
   async getMembers(walletId: string): Promise<WalletMember[]> {
@@ -318,8 +345,9 @@ export class WalletRepositoryImpl implements WalletRepository {
     ])
     checkOwner(owner)
     await walletApi.rename(id, { name: sealedName, amount: sealedAmount, revision, ...to.body })
+    if (!isOwner(owner)) return
     this.states.set(id, { familyId: state.familyId, revision, amount: state.amount })
-    this.raise(this.highestWallet, id, revision)
+    this.highestWallet.prove(id, revision)
   }
 
   /** Reads one wallet's current revision and starting amount again (there is no single-wallet read). */
@@ -328,13 +356,15 @@ export class WalletRepositoryImpl implements WalletRepository {
       ? await this.listFamily(owner, familyId)
       : { dtos: await this.list(owner), key: null }
     const dto: WalletDto | undefined = dtos.find((item) => item.id === id)
-    if (!dto || !this.raise(this.highestWallet, id, dto.revision)) {
+    if (!dto || !this.highestWallet.raise(id, dto.revision)) {
       throw new Error('The wallet changed and could not be read again')
     }
     const context = walletContext(id, 'amount', dto.revision)
     const amount = key
       ? (await this.family.open(owner, key, dto.amount, context)).text
       : await open(owner, dto.amount, context)
+    checkOwner(owner)
+    if (amount !== null) this.highestWallet.prove(id, dto.revision)
     this.states.set(id, { familyId, revision: dto.revision, amount })
   }
 
@@ -372,17 +402,12 @@ export class WalletRepositoryImpl implements WalletRepository {
     }
   }
 
-  /** Records `revision` for `id` and tells whether it is at least the highest seen so far. */
-  private raise(highest: Map<string, number>, id: string, revision: number): boolean {
-    const seen = highest.get(id) ?? 0
-    if (revision < seen) return false
-    highest.set(id, revision)
-    return true
-  }
-
-  /** Whether `revision` is still the highest seen for `id`. */
-  private isCurrent(highest: Map<string, number>, id: string, revision: number): boolean {
-    return (highest.get(id) ?? 0) <= revision
+  /** Like `owner`, once the revisions seen before a reload are back. */
+  private async restoredOwner(): Promise<Owner> {
+    const owner = this.owner()
+    await Promise.all([this.highestWallet.restore(), this.highestSnapshot.restore()])
+    checkOwner(owner)
+    return owner
   }
 
   /** The signed-in user's keys; the maps start over when the account changes. */
