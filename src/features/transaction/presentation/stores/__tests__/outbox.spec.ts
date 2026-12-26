@@ -317,6 +317,61 @@ describe('a device that is slow or refuses', () => {
     expect(device.store.rows.size).toBe(0)
   })
 
+  it('says why it was refused also when the session ends while it is deleted', async () => {
+    backend.post = async () => {
+      throw new ApiError(422, 'No such category')
+    }
+    const change = device.store.change.bind(device.store)
+    const slow = vi.spyOn(device.store, 'change').mockImplementation(async (...args) => {
+      const changed = await change(...args)
+      if (!row()) useSessionStore().clear()
+      return changed
+    })
+    const adding = useOutboxStore().add({ kind: 'transaction', draft: draft('t1') })
+    await expect(adding).rejects.toMatchObject({ status: 422 })
+    slow.mockRestore()
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  it('keeps what was refused when the session ends before it is deleted', async () => {
+    backend.post = async () => {
+      throw new ApiError(422, 'No such category')
+    }
+    const change = device.store.change.bind(device.store)
+    const slow = vi.spyOn(device.store, 'change').mockImplementation(async (...args) => {
+      const changed = await change(...args)
+      if (row()?.state === 'failed') {
+        useSessionStore().clear()
+        envelopes.state.userId = null
+      }
+      return changed
+    })
+    const adding = useOutboxStore().add({ kind: 'transaction', draft: draft('t1') })
+    expect(await adding).toBe('queued')
+    slow.mockRestore()
+    expect(row()).toMatchObject({ state: 'failed' })
+  })
+
+  it('reads the queue again when it could not after sending', async () => {
+    const list = device.store.list.bind(device.store)
+    let refused = false
+    const spy = vi.spyOn(device.store, 'list').mockImplementation(async (of) => {
+      if (backend.stored.size && !refused) {
+        refused = true
+        throw new Error('refused')
+      }
+      return list(of)
+    })
+    await useOutboxStore().add({ kind: 'transaction', draft: draft('t1') })
+    await flushPromises()
+    const outbox = useOutboxStore()
+    expect([outbox.loaded, outbox.entries.length]).toEqual([false, 1])
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect([outbox.loaded, outbox.entries.length]).toEqual([true, 0])
+    expect(uc.record).toHaveBeenCalledOnce()
+    spy.mockRestore()
+  })
+
   it('reads the queue again after it could not', async () => {
     reportDevice(false)
     await useTransactionsStore().record(draft('t1'))
@@ -373,6 +428,35 @@ describe('sending the queue', () => {
     expect(backend.cash).toBe(START - 10_000)
     expect(cash()).toBe(START - 10_000)
     expect(shown()).toEqual([['t1', 'pending']])
+  })
+
+  it('does not count it twice either next to an old copy of the list', async () => {
+    await useTransactionsStore().load([2025])
+    backend.post = async () => {
+      throw new Error('lost')
+    }
+    await vi.advanceTimersByTimeAsync(1_000)
+    await reconnectWith('t1')
+    await vi.advanceTimersByTimeAsync(1_000)
+    // The list takes its time, and so does the next try.
+    uc.getTransactions.mockImplementation(() => new Promise(() => {}))
+    backend.readBalance = () => new Promise(() => {})
+    uc.record.mockImplementation(() => new Promise(() => {}))
+    await open()
+    void useTransactionsStore().load([2025])
+    await flushPromises()
+    expect(useTransactionsStore().statusOf([2025], ['personal'])).toBe('ready')
+    expect(shown()).toEqual([['t1', 'pending']])
+    expect([cash(), backend.cash]).toEqual([START - 10_000, START - 10_000])
+  })
+
+  it('counts one on its way in a balance from before it', async () => {
+    await vi.advanceTimersByTimeAsync(1_000)
+    backend.post = () => new Promise(() => {})
+    const recording = useTransactionsStore().record(draft('t1'))
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    await recording
+    expect([cash(), unsyncedCount()]).toEqual([START - 10_000, 1])
   })
 
   it('stays in the lists until it can be read back', async () => {

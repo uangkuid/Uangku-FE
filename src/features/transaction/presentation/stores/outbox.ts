@@ -10,6 +10,7 @@ import type {
   QueuedTransaction,
   QueueFailure,
 } from '../../domain/model/QueuedTransaction'
+import type { ClearOutcome } from '@/features/transaction/domain/OutboxRepository'
 import { TransactionError } from '../../domain/TransactionError'
 import type { BeforeSend } from '../../domain/TransactionRepository'
 import { outboxRepository } from '../../outboxDi'
@@ -133,7 +134,11 @@ export const useOutboxStore = defineStore('outbox', () => {
       }
     } catch {
       // The device refuses, or the keys went.
-      if (turn === reads) loaded.value = false
+      if (turn === reads) {
+        loaded.value = false
+        // A run that is on its way sees to it itself.
+        if (!running) retryLater(0)
+      }
     }
     return loaded.value
   }
@@ -162,10 +167,7 @@ export const useOutboxStore = defineStore('outbox', () => {
         throw new TransactionError('notKept')
       })
       await refresh()
-      if (!copies.reachable) {
-        if (!loaded.value) void sync()
-        return 'queued'
-      }
+      if (!copies.reachable) return 'queued'
       return await new Promise<'sent' | 'queued'>((resolve, reject) => {
         timer = setTimeout(() => resolve('queued'), SEND_WAIT_MS)
         waiting.set(id, { resolve, reject, hold: () => clearTimeout(timer) })
@@ -205,12 +207,10 @@ export const useOutboxStore = defineStore('outbox', () => {
   }
 
   /** Drops the ones the user chose to lose, sent or not; `of` may have signed out. */
-  async function clear(of: string, ids: string[]): Promise<void> {
-    try {
-      await outboxRepository.clear(of, ids)
-    } finally {
-      if (userId.value === of) await refresh()
-    }
+  async function clear(of: string, ids: string[]): Promise<ClearOutcome> {
+    const outcome = await outboxRepository.clear(of, ids)
+    if (userId.value === of) await refresh()
+    return outcome
   }
 
   /** Sends what there is to send. One run at a time; what comes in meanwhile gets another. */
@@ -245,6 +245,7 @@ export const useOutboxStore = defineStore('outbox', () => {
 
   function retryLater(seconds: number) {
     if (!userId.value) return
+    clearTimeout(retryTimer)
     retryTimer = setTimeout(() => void sync(), Math.max(seconds * 1000, retryWait))
     retryWait = Math.min(retryWait * 2, LONGEST_RETRY_MS)
   }
@@ -272,7 +273,8 @@ export const useOutboxStore = defineStore('outbox', () => {
           if (outcome.stop) break
         }
       }
-      return wait
+      // The last read failed: what is shown may be sent already.
+      return loaded.value ? wait : (wait ?? 0)
     })
   }
 
@@ -334,10 +336,18 @@ export const useOutboxStore = defineStore('outbox', () => {
   async function refuse(id: string, error: unknown): Promise<Outcome> {
     // The form is still open and says why; the draft is there, so nothing is to be kept here.
     const form = waiting.get(id)
-    // It must not give up while this is deleted, and close as if it were kept.
+    // Only this answers it from here on: neither its timeout nor the end of the session may close it as
+    // if this were kept, while it is deleted.
     form?.hold()
-    await outboxRepository.release(id, failureOf(error))
-    if (form && (await outboxRepository.remove(id))) form.reject(error)
+    waiting.delete(id)
+    let removed = false
+    try {
+      await outboxRepository.release(id, failureOf(error))
+      removed = !!form && (await outboxRepository.remove(id))
+    } finally {
+      if (removed) form?.reject(error)
+      else form?.resolve('queued')
+    }
     return { state: 'failed' }
   }
 

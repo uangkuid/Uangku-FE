@@ -183,25 +183,31 @@ describe('AccountSheet', () => {
     expect(queue.rows).toHaveLength(0)
   })
 
-  it('deletes only what the dialog was about, and says so when the device refuses', async () => {
-    queue.rows.push(queuedTransaction(queuedExpense('q1')))
-    const wrapper = mountSheet()
-    await flushPromises()
-    signOut.mockImplementationOnce(async () => {
-      // Another tab records one meanwhile.
-      queue.rows.push(queuedTransaction(queuedExpense('q2')))
-      useSessionStore().clear()
-    })
-    const clear = vi.spyOn(queue.outboxRepository, 'clear').mockRejectedValueOnce(new Error('no'))
-    await logoutButton(wrapper).trigger('click')
-    await flushPromises()
-    const buttons = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
-    buttons.find((button) => button.textContent?.trim() === 'Sign out and delete')!.click()
-    await flushPromises()
-    expect(clear).toHaveBeenCalledWith('u1', ['q1'])
-    expect(useSessionStore().notice).toContain("couldn't be deleted from this device yet")
-    clear.mockRestore()
-  })
+  it.each([
+    ['hidden', "They won't sync"],
+    ['kept', 'They may sync'],
+  ] as const)(
+    'deletes only what the dialog was about, and says when it is %s',
+    async (outcome, said) => {
+      queue.rows.push(queuedTransaction(queuedExpense('q1')))
+      const wrapper = mountSheet()
+      await flushPromises()
+      signOut.mockImplementationOnce(async () => {
+        // Another tab records one meanwhile.
+        queue.rows.push(queuedTransaction(queuedExpense('q2')))
+        useSessionStore().clear()
+      })
+      const clear = vi.spyOn(queue.outboxRepository, 'clear').mockResolvedValueOnce(outcome)
+      await logoutButton(wrapper).trigger('click')
+      await flushPromises()
+      const buttons = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      buttons.find((button) => button.textContent?.trim() === 'Sign out and delete')!.click()
+      await flushPromises()
+      expect(clear).toHaveBeenCalledWith('u1', ['q1'])
+      expect(useSessionStore().notice).toContain(said)
+      clear.mockRestore()
+    },
+  )
 
   it('does not take a queue it cannot read for an empty one', async () => {
     const list = vi.spyOn(queue.outboxRepository, 'list').mockRejectedValue(new Error('no'))

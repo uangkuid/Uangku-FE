@@ -124,7 +124,7 @@ function logoutAnyway() {
 function dropUnreadable() {
   if (!user.value) return
   const ids = outbox.unreadable.map(({ id }) => id)
-  outbox.clear(user.value.id, ids).catch(() => undefined)
+  void outbox.clear(user.value.id, ids)
 }
 
 // The photo: pick a file, crop it in a second sheet, upload the crop.

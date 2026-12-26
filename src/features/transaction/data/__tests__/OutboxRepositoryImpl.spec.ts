@@ -128,7 +128,7 @@ describe('OutboxRepositoryImpl', () => {
     await repository.add(draft('t1'))
     await repository.add(draft('t2'))
     store.full = true
-    await expect(repository.clear('u1', ['t1'])).rejects.toThrow('refused')
+    expect(await repository.clear('u1', ['t1'])).toBe('hidden')
     expect((await repository.list()).map(({ id }) => id)).toEqual(['t2'])
     expect(store.rows.size).toBe(2)
 
@@ -136,6 +136,22 @@ describe('OutboxRepositoryImpl', () => {
     expect(await repository.list()).toHaveLength(1)
     expect(store.rows.size).toBe(1)
     expect(localStorage.getItem(DISCARDED_KEY)).toBeNull()
+  })
+
+  it('says so when it can neither delete nor note it, and hides it until the app is loaded again', async () => {
+    await repository.add(draft('t1'))
+    store.full = true
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    expect(await repository.clear('u1', ['t1'])).toBe('kept')
+    set.mockRestore()
+    expect(await repository.list()).toEqual([])
+    expect(store.rows.size).toBe(1)
+
+    store.full = false
+    expect(await repository.list()).toEqual([])
+    expect(store.rows.size).toBe(0)
   })
 
   it('keeps nothing that would not be found again', async () => {

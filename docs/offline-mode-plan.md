@@ -294,7 +294,10 @@ online, dan saldonya sama dengan perhitungan server.
   antrean yang melanjutkan. Kalau langsung ditolak, entri dihapus dan form menampilkan alasannya.
 - Tanpa Web Locks antrean tidak dipakai: dua tab bisa mengirim dan menghapus entri yang sama.
 - Sign out hanya menghapus entri yang disebut di dialog. Kalau perangkat menolak menghapus, entri itu
-  disembunyikan, tidak dikirim, dan dihapus di kesempatan berikutnya.
+  disembunyikan, tidak dikirim, dan dihapus di kesempatan berikutnya. Kalau catatan itu pun tidak bisa
+  disimpan, halaman login bilang entri itu mungkin masih terkirim.
+- Saldo menyimpan waktu diterimanya (`balanceAt`). Entri yang pernah dikirim hanya ditambahkan ke saldo
+  yang lebih tua dari percobaan pertamanya: saldo yang lebih baru mungkin sudah menghitungnya.
 - Percobaan ulang mulai 5 detik, berlipat dua sampai 5 menit.
 - Yang sudah sync dikunci saat offline, dengan penjelasan. Wallet family tidak ditawarkan saat offline.
 - **Belum ada:** sakelar offline di My Account, saran memasang app, dan pengingat antrean yang sudah lama.

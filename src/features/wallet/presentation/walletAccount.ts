@@ -22,6 +22,8 @@ export interface WalletAccount extends Wallet {
   unverified?: boolean
   /** How many transactions its balance counts that only this device has. */
   unsynced?: number
+  /** When the backend gave this balance, in milliseconds. */
+  balanceAt?: number
 }
 
 export const WALLET_NAME_LIMIT = 24

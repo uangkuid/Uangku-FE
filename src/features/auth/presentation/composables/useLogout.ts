@@ -13,6 +13,12 @@ const pending = ref(false)
 /** Why the last sign-out failed; empty until one does, and again when the next one starts. */
 const failure = ref('')
 
+const NOT_DELETED = {
+  hidden:
+    "Some transactions couldn't be deleted from this device yet. They won't sync, and we'll delete them the next time you sign in here.",
+  kept: "Some transactions couldn't be deleted from this device. They may sync the next time you sign in here.",
+}
+
 /**
  * Signs the user out. Does nothing while another sign-out is pending. Those in `discard`,
  * which were not synced, are deleted once the sign-out worked; any other stays on this device for the
@@ -29,12 +35,11 @@ async function logout(discard: string[] = []): Promise<void> {
     // On success the session is gone: sessionWiring closes every overlay and goes to the login.
     await authUseCases.signOut()
     if (discard.length && userId) {
-      await outbox.clear(userId, discard).catch(() => {
-        // The outbox keeps them out of sight, and unsent. The login screen says it, if still there.
-        if (session.status !== 'signedOut') return
-        session.notice =
-          "Some transactions couldn't be deleted from this device yet. They won't sync, and we'll delete them the next time you sign in here."
-      })
+      const outcome = await outbox.clear(userId, discard)
+      // The login screen says it, if it is still there.
+      if (outcome !== 'deleted' && session.status === 'signedOut') {
+        session.notice = NOT_DELETED[outcome]
+      }
     }
   } catch (error) {
     failure.value = authErrorMessage(reasonOf(error))

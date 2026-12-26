@@ -28,6 +28,7 @@ export function fakeOutbox() {
     },
     async clear(_userId, ids) {
       for (const id of ids) if (at(id) >= 0) rows.splice(at(id), 1)
+      return 'deleted'
     },
     forget() {},
     onChange: () => () => {},

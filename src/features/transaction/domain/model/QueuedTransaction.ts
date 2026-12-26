@@ -21,6 +21,8 @@ export interface QueuedTransaction {
    * nor dropped until that is known.
    */
   attempted: boolean
+  /** When it was first sent, in milliseconds: the backend's balances from before that lack it. */
+  attemptedAt?: number
   /** Null when it does not open with the user's keys. */
   content: QueuedDraft | null
   /** Tells this version from an edited one. */

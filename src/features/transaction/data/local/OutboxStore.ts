@@ -9,6 +9,7 @@ export interface OutboxRow {
   state: 'pending' | 'failed'
   reason: QueueFailure | null
   attempted: boolean
+  attemptedAt?: number
   sealed: string
 }
 

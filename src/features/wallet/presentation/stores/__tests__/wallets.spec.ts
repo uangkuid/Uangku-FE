@@ -86,6 +86,7 @@ describe('wallets store', () => {
         canManage: true,
         canRequestDelete: false,
         deleteRequested: false,
+        balanceAt: expect.any(Number),
       },
       {
         id: 'w2',
@@ -99,6 +100,7 @@ describe('wallets store', () => {
         canRequestDelete: false,
         deleteRequested: false,
         unreadable: true,
+        balanceAt: expect.any(Number),
       },
       {
         id: 'w3',
@@ -112,6 +114,7 @@ describe('wallets store', () => {
         canRequestDelete: false,
         deleteRequested: false,
         unreadable: true,
+        balanceAt: expect.any(Number),
       },
     ])
   })

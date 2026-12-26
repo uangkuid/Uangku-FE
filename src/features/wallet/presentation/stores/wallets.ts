@@ -22,8 +22,13 @@ export type FamilyWalletsStatus = WalletsStatus | 'locked'
 /** The personal wallets, as this device keeps them (`offlineCache`). */
 const COPY = 'wallets'
 
-/** Per wallet, what its balance lacks, and the ids of what makes that up. */
-export type UnsyncedChanges = ReadonlyMap<string, { amount: number; ids: string[] }>
+/** What something in the outbox, by its `id`, does to one wallet. */
+export interface UnsyncedChange {
+  id: string
+  amount: number
+  /** When it was first sent, in milliseconds; null while the backend certainly does not have it. */
+  sentAt: number | null
+}
 
 /**
  * The user's wallets from the backend, opened on this device, for every screen that shows wallets
@@ -43,19 +48,34 @@ export const useWalletsStore = defineStore('wallets', () => {
   const familyStatus = ref<FamilyWalletsStatus>('idle')
   const local = walletLookup(list)
   /** What this device recorded and the backend's balances do not have yet, by wallet. */
-  const unsynced = shallowRef<UnsyncedChanges>(new Map())
+  const unsynced = shallowRef<ReadonlyMap<string, UnsyncedChange[]>>(new Map())
   /** The wallets as the screens show them: with what is not synced yet. */
   const shown = computed({
     get: () =>
       unsynced.value.size
         ? list.value.map((wallet) => {
-            const change = unsynced.value.get(wallet.id)
-            if (!change || wallet.unreadable) return wallet
-            const balance = wallet.balance + change.amount
-            return { ...wallet, balance, unsynced: change.ids.length }
+            const changes = missingFrom(wallet)
+            if (!changes.length || wallet.unreadable) return wallet
+            const balance = changes.reduce((sum, { amount }) => sum + amount, wallet.balance)
+            return { ...wallet, balance, unsynced: changes.length }
           })
         : list.value,
     set: (wallets) => (list.value = wallets),
+  })
+  /**
+   * What the wallet's balance does not count yet. The backend may have what was sent, and a balance it
+   * gave after that may count it: only an older one certainly does not. It is right again as soon as the
+   * outbox knows.
+   */
+  function missingFrom(wallet: WalletAccount): UnsyncedChange[] {
+    return (unsynced.value.get(wallet.id) ?? []).filter(
+      ({ sentAt }) => sentAt === null || (wallet.balanceAt ?? Infinity) < sentAt,
+    )
+  }
+  /** A wallet as the backend just gave it. */
+  const received = (wallet: Parameters<typeof toWalletAccount>[0]): WalletAccount => ({
+    ...toWalletAccount(wallet),
+    balanceAt: Date.now(),
   })
   let familyPending: Promise<void> | null = null
   /** Like `generation`, for the user's family. */
@@ -168,10 +188,7 @@ export const useWalletsStore = defineStore('wallets', () => {
         wallets = await walletUseCases.getFamilyWallets(id)
         if (asked !== familyGeneration) return
       } while (before !== writes)
-      list.value = [
-        ...list.value.filter((wallet) => !wallet.family),
-        ...wallets.map(toWalletAccount),
-      ]
+      list.value = [...list.value.filter((wallet) => !wallet.family), ...wallets.map(received)]
       familyStatus.value = 'ready'
     }
     const request: Promise<void> = read()
@@ -223,10 +240,7 @@ export const useWalletsStore = defineStore('wallets', () => {
         wallets = await walletUseCases.getWallets()
         if (asked !== generation) return
       } while (before !== writes)
-      list.value = [
-        ...wallets.map(toWalletAccount),
-        ...list.value.filter((wallet) => wallet.family),
-      ]
+      list.value = [...wallets.map(received), ...list.value.filter((wallet) => wallet.family)]
       readAt = Date.now()
       status.value = 'ready'
       copies.settle(COPY)
@@ -254,7 +268,7 @@ export const useWalletsStore = defineStore('wallets', () => {
     const askedFamily = familyGeneration
     const familyId = shared ? session.user?.family?.id : undefined
     if (shared && !familyId) throw new Error('The user has no family.')
-    const wallet = toWalletAccount(await walletUseCases.createWallet(name, familyId))
+    const wallet = received(await walletUseCases.createWallet(name, familyId))
     writes++
     if (asked === generation && (!shared || askedFamily === familyGeneration)) {
       // A read answered while the wallet was being made may hold it already.
@@ -344,7 +358,7 @@ export const useWalletsStore = defineStore('wallets', () => {
   }
 
   /** What waits on this device to be sent. */
-  function setUnsynced(changes: UnsyncedChanges) {
+  function setUnsynced(changes: ReadonlyMap<string, UnsyncedChange[]>) {
     unsynced.value = changes
   }
 
@@ -352,7 +366,7 @@ export const useWalletsStore = defineStore('wallets', () => {
   function unsyncedIn(counted: WalletAccount[]): number {
     const ids = counted
       .filter((wallet) => wallet.unsynced)
-      .flatMap((wallet) => unsynced.value.get(wallet.id)?.ids ?? [])
+      .flatMap((wallet) => missingFrom(wallet).map(({ id }) => id))
     return new Set(ids).size
   }
 
@@ -360,7 +374,7 @@ export const useWalletsStore = defineStore('wallets', () => {
   function setBalance(id: string, balance: number) {
     writes++
     const wallet = local.find(id)
-    if (wallet && !wallet.unreadable) wallet.balance = balance
+    if (wallet && !wallet.unreadable) Object.assign(wallet, { balance, balanceAt: Date.now() })
   }
 
   /** Reads the balance again, after something else changed it. */

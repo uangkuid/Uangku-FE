@@ -7,7 +7,7 @@ import type {
   QueuedTransaction,
   QueueFailure,
 } from '../domain/model/QueuedTransaction'
-import type { OutboxRepository } from '../domain/OutboxRepository'
+import type { ClearOutcome, OutboxRepository } from '../domain/OutboxRepository'
 import { IndexedDbOutboxStore, type OutboxRow, type OutboxStore } from './local/OutboxStore'
 
 /**
@@ -33,6 +33,8 @@ export class OutboxRepositoryImpl implements OutboxRepository {
   private openedFor: string | null = null
   private channel: BroadcastChannel | null | undefined
   private readonly handlers = new Set<() => void>()
+  /** Those to be deleted that the device refused, for when it does not even keep that. */
+  private readonly discarded = new Set<string>()
 
   constructor(private readonly store: OutboxStore = new IndexedDbOutboxStore()) {}
 
@@ -50,12 +52,13 @@ export class OutboxRepositoryImpl implements OutboxRepository {
     checkOwner(owner)
     this.openedFor = owner.userId
     this.opened = new Map(rows.map((row, index) => [row.sealed, contents[index]!]))
-    return rows.map(({ id, createdAt, state, reason, attempted, sealed }, index) => ({
+    return rows.map(({ id, createdAt, state, reason, attempted, attemptedAt, sealed }, index) => ({
       id,
       createdAt,
       state,
       reason,
       attempted,
+      attemptedAt,
       content: contents[index]!,
       version: sealed,
     }))
@@ -98,7 +101,9 @@ export class OutboxRepositoryImpl implements OutboxRepository {
 
   claim({ id, version }: QueuedTransaction): Promise<boolean> {
     return this.change(currentOwner().userId, id, (row) =>
-      row.sealed === version && row.state === 'pending' ? { ...row, attempted: true } : null,
+      row.sealed === version && row.state === 'pending'
+        ? { ...row, attempted: true, attemptedAt: row.attempted ? row.attemptedAt : Date.now() }
+        : null,
     )
   }
 
@@ -110,6 +115,7 @@ export class OutboxRepositoryImpl implements OutboxRepository {
     await this.change(currentOwner().userId, id, (row) => ({
       ...row,
       attempted: false,
+      attemptedAt: undefined,
       ...(reason && { state: 'failed', reason }),
     }))
   }
@@ -120,12 +126,13 @@ export class OutboxRepositoryImpl implements OutboxRepository {
     )
   }
 
-  async clear(userId: string, ids: string[]): Promise<void> {
+  async clear(userId: string, ids: string[]): Promise<ClearOutcome> {
     try {
       await this.store.delete(userId, ids)
-    } catch (error) {
-      saveDiscarded([...discardedIds(), ...ids])
-      throw error
+      return 'deleted'
+    } catch {
+      for (const id of ids) this.discarded.add(id)
+      return saveDiscarded([...discardedIds(), ...ids]) ? 'hidden' : 'kept'
     } finally {
       this.tellOthers(userId)
     }
@@ -133,12 +140,13 @@ export class OutboxRepositoryImpl implements OutboxRepository {
 
   /** What the user chose to lose never comes back, nor is it sent: deleting it is tried again. */
   private async withoutDiscarded(userId: string, rows: OutboxRow[]): Promise<OutboxRow[]> {
-    const discarded = new Set(discardedIds())
+    const discarded = new Set([...discardedIds(), ...this.discarded])
     const ids = rows.map(({ id }) => id).filter((id) => discarded.has(id))
     if (!ids.length) return rows
     try {
       await this.store.delete(userId, ids)
       saveDiscarded(discardedIds().filter((id) => !ids.includes(id)))
+      for (const id of ids) this.discarded.delete(id)
     } catch {
       // Next time, then.
     }
@@ -187,9 +195,15 @@ function discardedIds(): string[] {
   }
 }
 
-function saveDiscarded(ids: string[]) {
-  if (ids.length) safeStorage.set(DISCARDED_KEY, JSON.stringify(ids))
-  else safeStorage.remove(DISCARDED_KEY)
+/** Returns whether the device took it. */
+function saveDiscarded(ids: string[]): boolean {
+  if (!ids.length) {
+    safeStorage.remove(DISCARDED_KEY)
+    return true
+  }
+  const saved = JSON.stringify(ids)
+  safeStorage.set(DISCARDED_KEY, saved)
+  return safeStorage.get(DISCARDED_KEY) === saved
 }
 
 function sealDraft(owner: Owner, content: QueuedDraft): Promise<string> {

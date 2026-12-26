@@ -6,7 +6,7 @@ import { dateParts, today, type IsoDate } from '@/core/common/date'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
-import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import { useWalletsStore, type UnsyncedChange } from '@/features/wallet/presentation/stores/wallets'
 import { transactionUseCases } from '../../di'
 import {
   recordedTransfer,
@@ -183,28 +183,17 @@ export const useTransactionsStore = defineStore('transactions', () => {
     queue.value.flatMap((entry) => rowsOf(entry, session.user?.id ?? '')),
   )
   const all = computed(() => [...queued.value, ...stored.value])
-  /**
-   * Those the wallets' balances do not have yet. The backend may have one that was sent, and its balance
-   * then counts it already: only the list of its year tells, by having it or not.
-   */
-  const uncounted = computed(() =>
-    queue.value.filter(
-      ({ attempted, content }) =>
-        !attempted || isReady(dateParts(content!.draft.date).year, 'personal'),
-    ),
-  )
   watch(
-    uncounted,
+    queue,
     (waiting) => {
-      const changes = new Map<string, { amount: number; ids: string[] }>()
-      const rows = waiting.flatMap((entry) =>
-        rowsOf(entry, '').map((row) => ({ ...row, entryId: entry.id })),
-      )
-      for (const { entryId, walletId, type, transfer, amount } of rows) {
-        const before = changes.get(walletId) ?? { amount: 0, ids: [] }
-        const incoming = transfer ? transfer.direction === 'in' : type === 'income'
-        const delta = incoming ? amount! : -amount!
-        changes.set(walletId, { amount: before.amount + delta, ids: [...before.ids, entryId] })
+      const changes = new Map<string, UnsyncedChange[]>()
+      for (const entry of waiting) {
+        const sentAt = entry.attempted ? (entry.attemptedAt ?? 0) : null
+        for (const { walletId, type, transfer, amount } of rowsOf(entry, '')) {
+          const incoming = transfer ? transfer.direction === 'in' : type === 'income'
+          const change = { id: entry.id, amount: incoming ? amount! : -amount!, sentAt }
+          changes.set(walletId, [...(changes.get(walletId) ?? []), change])
+        }
       }
       wallets.setUnsynced(changes)
     },
