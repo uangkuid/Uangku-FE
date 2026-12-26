@@ -1,6 +1,8 @@
 /* Orata Design System tokens: color roles (light and dark), elevation, state layers and motion. */
 :root,
 [data-theme='light'] {
+  /* Scrollbars and other controls the browser draws itself. */
+  color-scheme: light;
   --primary: #276389;
   --on-primary: #ffffff;
   --primary-container: #cae6ff;
@@ -53,6 +55,7 @@
   --on-category-container: #242424;
 }
 [data-theme='dark'] {
+  color-scheme: dark;
   --primary: #96cdf8;
   --on-primary: #00344e;
   --primary-container: #004b6f;
@@ -86,6 +89,19 @@
   --inverse-primary: #276389;
   --scrim: #000000;
   --shadow: #000000;
+  /* The design has no dark status colors yet; these take the same M3 tones as the roles above. */
+  --success: #98d5a4;
+  --on-success: #00391a;
+  --success-container: #15512c;
+  --on-success-container: #b3f1bf;
+  --warning: #ffb877;
+  --on-warning: #4c2700;
+  --warning-container: #6c3a07;
+  --on-warning-container: #ffdcc3;
+  --info: #abc7ff;
+  --on-info: #0b305f;
+  --info-container: #284777;
+  --on-info-container: #d7e3ff;
 }
 
 /* Theme-independent tokens, following Material 3 Expressive. */
