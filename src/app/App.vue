@@ -7,6 +7,7 @@ import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadin
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useAccountSheetStore } from '@/core/layout/accountSheet'
+import { useThemeStore } from '@/core/layout/theme'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
 import { watchConnection } from '@/core/network/watchConnection'
 import { useSessionStore } from '@/core/session/sessionStore'
@@ -20,6 +21,8 @@ const overlays = useOverlayStore()
 const transactionForm = useTransactionFormStore()
 const accountSheet = useAccountSheetStore()
 const session = useSessionStore()
+// Made here so that every screen follows a theme changed in another tab.
+useThemeStore()
 
 onUnmounted(wireOfflineCache())
 onUnmounted(wireOutbox())

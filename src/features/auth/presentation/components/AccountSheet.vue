@@ -9,6 +9,7 @@ import IconDocument from '@/core/designsystem/icons/IconDocument.vue'
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import IconLogout from '@/core/designsystem/icons/IconLogout.vue'
+import IconMoon from '@/core/designsystem/icons/IconMoon.vue'
 import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
 import IconShield from '@/core/designsystem/icons/IconShield.vue'
 import IconSliders from '@/core/designsystem/icons/IconSliders.vue'
@@ -21,6 +22,7 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
+import { useThemeStore } from '@/core/layout/theme'
 import { userInitials } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
@@ -86,6 +88,8 @@ function rowAttrs({ to, open }: Row) {
 const session = useSessionStore()
 const user = computed(() => session.user)
 const pinLabelId = useId()
+const themeLabelId = useId()
+const theme = useThemeStore()
 
 // Shared with every sheet that is opened, so that a sign-out started from a sheet that has since
 // been closed still shows as pending, or as failed, in the next one.
@@ -244,6 +248,18 @@ async function onPhotoPicked(event: Event) {
           /></template>
           <template #headline>{{ row.label }}</template>
           <template #trailing><IconChevronRight class="size-6" /></template>
+        </OraListItem>
+        <!-- The settings card, the second one, ends with the theme of this device. -->
+        <OraListItem v-if="index === 1">
+          <template #leading><IconMoon class="size-6 text-on-surface-variant" /></template>
+          <template #headline><span :id="themeLabelId">Dark Mode</span></template>
+          <template #trailing>
+            <OraSwitch
+              :model-value="theme.dark"
+              :aria-labelledby="themeLabelId"
+              @update:model-value="theme.setDark"
+            />
+          </template>
         </OraListItem>
       </OraList>
 

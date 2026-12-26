@@ -1,16 +1,16 @@
+<!-- Fluent UI System Icons `weather_moon` Regular, as the design's `Icon/Moon` draws it. -->
 <template>
   <svg
     xmlns="http://www.w3.org/2000/svg"
     width="24"
     height="24"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
+    viewBox="0 0 28 28"
+    fill="currentColor"
     aria-hidden="true"
   >
-    <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+    <path
+      transform="translate(3.495 2.346)"
+      d="M19.868 17.489C16.646 23.07 9.51 24.982 3.929 21.76C2.409 20.883 1.129 19.695 0.155 18.28C-0.171 17.807 0.04 17.154 0.581 16.96C4.976 15.387 7.33 13.564 8.696 10.957C10.134 8.211 10.506 5.204 9.5 1.083C9.361 0.513 9.811 -0.03 10.397 0.001C12.213 0.099 13.988 0.621 15.597 1.55C21.178 4.772 23.09 11.908 19.868 17.489ZM10.246 11.769C8.786 14.555 6.383 16.551 2.292 18.184C3.002 18.996 3.846 19.692 4.804 20.245C9.547 22.983 15.614 21.358 18.352 16.614C21.091 11.87 19.466 5.804 14.722 3.065C13.699 2.474 12.599 2.078 11.464 1.88C12.219 5.828 11.732 8.931 10.246 11.769Z"
+    />
   </svg>
 </template>
