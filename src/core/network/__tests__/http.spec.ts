@@ -131,12 +131,17 @@ describe('sendRequest', () => {
     expect(settled).not.toHaveBeenCalled()
   })
 
-  it('takes an answer that breaks off for none, whatever its status', async () => {
+  it('takes an answer that breaks off for none, except a 401', async () => {
+    let status = 400
     const broken = () =>
       new ReadableStream({ start: (controller) => controller.error(new TypeError('broken')) })
-    vi.stubGlobal('fetch', async () => new Response(broken(), { status: 400 }))
+    vi.stubGlobal('fetch', async () => new Response(broken(), { status }))
 
     expect((await failure(sendRequest('/transaction'))).status).toBe(0)
+
+    status = 401
+    expect((await failure(sendRequest('/auth/refresh-token'))).status).toBe(401)
+    expect(connection.value).toBe('online')
   })
 
   it('counts any answer as a connection, even when the device says it has none', async () => {

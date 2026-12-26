@@ -22,7 +22,8 @@ export interface RequestOptions {
   headers?: Record<string, string>
   /**
    * How long to wait for the whole answer, in milliseconds. Null waits for as long as it takes: for
-   * the requests that change the session's cookie, whose answer must not be missed.
+   * the requests whose answer must not be missed, because they change the session's cookie or the
+   * app holds or gets something only once (a new Family Secret Key, a rotation's id).
    */
   timeout?: number | null
 }
@@ -56,7 +57,7 @@ export function apiUrl(path: string): string {
  * envelope `status` of 500 on HTTP 200 is a server error the backend did not catch.
  *
  * An answer that does not arrive in time, or not whole, is no answer (status 0): the server may have
- * done what was asked all the same.
+ * done what was asked all the same. Except a 401, which says all there is to say without its body.
  */
 export async function sendRequest<T>(
   path: string,
@@ -85,14 +86,16 @@ export async function sendRequest<T>(
   const timer = limit === null ? undefined : setTimeout(() => controller.abort(), limit)
   init.signal = controller.signal
 
-  let response: Response
-  let payload: unknown
+  let response: Response | undefined
+  let payload: unknown = null
   try {
     response = await fetch(apiUrl(path), init)
     payload = await readJson(response)
   } catch {
-    reportNoAnswer()
-    throw new ApiError(0, 'Network error')
+    if (response?.status !== 401) {
+      reportNoAnswer()
+      throw new ApiError(0, 'Network error')
+    }
   } finally {
     clearTimeout(timer)
   }

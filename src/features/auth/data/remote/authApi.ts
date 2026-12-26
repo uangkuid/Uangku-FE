@@ -38,6 +38,7 @@ export const authApi = {
       method: 'POST',
       body: { email, auth_key: authKey },
       headers: WEB_CLIENT_HEADERS,
+      timeout: null,
     })
   },
 

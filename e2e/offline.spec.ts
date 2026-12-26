@@ -38,6 +38,11 @@ test('opens without a connection once it was opened with one', async ({
   expect(fonts).toContain('loaded')
   expect(fonts).not.toContain('error')
 
+  // The worker leaves the API alone, also its root.
+  const apiPage = await context.newPage()
+  await expect(apiPage.goto('/api?check=1')).rejects.toThrow('ERR_INTERNET_DISCONNECTED')
+  await apiPage.close()
+
   await context.setOffline(false)
   await expect(page.getByText("You're offline.")).toBeHidden()
 })

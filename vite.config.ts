@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
@@ -7,6 +8,10 @@ import vueJsx from '@vitejs/plugin-vue-jsx'
 import { VitePWA } from 'vite-plugin-pwa'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { contentSecurityPolicyPlugin } from './build/contentSecurityPolicy.ts'
+import { retireServiceWorkerPlugin } from './build/retireServiceWorker.ts'
+
+/** A build that takes the service worker back from every device. */
+const retiresWorker = process.env.RETIRE_SERVICE_WORKER === 'true'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -25,11 +30,13 @@ export default defineConfig({
     vueJsx(),
     vueDevTools(),
     contentSecurityPolicyPlugin(),
+    retiresWorker && retireServiceWorkerPlugin(),
     // Builds `sw.js`, which keeps the app's own files on the device. `src/app/serviceWorker.ts`
     // registers it, and a new version waits there for the user (docs/offline-mode-plan.md §5.1).
     VitePWA({
       registerType: 'prompt',
       injectRegister: null,
+      disable: retiresWorker,
       // `public/manifest.webmanifest` is already linked in index.html.
       manifest: false,
       workbox: {
@@ -38,7 +45,7 @@ export default defineConfig({
         globIgnores: ['**/{jspdf,html2canvas,index.es,purify}*.js'],
         // Never answers for the API: what the backend sends is not kept here.
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api(\/|$)/],
+        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/],
         cleanupOutdatedCaches: true,
         inlineWorkboxRuntime: true,
       },

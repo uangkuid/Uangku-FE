@@ -165,7 +165,9 @@ Proses sync:
 mungkin sudah menyimpannya, jadi entri dikunci sampai statusnya pasti. Memilih wallet lain untuk entri
 `failed` membuat ID baru.
 
-**Timeout:** `sendRequest` mendapat batas 30 detik (upload 2 menit), kecuali refresh, register, dan logout. Penulisan yang timeout dianggap belum
+**Timeout:** `sendRequest` mendapat batas 30 detik (upload 2 menit), kecuali yang mengubah cookie sesi (refresh,
+login, register, logout) dan yang jawabannya hanya ada sekali (buat atau join keluarga, ganti Family
+Secret Key, mulai rotasi). Penulisan yang timeout dianggap belum
 pasti dan aman dikirim ulang.
 
 ### 5.5 Tampilan
@@ -208,8 +210,13 @@ _Selesai bila:_ build yang pernah dibuka bisa dimuat ulang tanpa jaringan sampai
 
 Catatan hasil (selesai):
 
-- Registrasi memakai `workbox-window` di `src/app/serviceWorker.ts`, bukan modul virtual plugin: modul itu
-  ikut me-reload tab lain, padahal di sana bisa ada form yang terisi. Tab lain hanya ditawari update.
+- Registrasi ditulis sendiri di `src/app/serviceWorker.ts`, bukan modul virtual plugin: modul itu
+  ikut me-reload tab lain, padahal di sana bisa ada form yang terisi. Tab lain hanya ditawari update,
+  dan memuat semua layarnya lebih dulu supaya tetap jalan setelah file versi lamanya terhapus.
+- **Rollback:** server tanpa `sw.js` tidak mencabut service worker yang sudah terpasang. Untuk menariknya,
+  deploy build `RETIRE_SERVICE_WORKER=true bun run build`: `sw.js`-nya datang seperti
+  update biasa (menunggu Reload atau app ditutup), lalu menghapus cache dan mencabut dirinya. Biarkan terpasang sampai semua
+  perangkat sempat membuka app, baru kembali ke versi tanpa service worker.
 - Batas request 30 detik, bukan 15: daftar transaksi yang besar di koneksi lambat bisa butuh lebih lama.
   Jawaban yang terputus di tengah dianggap tidak ada jawaban.
 - Selama server tidak terjangkau, app bertanya ulang tiap 15 detik (`watchConnection`).

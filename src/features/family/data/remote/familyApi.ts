@@ -30,10 +30,13 @@ export const ROTATION_BATCH = 200
 
 /**
  * The family endpoints, like a Retrofit service interface.
+ *
+ * Those with `timeout: null` give or publish something that exists only once: a new Family Secret
+ * Key, the key of an invitation, a rotation's id. Giving up on their answer could lose it.
  */
 export const familyApi = {
   create(body: CreateFamilyRequest) {
-    return apiRequest<unknown>('/family', { method: 'POST', body })
+    return apiRequest<unknown>('/family', { method: 'POST', body, timeout: null })
   },
 
   get(familyId: string) {
@@ -93,7 +96,7 @@ export const familyApi = {
   },
 
   join(body: JoinFamilyRequest) {
-    return apiRequest<JoinedFamilyDto>('/family/join', { method: 'POST', body })
+    return apiRequest<JoinedFamilyDto>('/family/join', { method: 'POST', body, timeout: null })
   },
 
   myKey(familyId: string) {
@@ -112,6 +115,7 @@ export const familyApi = {
     return apiRequest<{ secret_generation: number }>(`${familyPath(familyId)}/secret`, {
       method: 'PUT',
       body,
+      timeout: null,
     })
   },
 
@@ -131,6 +135,7 @@ export const familyApi = {
     return apiRequest<RotationDto>(`${familyPath(familyId)}/rotation`, {
       method: 'POST',
       body: { key_version: keyVersion },
+      timeout: null,
     })
   },
 
