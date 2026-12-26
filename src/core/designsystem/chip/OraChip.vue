@@ -39,7 +39,7 @@ const classes = computed(() => {
 </script>
 
 <!--
-  M3 chips. The filter chip has the Uangku shape: a pill that squares off when selected. Assist and
+  M3 chips. The filter chip has the Orata shape: a pill that squares off when selected. Assist and
   suggestion chips follow M3, with an optional leading `icon` slot. A removable chip is
   `OraInputChip`.
 -->

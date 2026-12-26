@@ -33,7 +33,7 @@ const { familyName, secretKey, confirmed, held, save, print } = useFamilyKit()
       intro="This key was created by your family admin and is shared only with members. Here's what you need to know:"
       :steps="[
         'This Secret Key belongs to this family only.',
-        'Uangku does not store your Secret Key.',
+        'Orata does not store your Secret Key.',
         'Keep it safe. Losing it may prevent you from accessing your data.',
         'You need it to open the family on another device.',
       ]"

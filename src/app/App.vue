@@ -27,7 +27,7 @@ usePendingFamilyKit()
     v-if="session.status === 'unknown'"
     class="flex min-h-dvh items-center justify-center bg-surface"
   >
-    <OraLoadingIndicator label="Opening Uangku" />
+    <OraLoadingIndicator label="Opening Orata" />
   </div>
   <!-- While an overlay is open, the page behind it takes no focus or clicks. -->
   <div v-else :inert="overlays.isOpen || undefined">

@@ -26,7 +26,7 @@ test('creates a family, saves its kit and lands on the Family screen', async ({ 
 
   // The kit holds the user until they confirm it is stored.
   await page.getByRole('button', { name: 'Save Secret Key' }).click()
-  await expect(page.getByText('Saved as Uangku-Family-Emergency-Kit.pdf.')).toBeVisible()
+  await expect(page.getByText('Saved as Orata-Family-Emergency-Kit.pdf.')).toBeVisible()
   // A download may never be kept, so the way on opens only when the user says it is stored.
   await expect(page.getByRole('button', { name: 'Go to Family' })).toBeDisabled()
   await page.getByRole('checkbox', { name: 'I stored my Family Secret Key somewhere safe' }).check()

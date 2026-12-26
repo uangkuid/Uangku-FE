@@ -38,7 +38,7 @@ test('goes to login when the session ends while a sheet is open', async ({ page 
   await other.evaluate(() => new BroadcastChannel('uangku-auth').postMessage({ type: 'logout' }))
 
   await expect(page).toHaveURL((url) => url.pathname === '/login')
-  await expect(page.getByRole('heading', { name: 'Welcome Back to Uangku' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 

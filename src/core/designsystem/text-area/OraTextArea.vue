@@ -11,7 +11,7 @@ const { rows = 2 } = defineProps<{
 const model = defineModel<string>({ required: true })
 </script>
 
-<!-- A multi-line filled text field, with the label inside the Uangku container. -->
+<!-- A multi-line filled text field, with the label inside the Orata container. -->
 <template>
   <label
     class="flex flex-col gap-1.5 rounded-list-outer bg-surface-container-highest px-5 py-4 inset-ring-primary [transition:box-shadow_var(--motion-fast-effects)] focus-within:inset-ring-3"

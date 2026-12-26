@@ -1,6 +1,6 @@
 # Uangku-FE
 
-Web frontend for Uangku, built with Vue 3 and Vite.
+Web frontend for Orata (formerly Uangku), built with Vue 3 and Vite.
 
 ## Recommended IDE Setup
 

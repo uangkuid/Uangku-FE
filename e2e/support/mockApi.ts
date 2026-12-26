@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import { EnvelopeContextInput, UangkuCrypto, type UnlockedSession } from '@uangku/core-crypto'
 
 /**
- * A fake Uangku backend for the e2e tests, served with `page.route`, so CI needs no server or
+ * A fake Orata backend for the e2e tests, served with `page.route`, so CI needs no server or
  * database. The account's keys are made with the real crypto library, so the browser runs the real
  * login derivation, unwraps real private keys and verifies
  * real envelope v3 signatures. Ids are UUIDs, as envelope contexts require.

@@ -2,7 +2,7 @@
 import { inject } from 'vue'
 import { storeToRefs } from 'pinia'
 import { routeLocationKey, RouterLink } from 'vue-router'
-import logoUrl from '@/assets/uangku-logo.svg'
+import logoUrl from '@/assets/orata-logo.svg'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import IconMenu from '@/core/designsystem/icons/IconMenu.vue'
 import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
@@ -45,9 +45,9 @@ const { expanded } = storeToRefs(useNavRailStore())
         v-if="expanded"
         :to="{ name: 'home' }"
         class="focus-ring mr-auto ml-2 flex items-center rounded-corner-sm"
-        aria-label="Uangku home"
+        aria-label="Orata home"
       >
-        <img :src="logoUrl" alt="Uangku" width="112" height="28" class="h-7 w-28" />
+        <img :src="logoUrl" alt="Orata" width="104" height="40" class="h-10 w-26" />
       </RouterLink>
     </div>
 
@@ -91,13 +91,13 @@ const { expanded } = storeToRefs(useNavRailStore())
       :class="
         expanded ? 'rounded-corner-lg-inc px-3.5 py-3' : 'size-12 justify-center rounded-corner-lg'
       "
-      title="End-to-end encrypted — only your devices can read your data."
+      title="End-to-end encrypted — only your devices can read your amounts, notes and wallet names."
     >
       <IconLock class="flex-none" width="20" height="20" />
       <span v-if="expanded" class="flex flex-col gap-0.5">
         <span class="text-label-medium font-semibold text-on-surface">End-to-end encrypted</span>
         <span class="text-body-small text-on-surface-variant">
-          Only your devices can read your data.
+          Only your devices can read amounts, notes and wallet names.
         </span>
       </span>
     </div>

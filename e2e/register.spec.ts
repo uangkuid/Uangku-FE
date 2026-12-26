@@ -56,13 +56,13 @@ test('creates an account, saves the Emergency Kit and opens home unlocked', asyn
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save Secret Key' }).click()
   const kit = await download
-  expect(kit.suggestedFilename()).toBe('Uangku-Emergency-Kit.pdf')
+  expect(kit.suggestedFilename()).toBe('Orata-Emergency-Kit.pdf')
   const pdf = await readFile(await kit.path(), 'latin1')
   expect(pdf.startsWith('%PDF-')).toBe(true)
   expect(pdf).toContain(secretKey)
 
   await expect(page.getByRole('checkbox', { name: /Remember Secret Key/ })).toBeChecked()
-  await page.getByRole('link', { name: 'Continue to Uangku' }).click()
+  await page.getByRole('link', { name: 'Continue to Orata' }).click()
 
   await expect(page).toHaveURL((url) => url.pathname === '/')
   await expect(page.getByLabel(`Account, ${NEW_USER.name}`)).toBeVisible()

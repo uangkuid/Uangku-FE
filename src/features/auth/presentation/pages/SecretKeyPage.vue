@@ -56,7 +56,8 @@ const facts = [
         Generate Secret Key
       </h1>
       <p class="text-body-large text-on-surface-variant">
-        At Uangku, your data is safeguarded with unmatched security. Here's how it works:
+        Orata locks your amounts, notes and wallet names on your device before sending them. Here's
+        how it works:
       </p>
       <ul class="mt-1 flex flex-col gap-3.5">
         <li v-for="fact in facts" :key="fact.text" class="flex items-center gap-4">
@@ -80,7 +81,7 @@ const facts = [
           <IconInfo class="size-5" />
         </span>
         <span class="text-body-large">
-          <strong class="font-semibold">Uangku does not store your Secret Key.</strong> Keep it
+          <strong class="font-semibold">Orata does not store your Secret Key.</strong> Keep it
           secure and don't lose it!
         </span>
       </div>

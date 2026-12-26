@@ -7,7 +7,7 @@ import {
   kitPainter,
 } from '@/features/auth/presentation/emergencyKitPdf'
 
-export const FAMILY_KIT_FILE = 'Uangku-Family-Emergency-Kit.pdf'
+export const FAMILY_KIT_FILE = 'Orata-Family-Emergency-Kit.pdf'
 
 export interface FamilyKit {
   familyName: string
@@ -27,7 +27,7 @@ export function drawFamilyKit(pdf: jsPDF, kit: FamilyKit) {
 
   pdf.setFillColor(...PRIMARY)
   pdf.rect(0, 0, 210, 44, 'F')
-  write('Uangku', 18, { size: 14, weight: 'bold', color: WHITE })
+  write('Orata', 18, { size: 14, weight: 'bold', color: WHITE })
   write('Family Emergency Kit', 33, { size: 28, weight: 'bold', color: WHITE })
 
   const date = kit.createdOn.toLocaleDateString('en-GB', {
@@ -37,7 +37,7 @@ export function drawFamilyKit(pdf: jsPDF, kit: FamilyKit) {
   })
   write(`Created on ${date}`, 56, { color: MUTED })
   write(
-    'A member needs this Family Secret Key to open the family on a new device. Uangku does not ' +
+    'A member needs this Family Secret Key to open the family on a new device. Orata does not ' +
       'store it and cannot recover it for you. An admin can replace it if it is lost.',
     66,
   )
@@ -54,7 +54,7 @@ export function drawFamilyKit(pdf: jsPDF, kit: FamilyKit) {
   const steps = [
     'Print this page, or keep the file somewhere only you can reach, such as a password manager.',
     'Share it only with people you want in the family, and only in person.',
-    'Never send it in a message. Uangku will never ask you for it.',
+    'Never send it in a message. Orata will never ask you for it.',
   ]
   steps.forEach((step, index) => write(`${index + 1}.  ${step}`, 160 + index * 10))
 }
@@ -67,7 +67,7 @@ export function loadFamilyKitWriter(): Promise<FamilyKitWriter> {
     ({ jsPDF }): FamilyKitWriter =>
       (kit, { autoPrint = false } = {}) => {
         const pdf = new jsPDF({ unit: 'mm', format: 'a4' })
-        pdf.setProperties({ title: 'Uangku Family Emergency Kit' })
+        pdf.setProperties({ title: 'Orata Family Emergency Kit' })
         drawFamilyKit(pdf, kit)
         if (autoPrint) pdf.autoPrint()
         return pdf.output('blob')

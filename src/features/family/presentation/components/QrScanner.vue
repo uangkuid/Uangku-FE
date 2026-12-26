@@ -47,7 +47,7 @@ const status = computed(() => {
 const help = computed(() => {
   if (state.value === 'denied') {
     return {
-      title: 'Uangku can’t use your camera',
+      title: 'Orata can’t use your camera',
       text: 'Allow camera access in your browser’s site settings, then try again. You can also enter an invite code instead.',
     }
   }

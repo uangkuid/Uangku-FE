@@ -1,6 +1,6 @@
 import { AuthFailure, type AuthError } from '../domain/model/AuthError'
 
-export const UNREACHABLE_NOTICE = "We couldn't reach Uangku. Check your connection and try again."
+export const UNREACHABLE_NOTICE = "We couldn't reach Orata. Check your connection and try again."
 
 /** Why a use case threw; anything that is not an `AuthFailure` is unexpected. */
 export function reasonOf(error: unknown): AuthError {
@@ -35,7 +35,7 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
     case 'savedSecretKeyLost':
       return "The Secret Key saved on this device can't be read anymore. Enter it again."
     case 'unsupportedBrowser':
-      return "This browser can't unlock your data. Open Uangku over HTTPS in an up-to-date browser."
+      return "This browser can't unlock your data. Open Orata over HTTPS in an up-to-date browser."
     case 'invalidPhoto':
       return "That photo couldn't be used. Try another one."
     case 'unexpected':

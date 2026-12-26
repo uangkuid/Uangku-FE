@@ -31,7 +31,7 @@ function keyCopy(failure: FamilyKeyFailure): string {
     case 'rotationInProgress':
       return rotationCopy(failure.expiresAt)
     case 'storageUnavailable':
-      return 'Your browser won’t store what keeps the family safe on this device. Allow site data for Uangku, then try again.'
+      return 'Your browser won’t store what keeps the family safe on this device. Allow site data for Orata, then try again.'
     case 'unverifiedRecord':
       return 'The rotation stopped because a family record couldn’t be verified. Family changes stay locked until it expires or you cancel it.'
     case 'rotationCancelled':
@@ -50,7 +50,7 @@ function keyCopy(failure: FamilyKeyFailure): string {
 function inviteCopy(error: FamilyInviteError): string {
   switch (error.reason) {
     case 'notAnInvite':
-      return 'That isn’t a Uangku family invitation.'
+      return 'That isn’t an Orata family invitation.'
     case 'codeInvalid':
       return 'That code isn’t right, or it has run out. Use the current one.'
     case 'gone':

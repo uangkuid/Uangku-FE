@@ -1,6 +1,6 @@
-# Uangku design system
+# Orata design system
 
-[Material 3 Expressive](https://m3.material.io) components with the Uangku theme. Run the app and
+[Material 3 Expressive](https://m3.material.io) components with the Orata theme. Run the app and
 open `/design-system` to see every token and component, in light and dark.
 
 ## Tokens
@@ -41,14 +41,14 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraSheet`                   | Side sheets; bottom sheet on phones | `title`, `overline`, `titleId`, `covered`; emits `dismiss`                                                                                              |
 | `OraModalSheet`              | Side sheet with scrim and close     | `title`, `overline`, `closeLabel`, `covered`, `returnFocus`                                                                                             |
 | `OraDialog`                  | Basic dialog                        | `title`; slots `hero`, `actions`                                                                                                                        |
-| `OraOverlay`                 | — (Uangku)                          | holds one `v-if` sheet or dialog                                                                                                                        |
+| `OraOverlay`                 | — (Orata)                           | holds one `v-if` sheet or dialog                                                                                                                        |
 | `OraSnackbar`                | Snackbar                            | `action`; slot `icon`                                                                                                                                   |
 | `OraSwitch`                  | Switch (with icons)                 | `v-model`, `disabled`                                                                                                                                   |
 | `OraTabs`                    | Primary and secondary tabs          | `options`, `v-model`, `label`, `panelId`, `variant`                                                                                                     |
 | `OraSearchField`             | Search                              | `v-model`, `label`, `variant`                                                                                                                           |
 | `OraSelectMenu`              | Menu on a button                    | `label`, `options`, `selected`, `size` s/m                                                                                                              |
-| `OraMonthStrip`              | — (Uangku)                          | `month`, `disablePrevious`, `disableNext`                                                                                                               |
-| `OraBusyStatus`              | — (Uangku)                          | text in the slot                                                                                                                                        |
+| `OraMonthStrip`              | — (Orata)                           | `month`, `disablePrevious`, `disableNext`                                                                                                               |
+| `OraBusyStatus`              | — (Orata)                           | text in the slot                                                                                                                                        |
 | `OraNavRailItem`             | Navigation rail                     | `label`, `icon`, `expanded`                                                                                                                             |
 | `OraLinearProgress`          | Linear progress                     | `value` (none: indeterminate), `label`, `thickness`, `wavy`                                                                                             |
 | `OraCircularProgress`        | Circular progress                   | `value` (none: indeterminate), `label`, `size`, `wavy`, `amplitude`, `wavelength`                                                                       |
@@ -73,14 +73,14 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraFullScreenDialog`        | Full-screen dialog                  | `title`, `action`; emits `close`, `action`                                                                                                              |
 | `OraLoadingIndicator`        | Loading indicator                   | `label`, `size`, `contained`                                                                                                                            |
 | `OraCarousel`                | Carousel                            | `label`, `items`, `variant`; slot `item`                                                                                                                |
-| `OraTag`                     | — (Uangku)                          | `color`, `size`                                                                                                                                         |
-| `OraEmptyState`              | — (Uangku)                          | `title`, `description`; slots `icon`, default (the action)                                                                                              |
-| `OraBanner`                  | — (Uangku)                          | `tone`                                                                                                                                                  |
-| `OraAvatar`                  | — (Uangku)                          | `initials`, `size` xs/sm/md, `src` (picture; initials show while it loads or when it fails)                                                             |
-| `CategoryIcon`, `FamilyIcon` | — (Uangku)                          | `category`, `src` (the backend's picture); `labelled`                                                                                                   |
-| `OraSleepingIcon`            | — (Uangku)                          |                                                                                                                                                         |
-| `OraMaskedAmount`            | — (Uangku)                          | `value`, `mask`, `masked`; the digits roll both ways                                                                                                    |
-| `OraRollingNumber`           | — (Uangku)                          | `from`, `to`, `morph`; emits `done`                                                                                                                     |
+| `OraTag`                     | — (Orata)                           | `color`, `size`                                                                                                                                         |
+| `OraEmptyState`              | — (Orata)                           | `title`, `description`; slots `icon`, default (the action)                                                                                              |
+| `OraBanner`                  | — (Orata)                           | `tone`                                                                                                                                                  |
+| `OraAvatar`                  | — (Orata)                           | `initials`, `size` xs/sm/md, `src` (picture; initials show while it loads or when it fails)                                                             |
+| `CategoryIcon`, `FamilyIcon` | — (Orata)                           | `category`, `src` (the backend's picture); `labelled`                                                                                                   |
+| `OraSleepingIcon`            | — (Orata)                           |                                                                                                                                                         |
+| `OraMaskedAmount`            | — (Orata)                           | `value`, `mask`, `masked`; the digits roll both ways                                                                                                    |
+| `OraRollingNumber`           | — (Orata)                           | `from`, `to`, `morph`; emits `done`                                                                                                                     |
 
 ## Overlays
 
@@ -131,11 +131,11 @@ const list = useTemplateRef('list')
 useListMotion(() => list.value, groups)
 ```
 
-## Where Uangku differs from M3
+## Where Orata differs from M3
 
 The design canvas wins for these; everything else follows M3.
 
-| Part                | M3 default                  | Uangku                                                                                                                        |
+| Part                | M3 default                  | Orata                                                                                                                         |
 | ------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Text field          | Floating label, 4px corners | Label above, `--radius-field` (14px)                                                                                          |
 | Card                | 12px corners                | `--radius-card` (32px)                                                                                                        |

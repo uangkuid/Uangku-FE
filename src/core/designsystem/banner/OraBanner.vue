@@ -12,7 +12,7 @@ const toneClasses: Record<Tone, string> = {
 </script>
 
 <!--
-  An inline status message, Uangku's own (M3 has no banner). Pass `role="status"` or `role="alert"`
+  An inline status message, Orata's own (M3 has no banner). Pass `role="status"` or `role="alert"`
   when it should be announced.
 -->
 <template>

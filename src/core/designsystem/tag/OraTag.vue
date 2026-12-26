@@ -20,7 +20,7 @@ const sizeClasses: Record<Size, string> = {
 
 <!--
   A short, static piece of metadata. M3 chips are interactive and badges mark icons, so this label
-  is Uangku's own.
+  is Orata's own.
 -->
 <template>
   <span

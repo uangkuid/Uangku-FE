@@ -27,7 +27,7 @@ const { email, secretKey, remember, held, save, print } = useEmergencyKit()
       intro="Your account is ready. Your Secret Key is essential for protecting it. Here's what you need to know:"
       :steps="[
         'This Secret Key is uniquely generated for you.',
-        'Uangku does not store your Secret Key.',
+        'Orata does not store your Secret Key.',
         'Keep it safe. Losing it may prevent you from accessing your data.',
       ]"
       :owner="{ label: 'Your registered email address', value: email, icon: IconMail }"
@@ -37,7 +37,7 @@ const { email, secretKey, remember, held, save, print } = useEmergencyKit()
       :file-name="EMERGENCY_KIT_FILE"
       saved-note="Store it somewhere only you can reach."
       hint="Save your Emergency Kit to continue. We can't recover this key for you."
-      :next="{ label: 'Continue to Uangku', to: { name: 'home' } }"
+      :next="{ label: 'Continue to Orata', to: { name: 'home' } }"
       :save="save"
       :print="print"
     >

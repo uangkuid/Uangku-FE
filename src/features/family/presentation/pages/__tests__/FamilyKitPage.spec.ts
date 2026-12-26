@@ -22,7 +22,7 @@ vi.mock('@/core/platform/files', () => files)
 const writer = vi.hoisted(() => vi.fn<(...args: unknown[]) => Blob>(() => new Blob(['pdf'])))
 const load = vi.hoisted(() => vi.fn<() => Promise<typeof writer>>())
 vi.mock('@/features/family/presentation/familyKitPdf', () => ({
-  FAMILY_KIT_FILE: 'Uangku-Family-Emergency-Kit.pdf',
+  FAMILY_KIT_FILE: 'Orata-Family-Emergency-Kit.pdf',
   loadFamilyKitWriter: load,
 }))
 
@@ -100,7 +100,7 @@ describe('FamilyKitPage', () => {
     )
     expect(files.downloadFile).toHaveBeenCalledWith(
       expect.any(Blob),
-      'Uangku-Family-Emergency-Kit.pdf',
+      'Orata-Family-Emergency-Kit.pdf',
     )
     // A download that was dispatched may never be kept: the page cannot tell.
     expect(goOn(wrapper)).toBeUndefined()

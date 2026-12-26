@@ -7,7 +7,7 @@ defineProps<{
 
 <!--
   What a list or a chart shows before it has anything to show: an icon in the `icon` slot, a title, a
-  line of help and, in the default slot, the action that fills it. Uangku's own (M3 has no empty state).
+  line of help and, in the default slot, the action that fills it. Orata's own (M3 has no empty state).
 -->
 <template>
   <div class="flex flex-col items-center gap-2 px-4 py-8 text-center">

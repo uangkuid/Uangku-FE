@@ -206,7 +206,7 @@ onUnmounted(() => {
     <div v-else class="flex flex-col gap-5 px-7 pt-2 pb-6">
       <p class="text-body-large text-on-surface-variant">
         Grow your family circle. Ask them to open
-        <strong class="font-semibold text-on-surface">Family › Join</strong> in Uangku and type this
+        <strong class="font-semibold text-on-surface">Family › Join</strong> in Orata and type this
         code.
       </p>
 

@@ -1,6 +1,6 @@
 import type { jsPDF } from 'jspdf'
 
-export const EMERGENCY_KIT_FILE = 'Uangku-Emergency-Kit.pdf'
+export const EMERGENCY_KIT_FILE = 'Orata-Emergency-Kit.pdf'
 
 export interface EmergencyKit {
   name: string
@@ -75,7 +75,7 @@ export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
 
   pdf.setFillColor(...PRIMARY)
   pdf.rect(0, 0, 210, 44, 'F')
-  write('Uangku', 18, { size: 14, weight: 'bold', color: WHITE })
+  write('Orata', 18, { size: 14, weight: 'bold', color: WHITE })
   write('Emergency Kit', 33, { size: 28, weight: 'bold', color: WHITE })
 
   const date = kit.createdOn.toLocaleDateString('en-GB', {
@@ -86,7 +86,7 @@ export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
   const owner = isPrintable(kit.name) ? ` for ${kit.name}` : ''
   write(`Created${owner} on ${date}`, 56, { color: MUTED })
   write(
-    'You need your email, password and Secret Key to sign in on a new device. Uangku does not ' +
+    'You need your email, password and Secret Key to sign in on a new device. Orata does not ' +
       'store your Secret Key and cannot recover it for you.',
     66,
   )
@@ -107,7 +107,7 @@ export function drawEmergencyKit(pdf: jsPDF, kit: EmergencyKit) {
   const steps = [
     'Print this page, or keep the file somewhere only you can reach, such as a password manager.',
     'Write your password on the printed page and store it with your important documents.',
-    'Never share your Secret Key. Uangku will never ask you to send it.',
+    'Never share your Secret Key. Orata will never ask you to send it.',
   ]
   steps.forEach((step, index) => write(`${index + 1}.  ${step}`, 218 + index * 10))
 }
@@ -120,7 +120,7 @@ export function loadEmergencyKitWriter(): Promise<EmergencyKitWriter> {
     ({ jsPDF }): EmergencyKitWriter =>
       (kit, { autoPrint = false } = {}) => {
         const pdf = new jsPDF({ unit: 'mm', format: 'a4' })
-        pdf.setProperties({ title: 'Uangku Emergency Kit' })
+        pdf.setProperties({ title: 'Orata Emergency Kit' })
         drawEmergencyKit(pdf, kit)
         if (autoPrint) pdf.autoPrint()
         return pdf.output('blob')

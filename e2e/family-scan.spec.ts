@@ -93,5 +93,5 @@ test('says so when the code is not an invitation', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Allow camera' }).click()
 
-  await expect(page.getByRole('alert')).toContainText('That isn’t a Uangku family invitation.')
+  await expect(page.getByRole('alert')).toContainText('That isn’t an Orata family invitation.')
 })

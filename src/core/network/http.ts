@@ -1,6 +1,6 @@
 import { ApiError } from './ApiError'
 
-/** Every Uangku response wraps its payload in this envelope (`docs/api-contract.md` §1.3). */
+/** Every API response wraps its payload in this envelope (`docs/api-contract.md` §1.3). */
 export interface Envelope<T> {
   status: number
   message: string

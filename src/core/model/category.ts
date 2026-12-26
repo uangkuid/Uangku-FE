@@ -26,7 +26,7 @@ export type CategoryKey =
 
 export type CategoryType = 'income' | 'expense'
 
-/** A transaction category, managed by Uangku's admins. */
+/** A transaction category, managed by Orata's admins. */
 export interface Category {
   id: string
   name: string

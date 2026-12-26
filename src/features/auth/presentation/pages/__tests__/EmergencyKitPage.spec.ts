@@ -29,7 +29,7 @@ vi.mock('@/core/platform/files', () => files)
 const writer = vi.hoisted(() => vi.fn<(...args: unknown[]) => Blob>(() => new Blob(['pdf'])))
 const load = vi.hoisted(() => vi.fn<() => Promise<typeof writer>>())
 vi.mock('@/features/auth/presentation/emergencyKitPdf', () => ({
-  EMERGENCY_KIT_FILE: 'Uangku-Emergency-Kit.pdf',
+  EMERGENCY_KIT_FILE: 'Orata-Emergency-Kit.pdf',
   loadEmergencyKitWriter: load,
 }))
 
@@ -95,7 +95,7 @@ describe('EmergencyKitPage', () => {
       }),
       { autoPrint: false },
     )
-    expect(files.downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'Uangku-Emergency-Kit.pdf')
+    expect(files.downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'Orata-Emergency-Kit.pdf')
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'home' })
   })
 

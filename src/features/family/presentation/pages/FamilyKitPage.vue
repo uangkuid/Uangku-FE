@@ -32,7 +32,7 @@ const { familyName, secretKey, confirmed, held, save, print } = useFamilyKit()
       intro="Your Family Secret Key is essential for protecting your family's shared data. Here's what you need to know:"
       :steps="[
         'This Secret Key is uniquely generated for your family.',
-        'Uangku does not store your Secret Key.',
+        'Orata does not store your Secret Key.',
         'Keep it safe. Losing it may prevent you from accessing your data.',
         'Share it only with the people you invite to your family.',
       ]"

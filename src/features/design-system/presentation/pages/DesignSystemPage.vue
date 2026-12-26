@@ -137,9 +137,9 @@ const dialog = useOverlay()
   <main class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-8">
     <header class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex flex-col gap-1">
-        <h1 class="font-display text-display-small font-bold">Uangku design system</h1>
+        <h1 class="font-display text-display-small font-bold">Orata design system</h1>
         <p class="text-body-large text-on-surface-variant">
-          Material 3 Expressive components with the Uangku theme.
+          Material 3 Expressive components with the Orata theme.
         </p>
       </div>
       <OraButton variant="tonal" :selected="dark" @click="dark = !dark">Dark theme</OraButton>

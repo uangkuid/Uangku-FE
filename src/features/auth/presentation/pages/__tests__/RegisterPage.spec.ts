@@ -99,7 +99,7 @@ describe('RegisterPage', () => {
     await submit(wrapper)
 
     expect(alerts(wrapper)).toEqual([
-      "We couldn't reach Uangku. Check your connection and try again.",
+      "We couldn't reach Orata. Check your connection and try again.",
     ])
     expect(push).not.toHaveBeenCalled()
   })

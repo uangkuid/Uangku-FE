@@ -180,7 +180,7 @@ describe('AccountSheet', () => {
     await flushPromises()
 
     const second = mountSheet()
-    expect(second.get('[role="alert"]').text()).toContain("couldn't reach Uangku")
+    expect(second.get('[role="alert"]').text()).toContain("couldn't reach Orata")
     expect(logoutButton(second).attributes('aria-busy')).toBe('false')
 
     // The retry is allowed, and clears the message once it starts.
@@ -198,7 +198,7 @@ describe('AccountSheet', () => {
     await logoutButton(wrapper).trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[role="alert"]').text()).toContain("couldn't reach Uangku")
+    expect(wrapper.get('[role="alert"]').text()).toContain("couldn't reach Orata")
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
 
     await logoutButton(wrapper).trigger('click')
@@ -274,7 +274,7 @@ describe('AccountSheet', () => {
 
       await saveAs('Orata K')
 
-      expect(document.body.textContent).toContain("couldn't reach Uangku")
+      expect(document.body.textContent).toContain("couldn't reach Orata")
       expect(nameField()!.value).toBe('Orata K')
     })
 
@@ -325,12 +325,12 @@ describe('AccountSheet', () => {
 
       fail(new AuthFailure({ kind: 'unreachable' }))
       await flushPromises()
-      expect(wrapper.get('[role="alert"]').text()).toContain("couldn't reach Uangku")
+      expect(wrapper.get('[role="alert"]').text()).toContain("couldn't reach Orata")
 
       await openAgain(wrapper)
       expect(nameField()!.value).toBe('Orata K')
       await closeSettings()
-      expect(wrapper.text()).not.toContain("couldn't reach Uangku")
+      expect(wrapper.text()).not.toContain("couldn't reach Orata")
     })
 
     it('keeps a pending change from another account', async () => {
@@ -409,7 +409,7 @@ describe('AccountSheet', () => {
     it('saves nothing before the date is read, and can try again', async () => {
       readIncomeDay.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
       await openDates()
-      expect(document.body.textContent).toContain("couldn't reach Uangku")
+      expect(document.body.textContent).toContain("couldn't reach Orata")
       expect(days()[0]!.disabled).toBe(true)
       await save()
       expect(updateIncomeDay).not.toHaveBeenCalled()
@@ -453,7 +453,7 @@ describe('AccountSheet', () => {
       days()[9]!.click()
       await save()
 
-      expect(document.body.textContent).toContain("couldn't reach Uangku")
+      expect(document.body.textContent).toContain("couldn't reach Orata")
       expect(picked()).toBe('10')
     })
   })

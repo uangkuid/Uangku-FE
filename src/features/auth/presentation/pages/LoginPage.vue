@@ -62,7 +62,7 @@ const {
       @submit.prevent="onContinue"
     >
       <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
-        Welcome Back to Uangku
+        Welcome Back to Orata
       </h1>
       <p class="text-body-large text-on-surface-variant">
         Your journey to smarter financial management continues. Log in to access your personalized
@@ -195,7 +195,7 @@ const {
     </form>
 
     <p class="mt-1 text-center text-body-medium text-on-surface-variant">
-      New to Uangku?
+      New to Orata?
       <RouterLink
         :to="{ name: 'register' }"
         class="focus-ring rounded-corner-xs text-label-large font-semibold text-primary hover:underline"

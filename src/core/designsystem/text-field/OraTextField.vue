@@ -14,7 +14,7 @@ const props = withDefaults(
     id: string
     label: string
     /**
-     * `stacked` is the Uangku field with its label above. `outlined` and `filled` are the M3 fields
+     * `stacked` is the Orata field with its label above. `outlined` and `filled` are the M3 fields
      * whose label rests in the field and floats up on focus or input.
      */
     variant?: 'stacked' | 'outlined' | 'filled'

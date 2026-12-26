@@ -41,7 +41,7 @@ const { form, showPassword, showConfirmation, busy, failure, errors, matches, su
       <h1
         class="text-headline-medium font-semibold max-sm:text-headline-small max-sm:font-semibold"
       >
-        Join Uangku Today
+        Join Orata Today
       </h1>
       <p class="text-body-large text-on-surface-variant">
         Take control of your finances and achieve your goals. Create your account in just a few
@@ -139,7 +139,8 @@ const { form, showPassword, showConfirmation, busy, failure, errors, matches, su
 
     <p class="flex items-start gap-2 text-body-small text-on-surface-variant">
       <IconLock class="mt-px size-4 flex-none" stroke-width="2.2" />
-      Your password never leaves this device in readable form. Your data is end-to-end encrypted.
+      Your password never leaves this device in readable form. Your amounts, notes and wallet names
+      are end-to-end encrypted.
     </p>
     <p class="text-center text-body-medium text-on-surface-variant">
       Already have an account?
