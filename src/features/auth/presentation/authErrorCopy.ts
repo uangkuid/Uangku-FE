@@ -36,7 +36,7 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
     case 'keysUnreadable':
       return "Signed in, but your encryption keys couldn't be opened. Contact support."
     case 'invalidSecretKey':
-      return 'Secret Key is invalid. It looks like UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX'
+      return 'Secret Key is invalid. It starts with UANGKU- or ORATA-, then XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX'
     case 'savedSecretKeyLost':
       return "The Secret Key saved on this device can't be read anymore. Enter it again."
     case 'unsupportedBrowser':

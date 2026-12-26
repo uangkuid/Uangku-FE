@@ -66,7 +66,7 @@ export function useLoginForm() {
     if (!secretKey.value.trim()) return 'Secret key is required'
     return isSecretKey(normalizeSecretKey(secretKey.value))
       ? ''
-      : 'Secret key is invalid. It looks like UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX'
+      : 'Secret key is invalid. It starts with UANGKU- or ORATA-, then XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX'
   })
   /** The banner: why a sign-in failed, or why the last session ended. */
   const message = computed(() => failure.value || session.notice || '')
