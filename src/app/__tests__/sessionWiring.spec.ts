@@ -120,8 +120,16 @@ it('keeps asking, less and less often, while the server answers without deciding
   await vi.advanceTimersByTimeAsync(RECHECK_MS)
   expect(useCases.restoreSession).toHaveBeenCalledTimes(2)
 
+  // The following waits are 60, 120 and 240 seconds, then capped at five minutes.
+  await vi.advanceTimersByTimeAsync(420_000)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(5)
+  await vi.advanceTimersByTimeAsync(299_999)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(5)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(6)
+
   session.setAccessToken('token')
   await vi.advanceTimersByTimeAsync(100 * RECHECK_MS)
-  expect(useCases.restoreSession).toHaveBeenCalledTimes(2)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(6)
   useCases.restoreSession.mockReset().mockResolvedValue(null)
 })

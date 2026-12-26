@@ -71,6 +71,19 @@ describe('ensureSessionRestored', () => {
     expect(useSessionStore()).toMatchObject({ status: 'signedOut', user: null })
   })
 
+  it('shares a pending restore across navigations and offers local unlock on a rate limit', async () => {
+    const answer = Promise.withResolvers<void>()
+    useCases.restoreSession.mockReturnValue(answer.promise)
+
+    const first = ensureSessionRestored()
+    const second = ensureSessionRestored()
+    expect(useCases.restoreSession).toHaveBeenCalledOnce()
+    answer.reject(new AuthFailure({ kind: 'rateLimited', retryAfter: 60 }))
+
+    await Promise.all([first, second])
+    expect(useSessionStore()).toMatchObject({ status: 'locked', user: USER, offline: true })
+  })
+
   it('keeps waiting when the access is gone by then', async () => {
     vi.useFakeTimers()
     let answer = () => {}

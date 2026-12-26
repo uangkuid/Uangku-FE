@@ -373,6 +373,23 @@ describe('the vault of a new account', () => {
     expect(vault.access().state).toBe('ready')
   })
 
+  it('ignores the Emergency Kit choice after another account takes over', async () => {
+    const repository = await signUp()
+    useSessionStore().unlock({
+      id: 'u2',
+      name: 'Ani',
+      email: 'ani@uangku.id',
+      avatar: null,
+      isPinEnabled: false,
+      family: null,
+    })
+
+    repository.trustDevice(true)
+
+    expect(new OfflineVault().access()).toEqual({ state: 'none' })
+    expect(new OfflineVault().isTrusted(ACCOUNT.email)).toBe(false)
+  })
+
   it("replaces the previous account's at once", async () => {
     const vault = new OfflineVault()
     vault.trust(

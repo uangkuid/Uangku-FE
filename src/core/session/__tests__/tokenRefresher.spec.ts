@@ -60,8 +60,7 @@ describe('refreshAccessToken', () => {
     refreshAnswers(401, envelope(null, 401, 'Invalid refresh token'))
 
     await expect(refreshAccessToken()).resolves.toBe('signedOut')
-    expect(useSessionStore().status).toBe('signedOut')
-    expect(useSessionStore().notice).toBeNull()
+    expect(useSessionStore()).toMatchObject({ status: 'signedOut', notice: null, refused: true })
   })
 
   it('signs out a blocked account with its message', async () => {
@@ -69,7 +68,7 @@ describe('refreshAccessToken', () => {
     refreshAnswers(403, envelope(null, 403, message))
 
     await expect(refreshAccessToken()).resolves.toBe('signedOut')
-    expect(useSessionStore().notice).toBe(message)
+    expect(useSessionStore()).toMatchObject({ status: 'signedOut', notice: message, refused: true })
   })
 
   it.each([
@@ -80,7 +79,7 @@ describe('refreshAccessToken', () => {
     refreshAnswers(status, body)
 
     await expect(refreshAccessToken()).rejects.toMatchObject({ status })
-    expect(useSessionStore().status).toBe('locked')
+    expect(useSessionStore()).toMatchObject({ status: 'locked', offline: true, refused: false })
   })
 
   it('makes one request for callers that ask at once', async () => {

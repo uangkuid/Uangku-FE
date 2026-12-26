@@ -207,6 +207,19 @@ describe('LoginPage', () => {
     )
   })
 
+  it('does not opt in by default when signing in with a previously saved key', async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    const wrapper = await goToUnlockStep()
+
+    expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(false)
+    await signIn(wrapper, '')
+
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: null, remember: false }),
+    )
+  })
+
   it('does not ask again on a trusted device, and keeps the tick for another key', async () => {
     localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
     useCases.hasRememberedSecretKey.mockReturnValue(true)
