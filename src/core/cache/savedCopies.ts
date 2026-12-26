@@ -69,5 +69,5 @@ export const useSavedCopiesStore = defineStore('savedCopies', () => {
       : otherwise
   }
 
-  return { since, failed, show, fail, settle, has, refresh, onRefresh, missingText }
+  return { reachable, since, failed, show, fail, settle, has, refresh, onRefresh, missingText }
 })

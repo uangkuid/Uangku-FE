@@ -41,6 +41,8 @@ import {
 } from '@/features/transaction/domain/model/UserTransaction'
 import { TransactionError } from '@/features/transaction/domain/TransactionError'
 import { useTransactionsStore } from '@/features/transaction/presentation/stores/transactions'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
+import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import { transactionErrorCopy } from '@/features/transaction/presentation/transactionErrorCopy'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import {
@@ -83,15 +85,32 @@ const original = props.editId ? transactions.get(props.editId) : undefined
 /** Both of its sides, when that is a transfer. */
 const originalTransfer = props.editId ? transactions.getTransfer(props.editId) : null
 
+/** Only this device has it, so it can still go into another wallet. */
+const queued = !!original?.unsynced
+/** What is recorded now stays on this device until the backend can be reached. */
+const copies = useSavedCopiesStore()
+const outbox = useOutboxStore()
+const keeping = computed(() => !copies.reachable && outbox.canKeep())
+
 const categoryStore = useCategoriesStore()
 void categoryStore.load()
 
 const walletStore = useWalletsStore()
 void walletStore.load()
-/** The wallets that can take a transaction: awake, and open on this device. */
+/** Awake, and open on this device. */
+const usable = computed(() => walletStore.list.filter((item) => !item.sleeping && !item.unreadable))
+/** The queue holds none for a family's wallet: whether its key is current takes the backend. */
+const personalOnly = computed(() => queued || keeping.value)
+/** The wallets that can take a transaction. */
 const wallets = computed(() =>
-  walletStore.list.filter((item) => !item.sleeping && !item.unreadable),
+  personalOnly.value ? usable.value.filter((item) => !item.family) : usable.value,
 )
+const familyHidden = computed(() => wallets.value.length < usable.value.length)
+/** One that was chosen and cannot be used any more is asked for again, never swapped for another. */
+const isOut = (id?: string) =>
+  !!id &&
+  !wallets.value.some((item) => item.id === id) &&
+  (queued || usable.value.some((item) => item.id === id))
 const personalPending = computed(() => ['idle', 'loading'].includes(walletStore.status))
 /** Of the personal and the family's wallets together: either may fail without hiding the other's. */
 const walletsStatus = computed(() => {
@@ -128,9 +147,11 @@ watch(
 // The wallet the form was opened from, or else the oldest (the "Cash" of sign-up). The personal and the
 // family's wallets arrive apart, in any order, and one may be put to sleep: until the user picks one,
 // the form follows the list. A family's wallet is no default while the personal ones are on their way.
-const pickedWallet = ref<string>()
+const queuedFrom = originalTransfer?.out.walletId ?? original?.walletId
+const pickedWallet = ref<string | undefined>(queued ? queuedFrom : undefined)
 const wallet = computed({
   get: () => {
+    if (isOut(pickedWallet.value ?? props.walletId)) return ''
     const known = (id?: string) => wallets.value.find((item) => item.id === id)
     const first = wallets.value.find((item) => !item.family || !personalPending.value)
     return (known(pickedWallet.value) ?? known(props.walletId) ?? first)?.id ?? ''
@@ -138,9 +159,10 @@ const wallet = computed({
   set: (id) => (pickedWallet.value = id),
 })
 /** Where a transfer goes, from `wallet`: until the user picks one, the first other wallet. */
-const pickedTo = ref<string>()
+const pickedTo = ref<string | undefined>(queued ? originalTransfer?.in.walletId : undefined)
 const toWallet = computed({
   get: () => {
+    if (isOut(pickedTo.value)) return ''
     const picked = wallets.value.find((item) => item.id === pickedTo.value)
     const others = wallets.value.filter((item) => item.id !== wallet.value)
     return (picked ?? others.find((item) => !item.family || !personalPending.value))?.id ?? ''
@@ -158,8 +180,12 @@ const routeError = computed(() => {
   if (wallets.value.length === 1) {
     return walletsStatus.value === 'ready' ? 'You need two wallets that are awake to transfer' : ''
   }
+  if (!wallet.value || !toWallet.value) return tried.value ? 'Pick both wallets' : ''
   return wallet.value === toWallet.value ? 'Pick two different wallets' : ''
 })
+const walletError = computed(() =>
+  tried.value && !isTransfer.value && wallets.value.length && !wallet.value ? 'Pick a wallet' : '',
+)
 const notes = ref(original?.notes ?? '')
 
 const dateChoice = ref<DateChoice>(original && original.date !== today ? 'pick' : 'today')
@@ -182,6 +208,10 @@ const categoriesOpen = ref(false)
 /** What a change leaves as it is. */
 const originalText = computed(() => {
   if (!original) return ''
+  if (queued) {
+    const rest = originalTransfer ? 'its wallets' : 'its wallet'
+    return `This ${typeName.value.toLowerCase()} isn't synced yet, so you can change ${rest} too. The type can't be changed.`
+  }
   const nameOf = (id?: string) => (id && walletStore.find(id)?.name) || 'its wallet'
   if (originalTransfer) {
     const { out, in: into } = originalTransfer
@@ -324,8 +354,10 @@ async function sendDraft<Result>(
 }
 
 const isFamilyWallet = (id: string) => walletStore.find(id)?.family ?? false
-const savedText = (label: string, saved: number) =>
-  `${label} ${formatRupiah(saved)} saved · encrypted on this device`
+const savedText = (label: string, saved: number, unsynced: boolean) =>
+  unsynced
+    ? `${label} ${formatRupiah(saved)} saved on this device · not synced yet`
+    : `${label} ${formatRupiah(saved)} saved · encrypted on this device`
 
 /** Sends the form's transaction; undefined while something is missing. */
 async function recordTransaction(): Promise<Saved | undefined> {
@@ -353,7 +385,7 @@ async function recordTransaction(): Promise<Saved | undefined> {
     }),
   )
   return {
-    text: savedText(label, fields.amount),
+    text: savedText(label, fields.amount, !!transaction.unsynced),
     undo: () => transactions.remove(transaction),
   }
 }
@@ -375,7 +407,7 @@ async function recordTransfer(): Promise<Saved | undefined> {
     () => recordedTransfer(draft, family, session.user?.id ?? ''),
   )
   return {
-    text: savedText('Transfer', draft.amount),
+    text: savedText('Transfer', draft.amount, !!transfer.out.unsynced),
     undo: () => transactions.removeTransfer(transfer),
   }
 }
@@ -397,7 +429,18 @@ async function record(another: boolean) {
 
 /** Saves the changes to `original`. */
 async function change() {
-  if (original?.transfer) {
+  if (queued) {
+    const form = isTransfer.value ? undefined : filledIn()!
+    await transactions.editQueued(original!.id, {
+      amount: amount.value,
+      notes: notes.value,
+      date: date.value,
+      ...form?.changes,
+      ...(form?.typeId && { typeId: form.typeId }),
+      walletId: wallet.value,
+      ...(isTransfer.value && { toWalletId: toWallet.value }),
+    })
+  } else if (original?.transfer) {
     // The other side went out of reach since the details offered to change it.
     if (!originalTransfer) throw new TransactionError('changed')
     const changes = { amount: amount.value, notes: notes.value, date: date.value }
@@ -430,6 +473,8 @@ async function send(whatFailed: string, request: () => Promise<unknown>) {
 function save(another = false) {
   tried.value = true
   if (isTransfer.value ? !amount.value : !filledIn()) return
+  if (queued && (!wallet.value || (isTransfer.value && (!toWallet.value || routeError.value))))
+    return
   if (original) return send('save the changes', change)
   const what = isTransfer.value ? 'save the transfer' : 'save the transaction'
   return send(what, () => record(another))
@@ -568,14 +613,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           @retry="categoryStore.load()"
         />
         <WalletPicker
-          v-if="!original && !isTransfer"
+          v-if="(!original || queued) && !isTransfer"
           v-model="wallet"
           label="Wallet"
           :wallets="wallets"
           :status="walletsStatus"
           @retry="walletStore.load()"
         />
-        <div v-else-if="!original" class="flex flex-col gap-4">
+        <div v-else-if="!original || queued" class="flex flex-col gap-4">
           <WalletPicker
             v-model="wallet"
             label="From wallet"
@@ -609,6 +654,24 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           </span>
         </div>
 
+        <p
+          v-if="walletError"
+          role="alert"
+          class="-mt-3 px-3 text-[13px] leading-4.5 font-semibold text-error"
+        >
+          {{ walletError }}
+        </p>
+        <p
+          v-if="familyHidden && (!original || queued)"
+          class="-mt-3 px-3 text-body-small text-on-surface-variant"
+        >
+          {{
+            keeping
+              ? 'Family wallets need a connection.'
+              : 'Until it’s synced, it can only go into a personal wallet.'
+          }}
+        </p>
+
         <div ref="dateSection" class="flex flex-col gap-2.5">
           <span class="text-title-small font-semibold">Date</span>
           <OraButtonGroup
@@ -640,7 +703,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
         <span class="flex items-center gap-2 text-body-small text-on-surface-variant">
           <IconLock class="size-3.5 flex-none" stroke-width="2.2" />
-          Encrypted on this device before it syncs.
+          {{
+            keeping
+              ? 'Encrypted and saved on this device. It syncs when you’re back online.'
+              : 'Encrypted on this device before it syncs.'
+          }}
         </span>
       </form>
 

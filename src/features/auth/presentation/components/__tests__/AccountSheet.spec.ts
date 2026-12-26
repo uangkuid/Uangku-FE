@@ -11,7 +11,19 @@ import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '@/features/auth/domain/model/AuthError'
 import type { IncomeDay } from '@/features/auth/domain/model/IncomeDay'
+import { queuedExpense, queuedTransaction } from '@/features/transaction/__tests__/fakeOutbox'
+import type { QueuedTransaction } from '@/features/transaction/domain/model/QueuedTransaction'
+import type { OutboxRepository } from '@/features/transaction/domain/OutboxRepository'
+import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import AccountSheet from '../AccountSheet.vue'
+
+const queue = vi.hoisted(
+  () => ({}) as { rows: QueuedTransaction[]; outboxRepository: OutboxRepository },
+)
+vi.mock('@/features/transaction/outboxDi', async () => {
+  const { fakeOutbox } = await import('@/features/transaction/__tests__/fakeOutbox')
+  return Object.assign(queue, fakeOutbox())
+})
 
 const { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay } = vi.hoisted(() => ({
   readIncomeDay: vi.fn<() => Promise<IncomeDay>>(),
@@ -48,6 +60,7 @@ enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  queue.rows.length = 0
   signOut.mockReset()
   signOut.mockResolvedValue(undefined)
   updateAvatar.mockReset()
@@ -129,6 +142,7 @@ describe('AccountSheet', () => {
 
   it('signs out when Logout is pressed', async () => {
     const wrapper = mountSheet()
+    await flushPromises()
 
     await logoutButton(wrapper).trigger('click')
     await flushPromises()
@@ -137,10 +151,94 @@ describe('AccountSheet', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('asks before a sign-out that would lose what is not synced', async () => {
+    queue.rows.push(queuedTransaction(queuedExpense('q1')))
+    const wrapper = mountSheet()
+    await flushPromises()
+    expect(wrapper.text()).toContain('1 transaction not synced')
+
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    const press = async (label: string) => {
+      const buttons = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      buttons.find((button) => button.textContent?.trim() === label)!.click()
+      await flushPromises()
+    }
+    // Signed in without a token yet: there is nothing to sync with.
+    await press('Stay signed in')
+    expect(signOut).not.toHaveBeenCalled()
+    expect(queue.rows).toHaveLength(1)
+
+    signOut.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    await press('Sign out and delete')
+    expect(signOut).toHaveBeenCalledTimes(1)
+    expect(queue.rows).toHaveLength(1)
+
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    await press('Sign out and delete')
+    expect(signOut).toHaveBeenCalledTimes(2)
+    expect(queue.rows).toHaveLength(0)
+  })
+
+  it.each([
+    ['hidden', "They won't sync"],
+    ['kept', 'They may sync'],
+  ] as const)(
+    'deletes only what the dialog was about, and says when it is %s',
+    async (outcome, said) => {
+      queue.rows.push(queuedTransaction(queuedExpense('q1')))
+      const wrapper = mountSheet()
+      await flushPromises()
+      signOut.mockImplementationOnce(async () => {
+        // Another tab records one meanwhile.
+        queue.rows.push(queuedTransaction(queuedExpense('q2')))
+        useSessionStore().clear()
+      })
+      const clear = vi.spyOn(queue.outboxRepository, 'clear').mockResolvedValueOnce(outcome)
+      await logoutButton(wrapper).trigger('click')
+      await flushPromises()
+      const buttons = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      buttons.find((button) => button.textContent?.trim() === 'Sign out and delete')!.click()
+      await flushPromises()
+      expect(clear).toHaveBeenCalledWith('u1', ['q1'])
+      expect(useSessionStore().notice).toContain(said)
+      clear.mockRestore()
+    },
+  )
+
+  it('does not take a queue it cannot read for an empty one', async () => {
+    const list = vi.spyOn(queue.outboxRepository, 'list').mockRejectedValue(new Error('no'))
+    const wrapper = mountSheet()
+    await flushPromises()
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    list.mockRestore()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain(
+      'This device may have some that aren’t synced',
+    )
+  })
+
+  it('lets go of what can no longer be opened, sent or not', async () => {
+    queue.rows.push(queuedTransaction(null, { attempted: true }))
+    const wrapper = mountSheet()
+    await flushPromises()
+    expect(wrapper.text()).toContain('can’t be opened with your current keys')
+    const drop = wrapper.findAll('button').find((item) => item.text() === 'Delete the unopened')!
+    await drop.trigger('click')
+    await flushPromises()
+    expect(useOutboxStore().entries).toEqual([])
+    expect(wrapper.text()).not.toContain('not synced')
+  })
+
   it('ignores a second press while the sign-out is on its way', async () => {
     let finish: () => void = () => {}
     signOut.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
     const wrapper = mountSheet()
+    await flushPromises()
 
     await logoutButton(wrapper).trigger('click')
     await logoutButton(wrapper).trigger('click')
@@ -156,10 +254,12 @@ describe('AccountSheet', () => {
     let finish: () => void = () => {}
     signOut.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
     const first = mountSheet()
+    await flushPromises()
     await logoutButton(first).trigger('click')
     first.unmount()
 
     const second = mountSheet()
+    await flushPromises()
     expect(logoutButton(second).attributes('aria-busy')).toBe('true')
     await logoutButton(second).trigger('click')
     expect(signOut).toHaveBeenCalledTimes(1)
@@ -173,6 +273,7 @@ describe('AccountSheet', () => {
     let fail: (error: Error) => void = () => {}
     signOut.mockReturnValue(new Promise<void>((_, reject) => (fail = reject)))
     const first = mountSheet()
+    await flushPromises()
     await logoutButton(first).trigger('click')
     first.unmount()
 
@@ -194,6 +295,7 @@ describe('AccountSheet', () => {
   it('stays open and says why when the sign-out fails, and can be tried again', async () => {
     signOut.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
     const wrapper = mountSheet()
+    await flushPromises()
 
     await logoutButton(wrapper).trigger('click')
     await flushPromises()
@@ -210,6 +312,7 @@ describe('AccountSheet', () => {
   it('words an unexpected failure plainly', async () => {
     signOut.mockRejectedValueOnce(new Error('boom'))
     const wrapper = mountSheet()
+    await flushPromises()
 
     await logoutButton(wrapper).trigger('click')
     await flushPromises()

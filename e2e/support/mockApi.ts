@@ -242,6 +242,8 @@ export interface FakeBackend {
   createdWallets: Record<string, unknown>[]
   /** The bodies of `POST /transaction`. */
   createdTransactions: Record<string, unknown>[]
+  /** The next `POST /transaction` is stored, and its answer does not arrive. */
+  losesNextAnswer: boolean
   /** The bodies of `POST /transaction/transfer`. */
   createdTransfers: Record<string, unknown>[]
   /** The bodies of `POST /family`. */
@@ -270,6 +272,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
   }
   const backend: FakeBackend = {
     hasSession: false,
+    losesNextAnswer: false,
     logins: 0,
     registrations: [],
     createdWallets: [],
@@ -479,6 +482,9 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       }
       case 'POST /transaction': {
         backend.createdTransactions.push(body)
+        if (transactions.some(({ id }) => id === body.transaction_id)) {
+          return reply(400, { transaction_id: ['The transaction id has already been taken.'] })
+        }
         if (!storeSnapshot(body)) return reply(400, null, STALE)
         const type = String(body.transaction_type).replace('type-', '')
         transactions.unshift({
@@ -494,6 +500,10 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           }),
           wallet: { id: body.wallet, name: 'sealed', family_id: null, key_version: null },
         })
+        if (backend.losesNextAnswer) {
+          backend.losesNextAnswer = false
+          return route.abort('connectionreset')
+        }
         return reply(201, { id: body.transaction_id, revision: 1 })
       }
       case 'GET /wallet':

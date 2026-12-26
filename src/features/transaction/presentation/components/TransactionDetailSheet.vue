@@ -7,6 +7,7 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import type { TransactionDetail } from '../transactionEntry'
+import UnsyncedTag from './UnsyncedTag.vue'
 import { formatLongDate } from '@/core/common/date'
 import { formatDigits } from '@/core/common/rupiah'
 
@@ -18,6 +19,9 @@ const props = defineProps<{
   unverified?: boolean
   /** Why it cannot be changed although it opened; empty when it can. */
   locked?: string
+  /** Only this device has it (see `UserTransaction`), and what that means for it. */
+  unsynced?: 'pending' | 'failed'
+  syncText?: string
   /** Who recorded it, for a family wallet's. */
   recordedBy?: string
   /** Masks the amount, as the screen behind it does. */
@@ -31,6 +35,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   edit: []
+  /** Send one that could not be synced again. */
+  retry: []
   /** The deletion was confirmed. */
   remove: []
 }>()
@@ -96,6 +102,17 @@ const rowClasses =
     @close="emit('close')"
   >
     <div class="flex flex-col gap-4.5 px-6 pt-2 pb-4">
+      <div
+        v-if="unsynced"
+        role="status"
+        class="flex flex-col items-start gap-2 rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium"
+      >
+        <UnsyncedTag :state="unsynced" />
+        <span>{{ syncText }}</span>
+        <OraButton v-if="unsynced === 'failed'" variant="tonal" size="s" @click="emit('retry')">
+          Try again
+        </OraButton>
+      </div>
       <div
         v-if="!unreadable"
         class="relative flex flex-col gap-1 overflow-hidden rounded-corner-xl bg-surface-container-lowest px-6 py-5"

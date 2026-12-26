@@ -2,10 +2,15 @@
 import { computed } from 'vue'
 import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
-import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
+import type { UnsyncedCount, WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import { formatRupiah } from '@/core/common/rupiah'
+import { unsyncedText } from '@/features/transaction/presentation/queuedRows'
 
-const props = defineProps<{ wallets: WalletAccount[] }>()
+const props = defineProps<{
+  wallets: WalletAccount[]
+  /** How many transactions the total counts that only this device has. */
+  unsynced?: UnsyncedCount
+}>()
 
 function sum(wallets: WalletAccount[]) {
   return wallets.reduce((total, wallet) => total + wallet.balance, 0)
@@ -54,6 +59,7 @@ const shares = computed(() =>
       >
         {{ formatRupiah(total) }}
       </span>
+      <p v-if="unsyncedText(unsynced)" class="text-body-medium">{{ unsyncedText(unsynced) }}</p>
     </div>
     <div class="relative flex flex-[0_1_460px] flex-col gap-3">
       <div role="img" :aria-label="shares" class="flex h-4 gap-1">

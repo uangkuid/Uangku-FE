@@ -30,11 +30,14 @@ const recordedBy = computed(() => {
       :unverified="details.entry.unverified"
       :recorded-by="recordedBy"
       :locked="details.locked"
+      :unsynced="details.entry.unsynced"
+      :sync-text="details.syncText"
       :hidden="hidden"
       :removing="details.removing"
       :failure="details.failure"
       @close="details.close()"
       @edit="details.edit()"
+      @retry="details.retry()"
       @remove="details.remove()"
     />
   </OraOverlay>

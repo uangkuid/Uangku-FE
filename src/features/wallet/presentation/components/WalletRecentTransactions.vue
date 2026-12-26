@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
@@ -8,10 +9,11 @@ import OraListItem from '@/core/designsystem/list/OraListItem.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { formatShortDate } from '@/core/common/date'
 import { formatSignedRupiah } from '@/core/common/rupiah'
+import UnsyncedTag from '@/features/transaction/presentation/components/UnsyncedTag.vue'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 
-defineProps<{
+const props = defineProps<{
   transactions: TransactionEntry[]
   status: ScopeStatus
   /** Last year's, which would fill up the list, could not be read. */
@@ -19,6 +21,13 @@ defineProps<{
   hidden?: boolean
 }>()
 defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
+
+/** What only this device has is there also when the others cannot be read. */
+const rows = computed(() =>
+  props.status === 'error'
+    ? props.transactions.filter((transaction) => transaction.unsynced)
+    : props.transactions,
+)
 </script>
 
 <template>
@@ -51,9 +60,9 @@ defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
       </template>
       <OraLoadingIndicator v-else label="Loading transactions" />
     </div>
-    <OraList v-else-if="transactions.length">
+    <OraList v-if="status !== 'loading' && rows.length">
       <OraListItem
-        v-for="transaction in transactions"
+        v-for="transaction in rows"
         :key="transaction.id"
         as="button"
         aria-haspopup="dialog"
@@ -65,7 +74,10 @@ defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
         <template #headline>
           <span class="block truncate max-sm:text-[14px]">{{ transaction.categoryName }}</span>
         </template>
-        <template v-if="transaction.notes" #supporting>{{ transaction.notes }}</template>
+        <template v-if="transaction.notes || transaction.unsynced" #supporting>
+          {{ transaction.notes }}
+          <UnsyncedTag v-if="transaction.unsynced" :state="transaction.unsynced" />
+        </template>
         <template #trailing>
           <span class="flex flex-col gap-0.5">
             <span
@@ -83,7 +95,7 @@ defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
       </OraListItem>
     </OraList>
     <p
-      v-else
+      v-else-if="status === 'ready'"
       class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
     >
       No recent transactions in this wallet.

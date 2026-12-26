@@ -97,6 +97,7 @@ function filterByWallet() {
       <WalletBalanceCard
         v-model:hidden="hidden"
         :balance="wallet.unreadable ? null : wallet.balance"
+        :unsynced="wallet.unsynced"
         :income="month?.income ?? null"
         :spending="month?.spending ?? null"
       />

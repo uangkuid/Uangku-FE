@@ -4,10 +4,14 @@ import ShapeBurst from '@/core/designsystem/shapes/ShapeBurst.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraMaskedAmount from '@/core/designsystem/masked-amount/OraMaskedAmount.vue'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
+import type { UnsyncedCount } from '@/features/wallet/presentation/walletAccount'
+import { unsyncedText } from '@/features/transaction/presentation/queuedRows'
 
 defineProps<{
   /** Null when the wallet does not open on this device. */
   balance: number | null
+  /** How many transactions the balance counts that only this device has. */
+  unsynced?: UnsyncedCount
   /** This month's; null while they are not known. */
   income: number | null
   spending: number | null
@@ -44,6 +48,9 @@ const signed = (amount: number) => (amount ? formatSignedRupiah(amount) : format
           <IconEye :off="hidden" />
         </OraIconButton>
       </div>
+      <p v-if="balance !== null && unsyncedText(unsynced)" class="text-body-medium">
+        {{ unsyncedText(unsynced) }}
+      </p>
     </div>
     <dl
       class="relative flex flex-wrap gap-2 text-on-surface max-sm:grid max-sm:w-full max-sm:grid-cols-2"

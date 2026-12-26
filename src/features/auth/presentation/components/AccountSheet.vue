@@ -28,6 +28,10 @@ import { useChangeName } from '@/features/auth/presentation/composables/useChang
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
+import OraButton from '@/core/designsystem/button/OraButton.vue'
+import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
+import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
@@ -85,7 +89,43 @@ const pinLabelId = useId()
 
 // Shared with every sheet that is opened, so that a sign-out started from a sheet that has since
 // been closed still shows as pending, or as failed, in the next one.
-const { logout: onLogout, pending: busy, failure } = useLogout()
+const { logout, pending: busy, failure } = useLogout()
+
+// What was recorded here and not synced: signing out would lose it.
+const outbox = useOutboxStore()
+const copies = useSavedCopiesStore()
+const askLogout = useOverlay()
+const unsynced = computed(() => outbox.entries.length)
+const unsyncedTitle = computed(() =>
+  unsynced.value === 1 ? '1 transaction not synced' : `${unsynced.value} transactions not synced`,
+)
+const canSync = computed(() => copies.reachable && unsynced.value > outbox.unreadable.length)
+/** Nobody knows whether anything would be lost, or not yet. */
+const unknownQueue = computed(() => !outbox.loaded && !unsynced.value)
+async function onLogout() {
+  if (busy.value) return
+  if (unknownQueue.value) await outbox.refresh()
+  if (unsynced.value || unknownQueue.value) askLogout.open()
+  else void logout()
+}
+function syncInstead() {
+  askLogout.close()
+  if (canSync.value) void outbox.retry()
+}
+function logoutAnyway() {
+  askLogout.close()
+  // Only what the dialog was about: another tab may still record something.
+  void logout(outbox.entries.map(({ id }) => id))
+}
+/**
+ * They can never be sent again, so also those that were sent once can go: that cannot store one twice.
+ * When the device refuses, the outbox leaves them out and deletes them later.
+ */
+function dropUnreadable() {
+  if (!user.value) return
+  const ids = outbox.unreadable.map(({ id }) => id)
+  void outbox.clear(user.value.id, ids)
+}
 
 // The photo: pick a file, crop it in a second sheet, upload the crop.
 const { pending: photoPending, failure: photoFailure, fail: failPhoto } = useChangePhoto()
@@ -119,7 +159,7 @@ async function onPhotoPicked(event: Event) {
   <OraModalSheet
     title="My Account"
     overline=""
-    :covered="crop.isOpen || editName.isOpen || dateSettings.isOpen"
+    :covered="crop.isOpen || editName.isOpen || dateSettings.isOpen || askLogout.isOpen"
     :receded="crop.isOpen || editName.isOpen || dateSettings.isOpen"
     @close="emit('close')"
   >
@@ -162,6 +202,40 @@ async function onPhotoPicked(event: Event) {
           <span class="truncate text-body-small text-on-surface-variant">{{ user?.email }}</span>
         </div>
       </div>
+
+      <section
+        v-if="unsynced"
+        aria-label="Sync"
+        class="flex flex-col items-start gap-3 rounded-corner-xl bg-warning-container p-4 text-on-warning-container"
+      >
+        <div class="flex flex-col gap-1">
+          <span class="text-title-small font-semibold">{{ unsyncedTitle }}</span>
+          <span class="text-body-medium">
+            {{
+              copies.reachable
+                ? 'Until they sync, only this device has them.'
+                : 'They sync when you’re back online. Until then, only this device has them.'
+            }}
+          </span>
+          <span v-if="outbox.unreadable.length" class="text-body-medium">
+            {{ outbox.unreadable.length }} can’t be opened with your current keys, so
+            {{ outbox.unreadable.length === 1 ? 'it' : 'they' }} can’t sync.
+          </span>
+        </div>
+        <div v-if="canSync || outbox.unreadable.length" class="flex flex-wrap gap-2">
+          <OraButton v-if="canSync" size="s" :disabled="outbox.syncing" @click="outbox.retry()">
+            {{ outbox.syncing ? 'Syncing…' : 'Sync now' }}
+          </OraButton>
+          <OraButton
+            v-if="outbox.unreadable.length"
+            size="s"
+            variant="tonal"
+            @click="dropUnreadable"
+          >
+            Delete the unopened
+          </OraButton>
+        </div>
+      </section>
 
       <OraList v-for="(rows, index) in cards" :key="index">
         <OraListItem v-for="row in rows" :key="row.label" v-bind="rowAttrs(row)">
@@ -243,6 +317,28 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <EditNameSheet v-if="editName.isOpen" @close="editName.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <OraDialog
+        v-if="askLogout.isOpen"
+        :title="unknownQueue ? 'Couldn’t check for unsynced transactions' : unsyncedTitle"
+        @close="askLogout.close()"
+      >
+        <template v-if="unknownQueue">
+          This device may have some that aren’t synced. They stay here, and sync the next time you
+          sign in on it.
+        </template>
+        <template v-else>
+          Only this device has {{ unsynced === 1 ? 'it' : 'them' }}. If you sign out now,
+          {{ unsynced === 1 ? 'it is' : 'they are' }} deleted.
+        </template>
+        <template #actions>
+          <OraButton @click="syncInstead">{{ canSync ? 'Sync now' : 'Stay signed in' }}</OraButton>
+          <OraButton variant="text" class="text-error!" @click="logoutAnyway">
+            {{ unknownQueue ? 'Sign out' : 'Sign out and delete' }}
+          </OraButton>
+        </template>
+      </OraDialog>
     </OraOverlay>
     <OraOverlay>
       <DateSettingsSheet v-if="dateSettings.isOpen" @close="dateSettings.close()" />

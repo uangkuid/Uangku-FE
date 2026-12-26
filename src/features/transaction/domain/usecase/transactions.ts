@@ -8,6 +8,7 @@ import type {
   UserTransaction,
 } from '../model/UserTransaction'
 import type {
+  BeforeSend,
   SavedTransaction,
   SavedTransfer,
   TransactionRepository,
@@ -24,8 +25,8 @@ export function getFamilyTransactionsUseCase(repository: TransactionRepository) 
 }
 
 export function recordTransactionUseCase(repository: TransactionRepository) {
-  return (draft: TransactionDraft): Promise<SavedTransaction> =>
-    repository.record({ ...draft, notes: draft.notes.trim() })
+  return (draft: TransactionDraft, beforeSend?: BeforeSend): Promise<SavedTransaction> =>
+    repository.record({ ...draft, notes: draft.notes.trim() }, beforeSend)
 }
 
 export function updateTransactionUseCase(repository: TransactionRepository) {
@@ -38,8 +39,8 @@ export function removeTransactionUseCase(repository: TransactionRepository) {
 }
 
 export function recordTransferUseCase(repository: TransactionRepository) {
-  return (draft: TransferDraft): Promise<SavedTransfer> =>
-    repository.recordTransfer({ ...draft, notes: draft.notes.trim() })
+  return (draft: TransferDraft, beforeSend?: BeforeSend): Promise<SavedTransfer> =>
+    repository.recordTransfer({ ...draft, notes: draft.notes.trim() }, beforeSend)
 }
 
 export function updateTransferUseCase(repository: TransactionRepository) {

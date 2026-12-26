@@ -13,12 +13,16 @@ import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
 import type { Wallet } from '@/core/model'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
+import type { UnsyncedCount } from '@/features/wallet/presentation/walletAccount'
+import { unsyncedText } from '@/features/transaction/presentation/queuedRows'
 
 defineProps<{
   /** Null while the wallets are not read yet, or could not be. */
   total: number | null
   /** The total leaves out wallets that did not open. */
   partial?: boolean
+  /** How many transactions the total counts that only this device has. */
+  unsynced?: UnsyncedCount
   /** What the month added or took. Null when that is not known, or nothing was recorded: no tag. */
   monthlyChange: number | null
   /** The wallets previewed on the card. */
@@ -100,6 +104,12 @@ const hidden = ref(false)
       <div v-if="$slots.actions" class="col-start-3 row-span-2 row-start-1">
         <slot name="actions" />
       </div>
+      <p
+        v-if="unsyncedText(unsynced)"
+        class="mb-1.5 text-body-medium max-sm:col-span-full max-sm:row-start-4 max-sm:mt-1 max-sm:mb-0 max-sm:text-on-surface-variant"
+      >
+        {{ unsyncedText(unsynced) }}
+      </p>
       <OraTag
         v-if="monthlyChange !== null"
         color="primary"

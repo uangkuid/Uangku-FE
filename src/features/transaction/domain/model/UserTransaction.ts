@@ -44,6 +44,8 @@ export interface UserTransaction {
   recordedAt: string
   /** A family member whose keys are not verified on this device wrote it: it does not open. */
   unverified: boolean
+  /** Recorded on this device, and not confirmed by the backend: `failed` needs the user. */
+  unsynced?: 'pending' | 'failed'
 }
 
 /** A transaction as the form fills it in. */

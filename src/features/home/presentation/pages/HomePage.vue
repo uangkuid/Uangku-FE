@@ -166,6 +166,7 @@ const previewed = computed(() =>
             class="flex-[2_1_600px]"
             :total="total"
             :partial="partial"
+            :unsynced="total === null ? undefined : wallets.unsyncedIn(shown)"
             :monthly-change="monthlyChange"
             :wallets="previewed"
             :wallet-count="ready ? shown.length : null"

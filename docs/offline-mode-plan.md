@@ -1,6 +1,6 @@
 # Plan: offline mode (PWA)
 
-Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 sampai 3 selesai** (fase 2 dan 3 di balik flag, mati). Dasar:
+Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 sampai 4 selesai** (fase 2 sampai 4 di balik flag, mati sampai prasyarat §4 aktif di server). Dasar:
 `docs/api-contract.md` §2, §3.5, §4.10, §4.11, §5.5; kode `features/auth`, `transaction`, `wallet`;
 backend `UserSessionServiceImplement`; core lib `docs/handover-core-database-cache.md`.
 
@@ -281,6 +281,28 @@ Catatan hasil (selesai):
 sign out.
 _Selesai bila:_ transaksi yang dicatat offline bertahan setelah reload, tersimpan tepat satu kali saat
 online, dan saldonya sama dengan perhitungan server.
+
+**Fase 4 selesai.** Yang berbeda dari rancangan §5.4 dan §5.5:
+
+- Kode: `transaction/data/OutboxRepositoryImpl` dan `local/OutboxStore` (database sendiri, `uangku-outbox`),
+  store `outbox` (mesin sync), `app/outboxWiring.ts`. Yang mengirim tetap store `transactions`.
+- Tidak ada state `sending` di perangkat. Entri "diklaim" (`attempted`) tepat sebelum POST, dalam satu
+  transaksi IndexedDB, dan hanya kalau isinya masih versi yang sama. Gagal membaca saldo tidak mengunci.
+- **ID tidak pernah diganti**, juga setelah pindah wallet. Entri `failed` selalu sudah pasti tidak ada di
+  server (kalau pernah terkirim tanpa jawaban, server ditanya dulu), jadi ID yang sama lebih aman.
+- Saat online, transaksi juga masuk antrean dulu. Form menunggu jawaban paling lama 5 detik; sesudahnya
+  antrean yang melanjutkan. Kalau langsung ditolak, entri dihapus dan form menampilkan alasannya.
+- Tanpa Web Locks antrean tidak dipakai: dua tab bisa mengirim dan menghapus entri yang sama.
+- Sign out hanya menghapus entri yang disebut di dialog. Kalau perangkat menolak menghapus, entri itu
+  disembunyikan, tidak dikirim, dan dihapus di kesempatan berikutnya. Kalau catatan itu pun tidak bisa
+  disimpan, halaman login bilang entri itu mungkin masih terkirim.
+- Saldo menyimpan waktu diterimanya (`balanceAt`). Entri yang pernah dikirim hanya ditambahkan ke saldo
+  yang lebih tua dari percobaan pertamanya: saldo yang lebih baru mungkin sudah menghitungnya. Kartu saldo
+  lalu bilang "1 not synced may be missing" sampai jawabannya pasti.
+- Percobaan ulang mulai 5 detik, berlipat dua sampai 5 menit.
+- Yang sudah sync dikunci saat offline, dengan penjelasan. Wallet family tidak ditawarkan saat offline.
+- **Belum ada:** sakelar offline di My Account, saran memasang app, dan pengingat antrean yang sudah lama.
+  Kartu antrean di My Account hanya muncul kalau ada isinya.
 
 **Fase 5: wallet family.** Setelah fase 4 stabil. Tambahannya: rotasi kunci (423 dan 409 `key_version`),
 penulis yang belum diverifikasi, dan user yang dikeluarkan saat offline.
