@@ -329,7 +329,7 @@ const avatarColors = [
           class="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-corner-xxl bg-primary-container px-9 py-8 text-on-primary-container max-sm:flex-col max-sm:items-stretch max-sm:gap-4 max-sm:rounded-card max-sm:p-5"
         >
           <ShapeBlob
-            class="absolute -top-30 -right-15 size-80 text-tertiary-container opacity-45"
+            class="absolute -top-30 -right-15 size-80 origin-[50%_40%] animate-shape-drift text-tertiary-container opacity-45 motion-reduce:animate-none"
           />
           <div class="relative flex flex-col gap-2">
             <span class="text-title-medium opacity-85">

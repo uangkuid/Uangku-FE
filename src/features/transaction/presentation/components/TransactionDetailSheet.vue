@@ -118,7 +118,7 @@ const rowClasses =
         class="relative flex flex-col gap-1 overflow-hidden rounded-corner-xl bg-surface-container-lowest px-6 py-5"
       >
         <ShapeScallop
-          class="absolute -top-17.5 -right-17.5 size-45 opacity-50"
+          class="absolute -top-17.5 -right-17.5 size-45 opacity-50 origin-[50%_43%] animate-shape-spin motion-reduce:animate-none"
           :class="look.shape"
         />
         <span class="relative text-title-small font-semibold">Rp</span>

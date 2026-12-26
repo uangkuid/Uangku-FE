@@ -88,6 +88,9 @@
    */
   --animate-shape-spin: shape-drift 40s linear infinite, shape-step 8s infinite;
 
+  /* The drift alone, for a shape without quarter-turn symmetry. */
+  --animate-shape-drift: shape-drift 40s linear infinite;
+
   /* The line that sweeps up and down a QR scanner. Position it with `top`. */
   --animate-scan: scan 2.4s ease-in-out infinite alternate;
 

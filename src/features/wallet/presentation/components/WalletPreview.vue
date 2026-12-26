@@ -32,7 +32,9 @@ const status = computed(() => {
           : 'bg-primary-container text-on-primary-container'
     "
   >
-    <ShapeScallop class="absolute -top-17.5 -right-15 size-50 opacity-22" />
+    <ShapeScallop
+      class="absolute -top-17.5 -right-15 size-50 opacity-22 origin-[50%_43%] animate-shape-spin motion-reduce:animate-none"
+    />
     <span class="relative flex min-w-0 items-center gap-2.5">
       <span
         class="flex size-9 flex-none items-center justify-center rounded-corner-md bg-current/14"

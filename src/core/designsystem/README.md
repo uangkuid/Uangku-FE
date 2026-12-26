@@ -17,7 +17,8 @@ open `/design-system` to see every token and component, in light and dark.
 
 Motion uses the expressive scheme: _spatial_ springs for size, position and shape, _effects_ springs
 for color and opacity. All of them become instant under `prefers-reduced-motion`. Decorative shapes
-may turn with `animate-shape-spin` (`assets/theme.css`); pair it with `motion-reduce:animate-none`.
+may turn with `animate-shape-spin` (`assets/theme.css`), or with `animate-shape-drift` (no step)
+when they lack quarter-turn symmetry; pair either with `motion-reduce:animate-none`.
 
 ## Components
 
