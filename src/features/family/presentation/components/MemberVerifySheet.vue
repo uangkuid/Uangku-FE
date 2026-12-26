@@ -53,8 +53,9 @@ function confirm() {
   <OraModalSheet title="Verify member" overline="Family" @close="emit('close')">
     <div class="flex flex-col gap-5 px-7 pt-2 pb-6">
       <p class="text-body-large text-on-surface-variant">
-        Ask {{ name }} to open "My safety number" on their own screen, in person or on a call you
-        trust, and check that the numbers below are the same. If they are not, do not continue.
+        Ask {{ name }} to open My Account, then My safety number, on their own device, in person or
+        on a call you trust. Check that their numbers match the ones below. If they don't, do not
+        continue.
       </p>
       <p v-if="loading" role="status" class="text-body-medium text-on-surface-variant">
         Reading their keys…
