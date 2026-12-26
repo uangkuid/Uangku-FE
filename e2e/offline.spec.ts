@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { mockBackend, signIn } from './support/mockApi'
+import { ACCOUNT, mockBackend, signIn, unlock } from './support/mockApi'
 import { expect, test, type Page } from './support/test'
 
 // Only the built app has a service worker.
@@ -59,4 +59,56 @@ test('keeps nothing the backend sent among the app files', async ({ page }) => {
 
   expect(urls).toContain('/index.html')
   expect(urls.filter((path) => path.startsWith('/api'))).toEqual([])
+})
+
+test('unlocks a trusted device without a connection, until the server ends the session', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // eslint-disable-next-line playwright/no-skipped-test
+  test.skip(browserName !== 'chromium', 'Playwright only emulates offline reloads in Chromium.')
+  // Offline mode is off in a build until its last phase is done.
+  await page.addInitScript(() => localStorage.setItem('uangku.offline-preview', 'true'))
+  await mockBackend(page)
+  await page.goto('/design-system')
+  await installed(page)
+  await page.goto('/login')
+  await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await unlock(page, { remember: true })
+  const greeting = page.getByRole('heading', { name: /^Good (morning|afternoon|evening)/ })
+  await expect(greeting).toBeVisible()
+
+  await page.unroute('**/api/**')
+  await context.setOffline(true)
+  await page.reload()
+
+  await expect(page.getByText('unlock Orata on this device without a connection')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(ACCOUNT.email)
+  await page.getByPlaceholder('Enter your password').fill('wrong-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toContainText('Password or Secret Key is incorrect.')
+
+  await unlock(page, { secretKey: false })
+  await expect(greeting).toBeVisible()
+  await expect(page.getByLabel(`Account, ${ACCOUNT.name}`)).toBeVisible()
+
+  // Back online with the session still alive: the app stays unlocked.
+  const backend = await mockBackend(page)
+  backend.hasSession = true
+  const refreshed = page.waitForResponse('**/api/auth/refresh-token')
+  await context.setOffline(false)
+  await refreshed
+  await expect(page.getByText("You're offline.")).toBeHidden()
+  await expect(greeting).toBeVisible()
+
+  // Once the server says the session is over, a password is not enough without it.
+  backend.hasSession = false
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
+  await page.unroute('**/api/**')
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
 })

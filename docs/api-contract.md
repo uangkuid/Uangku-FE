@@ -174,6 +174,10 @@ dikirim di body request (400 kalau dikirim). Cookie hanya dibaca kalau header it
 3. Refresh hanya mengembalikan access token. **Kunci tidak ikut kembali**: setelah reload user harus
    memasukkan password (dan Secret Key) lagi untuk membuka data terenkripsi (§3.5, §5.3).
 
+**Tanpa jawaban server (mode offline, `docs/offline-mode-plan.md` §5.2, di balik flag).** Di perangkat yang
+dipercaya, refresh yang gagal karena jaringan atau 5xx, atau belum dijawab dalam 5 detik, membuka layar unlock
+lokal. Refresh-nya tidak dibatalkan. `401` atau akun diblokir tetap berarti login online.
+
 ### 2.3 Refresh single-flight (wajib)
 
 Setiap refresh token hanya bisa dipakai **sekali**. Dua refresh dengan cookie yang sama dianggap
@@ -428,6 +432,13 @@ dengan mobile.
   register** (keputusan produk, 1 Des 2026; di sana ada catatan "Only on a device you own"). Sign out
   tidak menghapusnya; login dengan Secret Key yang diketik tanpa centang akan menghapusnya. Hanya satu
   Secret Key yang disimpan per browser: menyimpan yang baru menimpa yang lama.
+
+- **Unlock tanpa koneksi (keputusan produk, 26 Des 2026, di balik flag).** Checkbox di atas menjadi "Trust
+  this device" dan juga menyimpan `localStorage` `uangku.offline-vault`: profil, `salt`, `iterations`, kedua
+  private key yang **masih terbungkus**, dan kedua public key dari jawaban login. Password, access token, dan
+  kunci terbuka tidak pernah disimpan. Berlaku 30 hari sejak server terakhir mengonfirmasi sesi. Konsekuensinya,
+  tebakan password di perangkat itu tidak lagi dibatasi server, sehingga harus dipilih user: checkbox-nya tidak
+  dicentang dari awal, juga di Emergency Kit.
 
 - Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.

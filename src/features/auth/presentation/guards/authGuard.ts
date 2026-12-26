@@ -1,7 +1,7 @@
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { authUseCases } from '../../di'
-import { UNREACHABLE_NOTICE } from '../authErrorCopy'
+import { OFFLINE_EXPIRED_NOTICE, reasonOf, UNREACHABLE_NOTICE } from '../authErrorCopy'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -12,24 +12,59 @@ declare module 'vue-router' {
 
 let restoring: Promise<void> | null = null
 
+/** How long a device that can unlock by itself waits for the server to answer. */
+export const RESTORE_PATIENCE_MS = 5_000
+
 /**
  * Asks the server once per load whether this browser still has a session. A failure to reach it
- * shows the login screen with a notice, but keeps the cookie: the next attempt may succeed.
+ * shows the login screen with a notice, but keeps the cookie: the next attempt may succeed. On a
+ * device that may unlock without it, the session is locked instead, as if the server had answered.
  */
 export function ensureSessionRestored(): Promise<void> {
   const session = useSessionStore()
   if (session.status !== 'unknown') return Promise.resolve()
 
-  restoring ??= authUseCases
-    .restoreSession()
-    .then(
-      () => undefined,
-      () => session.clear(UNREACHABLE_NOTICE),
-    )
-    .finally(() => {
-      restoring = null
-    })
+  restoring ??= restore().finally(() => {
+    restoring = null
+  })
   return restoring
+}
+
+async function restore(isRetry = false): Promise<void> {
+  const session = useSessionStore()
+  const answer = authUseCases.restoreSession().then(
+    () => 'answered' as const,
+    (error: unknown) => reasonOf(error).kind,
+  )
+  const canUnlock = authUseCases.offlineAccess().state === 'ready'
+  let outcome = canUnlock ? await patiently(answer) : await answer
+  // Settled by the answer, or meanwhile: another tab signed out, for one.
+  if (session.status !== 'unknown') return
+
+  // Asked again, since another tab may have signed out or in while this one waited.
+  const access = authUseCases.offlineAccess()
+  if (['slow', 'unreachable', 'rateLimited'].includes(outcome) && access.state === 'ready') {
+    session.lock(access.user)
+    return
+  }
+  if (outcome === 'slow') {
+    outcome = await answer
+    if (session.status !== 'unknown') return
+  }
+  // The answer was about an account that another tab has replaced: ask for the new one.
+  if (outcome === 'answered' && !isRetry) return restore(true)
+  session.clear(access.state === 'expired' ? OFFLINE_EXPIRED_NOTICE : UNREACHABLE_NOTICE)
+}
+
+/** The request is never aborted (`docs/api-contract.md` §2.3): this only stops waiting for it. */
+async function patiently<T>(answer: Promise<T>): Promise<T | 'slow'> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const patience = new Promise<'slow'>((resolve) => {
+    timer = setTimeout(() => resolve('slow'), RESTORE_PATIENCE_MS)
+  })
+  const outcome = await Promise.race([answer, patience])
+  clearTimeout(timer)
+  return outcome
 }
 
 /** Only paths inside the app, so a crafted `?redirect=` cannot send the user elsewhere. */

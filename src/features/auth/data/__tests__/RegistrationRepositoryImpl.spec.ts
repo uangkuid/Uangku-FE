@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { keyring } from '@/core/crypto/keyring'
 import { envelope, headersOf, stubFetch } from '@/core/network/__tests__/fakeFetch'
+import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type { AuthError } from '../../domain/model/AuthError'
 import { AuthFailure } from '../../domain/model/AuthError'
+import { OfflineVault } from '../local/OfflineVault'
 import { RegistrationRepositoryImpl } from '../RegistrationRepositoryImpl'
 import { EMAIL_TAKEN, SIGN_UP_EXPIRED } from '../remote/mappers'
 
@@ -299,5 +301,118 @@ describe('keys', () => {
     await expect(
       failureOf(new RegistrationRepositoryImpl().prepareKeys(PASSWORD)),
     ).resolves.toEqual({ kind: 'unsupportedBrowser' })
+  })
+})
+
+describe('trustDevice', () => {
+  afterEach(() => localStorage.clear())
+
+  it.each([
+    [true, 'ready'],
+    [false, 'none'],
+  ])('when told %s, leaves the new account %s to unlock offline', async (trusted, state) => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    backend({ '/auth/register': [CREATED] })
+    const repository = new RegistrationRepositoryImpl()
+    await repository.prepareKeys(PASSWORD)
+    await repository.createAccount(ACCOUNT)
+
+    repository.trustDevice(trusted)
+
+    expect(new OfflineVault().access().state).toBe(state)
+  })
+})
+
+describe('the vault of a new account', () => {
+  beforeEach(() => localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true'))
+  afterEach(() => {
+    localStorage.clear()
+    vi.useRealTimers()
+  })
+
+  async function signUp() {
+    backend({ '/auth/register': [CREATED] })
+    const repository = new RegistrationRepositoryImpl()
+    await repository.prepareKeys(PASSWORD)
+    await repository.createAccount(ACCOUNT)
+    return repository
+  }
+
+  it('counts the days from the sign-up, not from leaving the Emergency Kit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const repository = await signUp()
+    vi.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000)
+
+    repository.trustDevice(true)
+
+    expect(new OfflineVault().access()).toEqual({ state: 'expired' })
+  })
+
+  it('keeps the later contact of a sign-in from another tab', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const repository = await signUp()
+    const day = 24 * 60 * 60 * 1000
+    vi.setSystemTime(Date.now() + 20 * day)
+    // The other tab, signed in to the same account.
+    const vault = new OfflineVault()
+    vault.trust(
+      { ...ACCOUNT, id: 'u1', avatar: null, isPinEnabled: false, family: null },
+      {
+        salt: 'SALT',
+        iterations: 600000,
+        publicKey: 'PUB',
+        wrappedPrivateKey: 'WRAPPED',
+        signPublicKey: 'SIGN_PUB',
+        wrappedSignPrivateKey: 'SIGN_WRAPPED',
+      },
+    )
+
+    repository.trustDevice(true)
+
+    vi.setSystemTime(Date.now() + 20 * day)
+    expect(vault.access().state).toBe('ready')
+  })
+
+  it('ignores the Emergency Kit choice after another account takes over', async () => {
+    const repository = await signUp()
+    useSessionStore().unlock({
+      id: 'u2',
+      name: 'Ani',
+      email: 'ani@uangku.id',
+      avatar: null,
+      isPinEnabled: false,
+      family: null,
+    })
+
+    repository.trustDevice(true)
+
+    expect(new OfflineVault().access()).toEqual({ state: 'none' })
+    expect(new OfflineVault().isTrusted(ACCOUNT.email)).toBe(false)
+  })
+
+  it("replaces the previous account's at once", async () => {
+    const vault = new OfflineVault()
+    vault.trust(
+      {
+        ...ACCOUNT,
+        id: 'old',
+        email: 'old@uangku.id',
+        avatar: null,
+        isPinEnabled: false,
+        family: null,
+      },
+      {
+        salt: 's',
+        iterations: 1,
+        publicKey: 'p',
+        wrappedPrivateKey: 'w',
+        signPublicKey: 'sp',
+        wrappedSignPrivateKey: 'sw',
+      },
+    )
+
+    await signUp()
+
+    expect(vault.access()).toEqual({ state: 'none' })
   })
 })

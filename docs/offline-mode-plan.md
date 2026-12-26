@@ -1,6 +1,6 @@
 # Plan: offline mode (PWA)
 
-Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 selesai**. Dasar:
+Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 dan 2 selesai** (fase 2 di balik flag, mati). Dasar:
 `docs/api-contract.md` §2, §3.5, §4.10, §4.11, §5.5; kode `features/auth`, `transaction`, `wallet`;
 backend `UserSessionServiceImplement`; core lib `docs/handover-core-database-cache.md`.
 
@@ -228,6 +228,30 @@ Catatan hasil (selesai):
 
 **Fase 2: unlock offline.** Vault, "Trust this device", aturan §5.2, sign out membersihkan vault.
 _Selesai bila:_ reload tanpa jaringan lalu password yang benar membuka app, dan yang salah ditolak.
+
+Catatan hasil (selesai):
+
+- **Flag:** `VITE_OFFLINE_MODE=true` saat build. Tanpa itu tampilan dan perilaku tetap seperti sebelumnya.
+  Untuk mencoba di build yang flag-nya mati: `localStorage['uangku.offline-preview'] = 'true'`, lalu
+  muat ulang.
+- Vault ada di `localStorage` `uangku.offline-vault` (`OfflineVault`), satu akun per browser seperti Secret
+  Key. Foto profil tidak ikut disimpan karena URL-nya hanya berlaku sehari.
+- Secret Key yang sudah tersimpan sebelum ada offline **tidak** otomatis mengaktifkannya: login menampilkan
+  "Trust this device" sampai dicentang.
+- **Sesi yang diakhiri server (401 atau diblokir) menghapus isi vault**, lebih ketat dari §5.6. Perangkat yang
+  sesinya dicabut dari HP jadi tidak bisa dibuka lagi secara offline. Sign out juga menghapusnya; status
+  "dipercaya" tetap ada, sehingga login online berikutnya mengisinya lagi.
+- Unlock dengan sesi yang masih hidup tetap lewat server, dan beralih ke vault kalau server tidak menjawab.
+  Kalau refresh saat app dibuka belum dijawab, unlock langsung lokal tanpa menunggu lock-nya.
+- Saat koneksi kembali, app meminta sesi ke server sendiri tanpa mengunci layar. Kalau server menjawab tanpa
+  keputusan (5xx), app bertanya lagi setelah 15 detik, lalu makin jarang sampai tiap 5 menit.
+- Di Emergency Kit, "Trust this device" **tidak** dicentang dari awal, karena harus dipilih user secara sadar.
+  Tanpa flag, "Remember Secret Key" di sana tetap tercentang.
+- Mematikan flag menyembunyikan vault, tetapi sign out dan ganti akun tetap mengosongkannya.
+- Sign out tetap butuh koneksi, karena cookie sesi hanya bisa dihapus server.
+- `navigator.storage.persist()` ditunda ke fase 4: belum ada data yang hilangnya merugikan, dan Firefox
+  menampilkan izin ke user.
+- Layar setelah unlock offline masih menampilkan gagal memuat, sampai cache di fase 3.
 
 **Fase 3: cache baca.** `uangku-offline`, cache untuk wallet, transaksi, kategori, dan tanggal gajian.
 _Selesai bila:_ Home, Transactions, dan halaman wallet tampil benar setelah reload tanpa jaringan.

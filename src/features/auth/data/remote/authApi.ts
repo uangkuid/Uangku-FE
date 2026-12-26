@@ -29,8 +29,8 @@ export const authApi = {
     })
   },
 
-  salt(email: string) {
-    return sendRequest<SaltDto>('/auth/salt', { method: 'POST', body: { email } })
+  salt(email: string, timeout?: number) {
+    return sendRequest<SaltDto>('/auth/salt', { method: 'POST', body: { email }, timeout })
   },
 
   login(email: string, authKey: string) {

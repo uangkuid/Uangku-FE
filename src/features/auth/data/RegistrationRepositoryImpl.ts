@@ -12,6 +12,7 @@ import type {
   NewAccount,
   RegistrationRepository,
 } from '../domain/RegistrationRepository'
+import { OfflineVault, type VaultKeys } from './local/OfflineVault'
 import { authApi } from './remote/authApi'
 import type { RegisterDto, RegisterRequestDto } from './remote/dto'
 import { EMAIL_TAKEN, SIGN_UP_EXPIRED, toAuthError, toRegistrationError } from './remote/mappers'
@@ -19,10 +20,14 @@ import { EMAIL_TAKEN, SIGN_UP_EXPIRED, toAuthError, toRegistrationError } from '
 export class RegistrationRepositoryImpl implements RegistrationRepository {
   /** The keys of the account being created. They hold secrets, so they never leave this object. */
   private keys: RegistrationResult | null = null
+  /** The account just made, for `trustDevice`. Nothing in it is secret. */
+  private made: { user: User; keys: VaultKeys; contactedAt: number } | null = null
   /** A create request got no answer, so the account may exist already. */
   private unanswered = false
   /** Bumped by `discard`, so that a key generation it overtook is thrown away. */
   private generation = 0
+
+  constructor(private readonly offline = new OfflineVault()) {}
 
   async reserveEmail(email: string): Promise<CodeTicket | null> {
     try {
@@ -116,13 +121,39 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       }
       const session = useSessionStore()
       keyring.set(keys.session, user.id)
+      this.made = {
+        user,
+        contactedAt: Date.now(),
+        keys: {
+          salt: keys.saltBase64,
+          iterations: keys.iterations,
+          publicKey: keys.publicKeyBase64,
+          wrappedPrivateKey: keys.wrappedPrivateKeyBase64,
+          signPublicKey: keys.signPublicKeyBase64,
+          wrappedSignPrivateKey: keys.wrappedSignPrivateKeyBase64,
+        },
+      }
       // The keyring owns the session now.
       this.keys = null
       session.setAccessToken(created.token)
       session.unlock(user)
+      // The browser has a new account now, even if the user never gets to the Emergency Kit's choice.
+      this.offline.distrust(user)
       broadcastAuth({ type: 'login', userId: user.id })
       return user
     })
+  }
+
+  trustDevice(trusted: boolean): void {
+    const made = this.made
+    this.made = null
+    // Another account may have signed in since, from another tab.
+    if (!made || useSessionStore().user?.id !== made.user.id) return
+    if (!trusted) return this.offline.distrust(made.user)
+    // Creating the account emptied the vault, so one that is there comes from a later sign-in to it
+    // in another tab: the server was reached more recently than this knows.
+    if (this.offline.find(made.user.email)) return
+    this.offline.trust(made.user, made.keys, made.contactedAt)
   }
 
   discard(): void {

@@ -6,6 +6,8 @@ export interface Credentials {
   password: string
   /** Already normalized and checked with `isSecretKey`. */
   secretKey: string
+  /** The user trusts this device: it may unlock without a connection from now on. */
+  trusted: boolean
 }
 
 /** The session with the backend. Every method throws `AuthFailure`. */
@@ -16,7 +18,10 @@ export interface AuthRepository {
    */
   restoreSession(): Promise<User | null>
 
-  /** Signs in and unlocks the keys. Also unlocks a restored (locked) session. */
+  /**
+   * Signs in and unlocks the keys. Also unlocks a restored (locked) session, without the server when
+   * it does not answer and this device may (`OfflineAccessRepository`).
+   */
   signIn(credentials: Credentials): Promise<User>
 
   /** Ends the session on the server and in this tab. */

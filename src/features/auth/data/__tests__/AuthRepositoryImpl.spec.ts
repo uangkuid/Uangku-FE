@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { keyring } from '@/core/crypto/keyring'
-import { envelope, headersOf, stubFetch, tokenFor } from '@/core/network/__tests__/fakeFetch'
+import {
+  envelope,
+  headersOf,
+  jsonResponse,
+  stubFetch,
+  tokenFor,
+} from '@/core/network/__tests__/fakeFetch'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../domain/model/AuthError'
+import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { AuthRepositoryImpl } from '../AuthRepositoryImpl'
+import { OFFLINE_VAULT_KEY, OfflineVault } from '../local/OfflineVault'
 import { WRONG_CREDENTIALS } from '../remote/mappers'
 
 const crypto = vi.hoisted(() => {
@@ -85,6 +93,7 @@ const CREDENTIALS = {
   email: 'budi@uangku.id',
   password: 'pw',
   secretKey: 'UANGKU-ABC123-DEF456-GH789-JK012-MN345',
+  trusted: false,
 }
 
 type Answer = { status?: number; body: unknown }
@@ -100,9 +109,11 @@ function backend(answers: Record<string, Answer | (() => Answer)>) {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  localStorage.clear()
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   keyring.clear()
 })
@@ -198,6 +209,218 @@ describe('signIn', () => {
   })
 })
 
+describe('unlocking without the server', () => {
+  const TRUSTED = { ...CREDENTIALS, trusted: true }
+  const online = {
+    '/auth/salt': { body: envelope({ salt: 'SALT', iterations: 600000 }) },
+    '/auth/login': { body: envelope(LOGIN) },
+    '/user': { body: envelope(USER_DTO) },
+  }
+  const down = () => stubFetch(() => new TypeError('no network'))
+  /** A new page load, on which the server did not answer. */
+  function reloadOffline() {
+    keyring.clear()
+    setActivePinia(createPinia())
+    const access = new OfflineVault().access()
+    if (access.state === 'ready') useSessionStore().lock(access.user)
+    crypto.prepareLogin.mockClear()
+    crypto.completeLogin.mockClear()
+    return down()
+  }
+
+  beforeEach(async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    backend(online)
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+  })
+
+  it('opens the keys the device kept, without a request', async () => {
+    const fetchMock = reloadOffline()
+
+    const user = await new AuthRepositoryImpl().signIn(TRUSTED)
+
+    expect(user).toMatchObject({ id: 'u1', name: 'Budi' })
+    expect(crypto.prepareLogin).toHaveBeenCalledWith('pw', TRUSTED.secretKey, 'SALT', 600000)
+    expect(crypto.completeLogin).toHaveBeenCalledWith(
+      crypto.preparation,
+      'WRAPPED',
+      'PUB',
+      'SIGN_WRAPPED',
+      'SIGN_PUB',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(keyring.userId).toBe('u1')
+    expect(useSessionStore()).toMatchObject({ status: 'unlocked', offline: true })
+  })
+
+  it('keeps no password, Secret Key or token', () => {
+    const kept = localStorage.getItem(OFFLINE_VAULT_KEY)!
+
+    expect(kept).not.toContain(TRUSTED.secretKey)
+    expect(kept).not.toContain('"pw"')
+    expect(kept).not.toContain('"access"')
+  })
+
+  it('refuses a wrong password', async () => {
+    reloadOffline()
+    crypto.completeLogin.mockRejectedValueOnce(
+      new crypto.UangkuCryptoError('INTEGRITY_CHECK_FAILURE'),
+    )
+
+    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toEqual(
+      new AuthFailure({ kind: 'wrongOffline' }),
+    )
+    expect(keyring.session).toBeNull()
+    expect(useSessionStore().status).toBe('locked')
+  })
+
+  it('turns to the device when the server stops answering', async () => {
+    useSessionStore().lock({ ...USER_DTO, isPinEnabled: true } as never)
+    down()
+
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+
+    expect(useSessionStore().status).toBe('unlocked')
+  })
+
+  it('waits five seconds for the salt before unlocking locally', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const session = useSessionStore()
+    session.reset()
+
+    const signingIn = new AuthRepositoryImpl().signIn(TRUSTED)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(session.status).toBe('unknown')
+
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(signingIn).resolves.toMatchObject({ id: 'u1' })
+    expect(session).toMatchObject({ status: 'unlocked', offline: true })
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/auth/salt'])
+  })
+
+  it('does not unlock from a vault removed while the online attempt is pending', async () => {
+    const session = useSessionStore()
+    session.reset()
+    stubFetch(() => {
+      new OfflineVault().drop()
+      return new TypeError('no network')
+    })
+    crypto.prepareLogin.mockClear()
+
+    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toEqual(
+      new AuthFailure({ kind: 'unreachable' }),
+    )
+    expect(crypto.prepareLogin).not.toHaveBeenCalled()
+    expect(session.user).toBeNull()
+  })
+
+  it('does not when the server refuses the credentials', async () => {
+    useSessionStore().lock({ ...USER_DTO, isPinEnabled: true } as never)
+    backend({
+      ...online,
+      '/auth/login': { status: 400, body: envelope(null, 400, WRONG_CREDENTIALS) },
+    })
+
+    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toEqual(
+      new AuthFailure({ kind: 'invalidCredentials' }),
+    )
+  })
+
+  it('stays locked when the server ends the session while the keys are opening', async () => {
+    reloadOffline()
+    crypto.completeLogin.mockImplementationOnce(async () => {
+      new OfflineVault().drop()
+      return crypto.session
+    })
+
+    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toBeInstanceOf(AuthFailure)
+    expect(crypto.session.destroy).toHaveBeenCalled()
+    expect(keyring.session).toBeNull()
+  })
+
+  it('takes a sign-in with the server after signing out', async () => {
+    backend({ '/auth/logout': { body: envelope(null) } })
+    await new AuthRepositoryImpl().signOut()
+
+    expect(new OfflineVault().access()).toEqual({ state: 'none' })
+    expect(new OfflineVault().isTrusted('budi@uangku.id')).toBe(true)
+  })
+
+  it('leaves an unlocked session unlocked when a late answer confirms it', async () => {
+    reloadOffline()
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+    backend({
+      '/auth/refresh-token': { body: envelope({ token: tokenFor('u1') }) },
+      '/user': { body: envelope({ ...USER_DTO, name: 'Budi Santoso' }) },
+    })
+
+    await new AuthRepositoryImpl().restoreSession()
+
+    expect(useSessionStore()).toMatchObject({ status: 'unlocked', offline: false })
+    expect(useSessionStore().user?.name).toBe('Budi Santoso')
+    expect(keyring.isUnlocked).toBe(true)
+  })
+
+  it('ends the session of a blocked account, however late the answer', async () => {
+    reloadOffline()
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+    backend({
+      '/auth/refresh-token': { body: envelope({ token: tokenFor('u1') }) },
+      '/user': { status: 403, body: envelope(null, 403, 'Akun dinonaktifkan') },
+    })
+
+    await expect(new AuthRepositoryImpl().restoreSession()).resolves.toBeNull()
+
+    expect(useSessionStore()).toMatchObject({
+      status: 'signedOut',
+      notice: 'Akun dinonaktifkan',
+      refused: true,
+    })
+    expect(keyring.isUnlocked).toBe(false)
+  })
+
+  it('stops trusting the device when it is unlocked offline without the tick', async () => {
+    reloadOffline()
+
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
+
+    expect(useSessionStore().status).toBe('unlocked')
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
+  })
+
+  it('does not count an offline unlock as a contact', async () => {
+    const before = localStorage.getItem(OFFLINE_VAULT_KEY)
+    reloadOffline()
+
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBe(before)
+  })
+
+  it('takes the access away when signing out is answered with 403', async () => {
+    backend({ '/auth/logout': { status: 403, body: envelope(null, 403, 'Akun dinonaktifkan') } })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(new OfflineVault().access()).toEqual({ state: 'none' })
+  })
+
+  it('stops for a device that is no longer trusted', async () => {
+    backend(online)
+
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
+
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
+  })
+})
+
 describe('restoreSession', () => {
   it('refreshes, loads the profile and leaves the data locked', async () => {
     backend({
@@ -216,6 +439,53 @@ describe('restoreSession', () => {
 
     await expect(new AuthRepositoryImpl().restoreSession()).resolves.toBeNull()
     expect(useSessionStore().status).toBe('signedOut')
+  })
+
+  it.each([
+    ['sign-out', { status: 'signedOut', user: null }],
+    ['account switch', { status: 'unlocked', user: { id: 'u2' } }],
+  ] as const)('ignores a successful profile response after %s', async (change, left) => {
+    const session = useSessionStore()
+    let answerProfile: (response: Response) => void = () => {}
+    const profile = new Promise<Response>((resolve) => {
+      answerProfile = resolve
+    })
+    let profileRequested = () => {}
+    const requested = new Promise<void>((resolve) => {
+      profileRequested = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input) => {
+        if (input === '/api/auth/refresh-token') {
+          return Promise.resolve(jsonResponse({ body: envelope({ token: tokenFor('u1') }) }))
+        }
+        if (input === '/api/user') {
+          profileRequested()
+          return profile
+        }
+        throw new Error(`unexpected ${input}`)
+      }),
+    )
+
+    const restoring = new AuthRepositoryImpl().restoreSession()
+    await requested
+    session.clear()
+    if (change === 'account switch') {
+      session.setAccessToken(tokenFor('u2'))
+      session.unlock({
+        id: 'u2',
+        name: 'Ani',
+        email: 'ani@uangku.id',
+        avatar: null,
+        isPinEnabled: false,
+        family: null,
+      })
+    }
+    answerProfile(jsonResponse({ body: envelope(USER_DTO) }))
+
+    await expect(restoring).resolves.toBeNull()
+    expect(session).toMatchObject(left)
   })
 
   it('fails as unreachable without signing out when the server is down', async () => {

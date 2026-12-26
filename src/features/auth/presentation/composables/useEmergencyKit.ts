@@ -1,6 +1,7 @@
 import { onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { downloadFile, openFile } from '@/core/platform/files'
+import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { registrationUseCases } from '../../di'
 import {
   EMERGENCY_KIT_FILE,
@@ -23,7 +24,8 @@ export function useEmergencyKit() {
   const email = registration.email
   const secretKey = registrationSecrets.secretKey
 
-  const remember = ref(true)
+  // Unlocking offline lifts the server's limit on password guesses, so the user has to ask for it.
+  const remember = ref(!offlineModeEnabled())
   const saved = ref(false)
   /** The user tried to leave without saving. */
   const held = ref(false)
@@ -80,5 +82,5 @@ export function useEmergencyKit() {
     return true
   })
 
-  return { email, secretKey, remember, held, save, print }
+  return { email, secretKey, remember, offlineMode: offlineModeEnabled(), held, save, print }
 }

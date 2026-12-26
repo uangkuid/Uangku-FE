@@ -46,7 +46,7 @@ async function runRefresh(): Promise<RefreshResult> {
   } catch (error) {
     if (!(error instanceof ApiError) || !endsSession(error)) throw error
     // An account 403 explains itself; a 401 is just an expired or revoked session.
-    session.clear(error.status === 403 ? error.message : null)
+    session.clear(error.status === 403 ? error.message : null, true)
     return 'signedOut'
   }
 }
@@ -62,6 +62,7 @@ function subjectOf(token: string): string | null {
   }
 }
 
-function endsSession(error: ApiError) {
+/** Whether an answer to a refresh, or to the profile after it, says the session is over. */
+export function endsSession(error: ApiError) {
   return error.status === 401 || (error.status === 403 && error.message !== ORIGIN_NOT_ALLOWED)
 }

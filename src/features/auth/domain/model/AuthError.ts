@@ -8,6 +8,8 @@ export type AuthError =
   | { kind: 'codeExpired' }
   /** Wrong email, password or Secret Key: the server cannot tell which. */
   | { kind: 'invalidCredentials' }
+  /** Unlocking without the server: the password or Secret Key does not open the keys kept here. */
+  | { kind: 'wrongOffline' }
   | { kind: 'accountDisabled'; message: string }
   | { kind: 'rateLimited'; retryAfter: number | null }
   /** No network, a server error, or a server or proxy that rejects this origin. */
