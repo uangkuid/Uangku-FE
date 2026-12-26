@@ -20,6 +20,12 @@ async function mountAt(path: string) {
         component,
         meta: { section: 'report' as const },
       },
+      ...['trial-balance', 'profit-and-loss', 'balance-sheet'].map((name) => ({
+        path: `/${name}`,
+        name,
+        component,
+        meta: { section: 'report' as const },
+      })),
     ],
   })
   await router.push(path)
@@ -46,9 +52,28 @@ describe('the panel beside the navigation rail', () => {
     const { wrapper } = await mountAt('/ledger/wallet:w1')
     cleanUp = () => wrapper.unmount()
     const panel = wrapper.get('nav[aria-label="Report"]')
-    expect(panel.findAll('a').map((link) => link.text())).toEqual(['Cashflow', 'General ledger'])
+    expect(panel.findAll('a').map((link) => link.text())).toEqual([
+      'Cashflow',
+      'General ledger',
+      'Trial balance',
+      'Profit and loss',
+      'Balance sheet',
+    ])
     expect(panel.get('[aria-current="page"]').text()).toBe('General ledger')
     expect(wrapper.find('[aria-label="Report menu"]').exists()).toBe(false)
+  })
+
+  it('takes the book and the period along, and nothing else', async () => {
+    const { wrapper } = await mountAt('/ledger?book=family&day=2024-12-01&view=journal')
+    cleanUp = () => wrapper.unmount()
+    const links = wrapper.get('nav[aria-label="Report"]').findAll('a')
+    expect(links.map((link) => link.attributes('href'))).toEqual([
+      '/report',
+      '/ledger?book=family&day=2024-12-01',
+      '/trial-balance?book=family&day=2024-12-01',
+      '/profit-and-loss?book=family&day=2024-12-01',
+      '/balance-sheet?book=family&day=2024-12-01',
+    ])
   })
 
   it("is closed and opened by the section's item on the rail", async () => {

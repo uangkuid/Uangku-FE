@@ -6,6 +6,7 @@ import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import type { WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import { reconcile, type Reconciliation } from '../../domain/balances'
 import { buildLedger, type Book, type LedgerWallet } from '../../domain/buildLedger'
+import { walletAccountId } from '../../domain/model/Account'
 
 function toLedgerWallet(wallet: WalletAccount): LedgerWallet {
   const { id, name, balance, family, unreadable, startingBalance, createdAt } = wallet
@@ -69,6 +70,14 @@ export function useLedger(book: () => Book) {
     return found
   })
 
+  /** Whether every wallet of the book has a check: without one nothing is known to agree. */
+  const allChecked = computed(() => {
+    const checked = new Set([...checks.value.keys()].map(walletAccountId))
+    return [...(ledger.value?.accounts.values() ?? [])].every(
+      ({ id, type }) => type !== 'asset' || checked.has(id),
+    )
+  })
+
   // A balance read before another device recorded something is behind the transactions: ask once more.
   const asked = new Set<string>()
   watch(
@@ -87,6 +96,13 @@ export function useLedger(book: () => Book) {
     status,
     ledger,
     checks,
+    allChecked,
+    /** The names shown for the book's wallets whose balance did not open. */
+    unreadable: computed(() =>
+      wallets.list
+        .filter(({ family, unreadable }) => unreadable && family === (book() === 'family'))
+        .map(({ name }) => name),
+    ),
     progress: computed(() => transactions.progressOf(['all'], [book()])),
     /** Of the last entry, which may be dated ahead. */
     lastDate: computed<IsoDate | undefined>(() => {

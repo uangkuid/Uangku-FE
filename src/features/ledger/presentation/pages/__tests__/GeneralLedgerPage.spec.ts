@@ -109,7 +109,16 @@ async function open(
         }),
         meta: { section: 'report' },
       },
-      ...['home', 'transactions', 'wallets', 'report', 'family'].map((name) => ({
+      ...[
+        'home',
+        'transactions',
+        'wallets',
+        'report',
+        'family',
+        'trial-balance',
+        'profit-and-loss',
+        'balance-sheet',
+      ].map((name) => ({
         path: `/${name}`,
         name,
         component: page,
@@ -167,6 +176,24 @@ describe('GeneralLedgerPage', () => {
     expect(region('Food').text()).toContain('No entries this month')
   })
 
+  it('keeps the period in the address, and opens on the one it is given', async () => {
+    const { press, region, router } = await open()
+    await press('Previous month')
+    expect(router.currentRoute.value.query).toEqual({ day: '2024-12-01' })
+    await press('Food')
+    expect(router.currentRoute.value.query).toEqual({ day: '2024-12-01' })
+    expect(region('Food').get('dl').text()).toMatch(/Spent\s*Rp 200\.000/)
+    await press('Next month')
+    expect(router.currentRoute.value.query).toEqual({})
+    unmount()
+
+    const yearly = await open('/report/ledger/expense:expense-food?period=yearly&day=2024-06-01')
+    expect(yearly.region('Food').text()).toContain('1 Jan to 31 Dec 2024')
+    unmount()
+    const odd = await open('/report/ledger?period=daily&day=2024-13-41')
+    expect(odd.region('Cash').text()).toContain('1 to 31 Jan 2025')
+  })
+
   it('writes both sides of every entry in the journal, which add up to the same', async () => {
     const { press, region, router } = await open()
     await press('Journal')
@@ -219,6 +246,46 @@ describe('GeneralLedgerPage', () => {
     await flushPromises()
     expect(region('Family Cash').text()).toContain('Listrik')
     expect(wrapper.text()).not.toContain('Bank Permata')
+  })
+
+  it('says so when the family has no wallet for the user, in both views', async () => {
+    walletUseCases.getFamilyWallets.mockResolvedValue([])
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([])
+    const { wrapper, press } = await open('/report/ledger?book=family', IN_FAMILY)
+    expect(wrapper.text()).toContain('No family wallet yet')
+    expect(wrapper.find('nav[aria-label="Accounts"]').exists()).toBe(false)
+    await press('Journal')
+    expect(wrapper.text()).toContain('No family wallet yet')
+
+    // The way back to the user's own stays.
+    await wrapper
+      .findAll('[role="radio"]')
+      .find((item) => item.text() === 'Personal')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('January salary')
+  })
+
+  it('lists family wallets that nothing was recorded in yet', async () => {
+    walletUseCases.getFamilyWallets.mockResolvedValue([
+      userWallet('w-family', 'Family Cash', 0, { family: true }),
+    ])
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([])
+    const { region } = await open('/report/ledger?book=family', IN_FAMILY)
+    expect(region('Family Cash').text()).toContain('No entries this month')
+    expect(region('Family Cash').text()).toContain('Matches wallet balance')
+  })
+
+  it("opens the user's own book without a family, whatever the address says", async () => {
+    const { wrapper, region } = await open('/report/ledger?book=family')
+    expect(wrapper.find('[aria-label="Book"]').exists()).toBe(false)
+    expect(region('Cash').text()).toContain('January salary')
+  })
+
+  it('says so when there is no wallet at all', async () => {
+    walletUseCases.getWallets.mockResolvedValue([])
+    transactionUseCases.getTransactions.mockResolvedValue([])
+    expect((await open()).wrapper.text()).toContain('No wallets yet')
   })
 
   it('asks for the Family Secret Key first when the family is locked', async () => {

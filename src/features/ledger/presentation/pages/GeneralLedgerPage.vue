@@ -2,23 +2,18 @@
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import OraButtonGroup from '@/core/designsystem/button-group/OraButtonGroup.vue'
+import OraEmptyState from '@/core/designsystem/empty-state/OraEmptyState.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
-import IconChevronLeft from '@/core/designsystem/icons/IconChevronLeft.vue'
-import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
+import IconTransactions from '@/core/designsystem/icons/IconTransactions.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useElementWidth } from '@/core/designsystem/shared/useElementWidth'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
-import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraNavPanelButton from '@/core/layout/OraNavPanelButton.vue'
 import OraPageHeader from '@/core/layout/OraPageHeader.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
-import { useSessionStore } from '@/core/session/sessionStore'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import FamilyKeySheet from '@/features/family/presentation/components/FamilyKeySheet.vue'
-import { useFamilyStore } from '@/features/family/presentation/stores/family'
-import PeriodBar from '@/features/report/presentation/components/PeriodBar.vue'
-import { PERIODS, usePeriod } from '@/features/report/presentation/composables/usePeriod'
 import OutOfDateNotice from '@/features/transaction/presentation/components/OutOfDateNotice.vue'
 import TransactionDetails from '@/features/transaction/presentation/components/TransactionDetails.vue'
 import { useTransactionDetails } from '@/features/transaction/presentation/composables/useTransactionDetails'
@@ -30,8 +25,9 @@ import AccountLedger from '../components/AccountLedger.vue'
 import AccountList from '../components/AccountList.vue'
 import LedgerJournal from '../components/LedgerJournal.vue'
 import LedgerStatus from '../components/LedgerStatus.vue'
-import { useLedger } from '../composables/useLedger'
-import { accountGroups, accountName, findAccount, unpostedText } from '../ledgerView'
+import LedgerToolbar from '../components/LedgerToolbar.vue'
+import { useLedgerScreen } from '../composables/useLedgerScreen'
+import { accountGroups, accountName, findAccount, noWallets, unpostedText } from '../ledgerView'
 
 type View = 'accounts' | 'journal'
 
@@ -49,10 +45,6 @@ const views: { value: View; label: string }[] = [
   { value: 'accounts', label: 'Accounts' },
   { value: 'journal', label: 'Journal' },
 ]
-const books: { value: Book; label: string }[] = [
-  { value: 'personal', label: 'Personal' },
-  { value: 'family', label: 'Family' },
-]
 
 /** The accounts' own room beside one of them, in px: `w-72` and the gap. */
 const LIST = 304
@@ -61,11 +53,8 @@ const TWO_PANES = 860
 const TABLE = 600
 
 const router = useRouter()
-const session = useSessionStore()
-const family = useFamilyStore()
 const transactions = useTransactionsStore()
 const details = useTransactionDetails()
-const familyKey = useOverlay()
 const isPhone = useIsPhone()
 // They draw the category accounts.
 void useCategoriesStore().load()
@@ -78,15 +67,10 @@ const compact = computed(() => {
   return isPhone.value || width.value - beside < TABLE
 })
 
-const hasFamily = computed(() => !!session.user?.family)
-/** The family's opens only with its key. */
-const book = computed<Book>(() =>
-  props.book === 'family' && hasFamily.value && !family.locked ? 'family' : 'personal',
-)
-const accounting = useLedger(() => book.value)
-const period = usePeriod(() => accounting.lastDate)
+const screen = useLedgerScreen(() => props.book)
+const { accounting, period } = screen
 
-const ledger = computed(() => (period.settled ? accounting.ledger : null))
+const ledger = computed(() => screen.ledger)
 const groups = computed(() => (ledger.value ? accountGroups(ledger.value, period.range) : []))
 const chosen = computed(() => ledger.value && findAccount(ledger.value, props.account))
 /** One that is not in this book, say because the book was switched, shows the list instead. */
@@ -120,16 +104,15 @@ function linkTo(to: { account?: string; book?: Book; view?: View }) {
     query: {
       ...(query.book === 'family' && { book: query.book }),
       ...(query.view === 'journal' && { view: query.view }),
+      ...screen.periodQuery,
     },
   }
 }
 
 async function chooseBook(next: Book) {
-  // Before the sheet: an open overlay holds a navigation back.
   await router.replace(linkTo({ book: next, view: props.view }))
-  if (next === 'family' && family.locked) familyKey.open()
+  screen.unlock(next)
 }
-void family.load()
 
 /** A transfer opens from the side of the wallet it is read in. */
 function open({ transactionIds }: JournalEntry, accountId?: string) {
@@ -170,58 +153,22 @@ watch(alone, async () => {
           </OraPageHeader>
         </div>
 
-        <PeriodBar v-if="isPhone" :period="period" @select="period.kind = $event" />
-        <div class="flex flex-wrap items-center justify-between gap-4 max-sm:flex-col max-sm:gap-3">
-          <div
-            v-if="!alone"
-            class="flex flex-wrap gap-4 max-sm:w-full max-sm:flex-col max-sm:gap-3"
-          >
-            <OraButtonGroup
-              label="View"
-              :fill="isPhone"
-              :options="views"
-              :selected="view"
-              @select="router.replace(linkTo({ view: $event }))"
-            />
-            <OraButtonGroup
-              v-if="hasFamily"
-              label="Book"
-              :fill="isPhone"
-              :options="books"
-              :selected="book"
-              @select="chooseBook"
-            />
-          </div>
-          <div v-if="!isPhone" class="ml-auto flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-3">
-              <OraIconButton
-                :label="`Previous ${period.unit}`"
-                :disabled="period.isFirst"
-                class="bg-surface-container text-on-surface! disabled:opacity-38"
-                @click="period.move(-1)"
-              >
-                <IconChevronLeft class="size-5!" />
-              </OraIconButton>
-              <span aria-live="polite" class="text-title-medium font-semibold whitespace-nowrap">
-                {{ period.title }}
-              </span>
-              <OraIconButton
-                :label="`Next ${period.unit}`"
-                :disabled="period.isLast"
-                class="bg-surface-container text-on-surface! disabled:opacity-38"
-                @click="period.move(1)"
-              >
-                <IconChevronRight class="size-5!" />
-              </OraIconButton>
-            </div>
-            <OraButtonGroup
-              label="Period"
-              :options="PERIODS"
-              :selected="period.kind"
-              @select="period.kind = $event"
-            />
-          </div>
-        </div>
+        <LedgerToolbar
+          :period="period"
+          :book="screen.book"
+          :has-family="screen.hasFamily"
+          :period-only="alone"
+          @book="chooseBook"
+          @period="period.kind = $event"
+        >
+          <OraButtonGroup
+            label="View"
+            :fill="isPhone"
+            :options="views"
+            :selected="view"
+            @select="router.replace(linkTo({ view: $event }))"
+          />
+        </LedgerToolbar>
 
         <OutOfDateNotice />
         <LedgerStatus
@@ -232,8 +179,20 @@ watch(alone, async () => {
         />
         <template v-else>
           <p v-if="missing" class="text-body-medium text-on-surface-variant">{{ missing }}</p>
+          <section
+            v-if="!groups.length"
+            aria-label="Accounts"
+            class="rounded-card bg-surface-container-low p-2"
+          >
+            <OraEmptyState
+              v-bind="noWallets(screen.book)"
+              class="rounded-[24px] bg-surface-container-lowest"
+            >
+              <template #icon><IconTransactions /></template>
+            </OraEmptyState>
+          </section>
           <LedgerJournal
-            v-if="view === 'journal'"
+            v-else-if="view === 'journal'"
             :ledger="ledger"
             :range="period.range"
             :unit="period.unit"
@@ -269,6 +228,10 @@ watch(alone, async () => {
 
   <TransactionDetails :details="details" />
   <OraOverlay>
-    <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
+    <FamilyKeySheet
+      v-if="screen.familyKey.isOpen"
+      :return-focus="heading"
+      @close="screen.familyKey.close()"
+    />
   </OraOverlay>
 </template>

@@ -38,6 +38,7 @@ export function usePeriod(latest: () => IsoDate | undefined = () => undefined) {
 
   return reactive({
     kind,
+    anchor,
     range,
     today,
     startDay: computed(() => months.startDay),

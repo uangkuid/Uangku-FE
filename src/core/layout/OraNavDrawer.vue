@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useId, useTemplateRef } from 'vue'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useModalFocus } from '@/core/designsystem/shared/useModalFocus'
 import type { NavPanel } from '@/core/layout/navPanels'
 import OraNavPanelItems from '@/core/layout/OraNavPanelItems.vue'
 
-defineProps<{ panel: NavPanel; current: unknown }>()
+defineProps<{ panel: NavPanel; current?: RouteLocationNormalizedLoaded }>()
 
 const emit = defineEmits<{ close: [] }>()
 

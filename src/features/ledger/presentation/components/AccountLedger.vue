@@ -5,10 +5,8 @@ import { formatRupiah } from '@/core/common/rupiah'
 import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import { categoryKeyFor } from '@/core/designsystem/category-icon/categoryIcons'
 import OraEmptyState from '@/core/designsystem/empty-state/OraEmptyState.vue'
-import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import IconTransactions from '@/core/designsystem/icons/IconTransactions.vue'
-import IconWarningFilled from '@/core/designsystem/icons/IconWarningFilled.vue'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { generalLedger, type Reconciliation } from '../../domain/balances'
 import type { Ledger } from '../../domain/buildLedger'
@@ -25,6 +23,8 @@ import {
   entryTitle,
   rangeText,
 } from '../ledgerView'
+import LedgerDifference from './LedgerDifference.vue'
+import LedgerMatch from './LedgerMatch.vue'
 
 const props = defineProps<{
   ledger: Ledger
@@ -95,28 +95,14 @@ const line = 'col-span-full grid grid-cols-subgrid'
           </p>
         </div>
       </div>
-      <span
-        v-if="check?.difference === 0"
-        class="inline-flex min-h-8 items-center gap-2 rounded-full bg-success-container px-3 text-label-large text-on-success-container"
-      >
-        <IconCheck class="size-4.5" />
-        Matches wallet balance
-      </span>
+      <LedgerMatch v-if="check?.difference === 0">Matches wallet balance</LedgerMatch>
     </header>
 
-    <div
+    <LedgerDifference
       v-if="check?.difference"
-      role="status"
-      class="flex gap-3 rounded-[20px] bg-warning-container p-4 text-on-warning-container"
-    >
-      <IconWarningFilled class="size-6 flex-none text-error" />
-      <div class="flex min-w-0 flex-col gap-0.5">
-        <p class="text-title-small font-semibold">
-          {{ formatRupiah(Math.abs(check.difference)) }} difference
-        </p>
-        <p class="text-body-medium">{{ differenceText(check, ledger.unposted) }}</p>
-      </div>
-    </div>
+      :title="`${formatRupiah(Math.abs(check.difference))} difference`"
+      :text="differenceText(check, ledger.unposted)"
+    />
 
     <dl class="grid grid-cols-4 gap-2" :class="compact && 'grid-cols-2!'">
       <div
