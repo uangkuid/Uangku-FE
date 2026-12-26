@@ -24,7 +24,7 @@ import IconKey from '@/core/designsystem/icons/IconKey.vue'
     <span
       class="mt-1 rounded-corner-md bg-secondary-container px-3 py-2.5 text-label-medium font-semibold tracking-[1px] text-on-secondary-container"
     >
-      UANGKU-••••-••••-•••
+      ORATA-••••-••••-•••
     </span>
     <span
       class="absolute -right-4.5 -bottom-4.5 flex size-14 items-center justify-center rounded-corner-lg bg-inverse-surface text-inverse-on-surface"

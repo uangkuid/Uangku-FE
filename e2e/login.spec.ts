@@ -1,4 +1,11 @@
-import { ACCOUNT, accountKeys, mockBackend, signIn, unlock } from './support/mockApi'
+import {
+  ACCOUNT,
+  accountKeys,
+  mockBackend,
+  setAccountSecretKey,
+  signIn,
+  unlock,
+} from './support/mockApi'
 import { test, expect } from './support/test'
 
 // It follows the time of day.
@@ -21,6 +28,20 @@ test('signs in to the home page with the real key derivation', async ({ page }) 
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting)
   await expect(page.getByLabel(`Account, ${ACCOUNT.name}`)).toBeVisible()
+})
+
+// Keys made before the product was called Orata keep opening the same data.
+test('signs in with a Secret Key that starts with UANGKU-', async ({ page }) => {
+  const secretKey = 'UANGKU-ABC123-DEF456-GH789-JK012-MN345'
+  setAccountSecretKey(secretKey)
+  try {
+    await signIn(page, '/wallets')
+
+    await expect(page.getByRole('link', { name: /^Bank Jago Rp/ })).toBeVisible()
+    expect((await accountKeys()).secretKey).toBe(secretKey)
+  } finally {
+    setAccountSecretKey(null)
+  }
 })
 
 test('explains a wrong password and stays on login', async ({ page }) => {
