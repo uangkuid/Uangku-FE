@@ -19,7 +19,7 @@ import {
   type UserTransaction,
 } from '../../domain/model/UserTransaction'
 import { TransactionError } from '../../domain/TransactionError'
-import type { BeforeSend, SavedTransfer } from '../../domain/TransactionRepository'
+import type { BeforeSend, OnOpened, SavedTransfer } from '../../domain/TransactionRepository'
 import type { QueuedDraft, QueuedTransaction } from '../../domain/model/QueuedTransaction'
 import { rowsOf } from '../queuedRows'
 import { toTransactionEntry } from '../transactionEntry'
@@ -46,6 +46,12 @@ interface Side<Result> {
   source: Source
   /** Updates the list and returns the wallet's new balance. */
   apply: (result: Result) => number
+}
+
+/** How far opening what was read has come. */
+export interface OpeningProgress {
+  opened: number
+  total: number
 }
 
 /** Which kinds of transactions a day already has. */
@@ -98,6 +104,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const stored = shallowRef<UserTransaction[]>([])
   const statuses = reactive(new Map<Part, PartStatus>())
   const pending = new Map<Part, Promise<void>>()
+  const opening = reactive(new Map<Part, OpeningProgress>())
   /** What a change left in doubt, until it is read again: wallets' balances, and lists. */
   const staleWallets = shallowReactive(new Map<string, { source: Source }>())
   const staleParts = reactive(new Set<Part>())
@@ -275,6 +282,23 @@ export const useTransactionsStore = defineStore('transactions', () => {
     return failed ? 'error' : 'loading'
   }
 
+  /** The sum over what is on its way; null before anything of it arrived. */
+  function progressOf(scopes: Scope[], sources: Source[] = SOURCES): OpeningProgress | null {
+    const parts = sources
+      .flatMap((source) => scopes.map((scope) => opening.get(partOf(source, scope))))
+      .filter((part) => part !== undefined)
+    if (!parts.length) return null
+    return {
+      opened: parts.reduce((sum, { opened }) => sum + opened, 0),
+      total: parts.reduce((sum, { total }) => sum + total, 0),
+    }
+  }
+
+  /** Whether the family was locked when the scope was asked for, so that `statusOf` has it `ready`. */
+  function lacksFamily(scope: Scope): boolean {
+    return statuses.get(partOf('family', scope)) === 'absent'
+  }
+
   /** Null while the day's year has not been read. */
   function activityOn(date: IsoDate): DayActivity | null {
     if (statusOf([dateParts(date).year]) !== 'ready') return null
@@ -286,11 +310,15 @@ export const useTransactionsStore = defineStore('transactions', () => {
     }
   }
 
-  async function fetch(source: Source, scope: Scope): Promise<UserTransaction[]> {
+  async function fetch(
+    source: Source,
+    scope: Scope,
+    onOpened: OnOpened,
+  ): Promise<UserTransaction[]> {
     const [from, to] = daysOf(scope)
-    if (source === 'personal') return transactionUseCases.getTransactions(from, to)
+    if (source === 'personal') return transactionUseCases.getTransactions(from, to, onOpened)
     const familyId = session.user?.family?.id
-    return familyId ? transactionUseCases.getFamilyTransactions(familyId, from, to) : []
+    return familyId ? transactionUseCases.getFamilyTransactions(familyId, from, to, onOpened) : []
   }
 
   /** The latest read kept of what overlaps the scope: everything does a year, and a year everything. */
@@ -312,7 +340,12 @@ export const useTransactionsStore = defineStore('transactions', () => {
     do {
       before = writes
       turn = ++reads
-      found = await fetch(source, scope)
+      found = await fetch(source, scope, (opened, total) => {
+        // A hundred steps are enough for a progress bar.
+        const step = Math.ceil(total / 100)
+        if (asked !== generations[source] || (opened < total && opened % step)) return
+        opening.set(part, { opened, total })
+      }).finally(() => opening.delete(part))
       if (asked !== generations[source]) return
       // One sent later was answered first.
       if ((kept.get(part) ?? 0) > turn) return
@@ -841,6 +874,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   return {
+    all,
     entries,
     years,
     outOfDate,
@@ -849,6 +883,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
     getTransfer,
     queuedOf,
     statusOf,
+    progressOf,
+    lacksFamily,
     activityOn,
     load,
     refreshFamily,

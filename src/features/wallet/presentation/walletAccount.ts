@@ -21,6 +21,9 @@ export interface WalletAccount extends Wallet {
   /** Unreadable because whoever wrote it is not verified on this device. */
   unverified?: boolean
   unsynced?: UnsyncedCount
+  /** See `UserWallet`. Missing from a copy that an older version of the app saved. */
+  startingBalance?: number | null
+  createdAt?: string
   /** When the backend gave this balance, in milliseconds. */
   balanceAt?: number
 }
@@ -67,6 +70,8 @@ export function toWalletAccount(wallet: UserWallet): WalletAccount {
     canManage: wallet.canManage,
     canRequestDelete: wallet.canRequestDelete,
     deleteRequested: wallet.deleteRequested,
+    startingBalance: wallet.startingBalance,
+    createdAt: wallet.createdAt,
     ...(unreadable && { unreadable }),
     ...(unreadable && wallet.unverified && { unverified: true }),
   }

@@ -77,7 +77,9 @@ describe('transactions store', () => {
     await Promise.all([store.load([2025]), store.load([2025])])
     await store.load([2025])
 
-    expect(uc.getTransactions.mock.calls).toEqual([['2025-01-01', '2025-12-31']])
+    expect(uc.getTransactions.mock.calls).toEqual([
+      ['2025-01-01', '2025-12-31', expect.any(Function)],
+    ])
     expect(ids()).toEqual(['t2', 't1'])
     expect(store.find('t1')).toMatchObject({ wallet: 'Cash', amount: -45_000 })
     expect(store.find('t2')?.amount).toBe(45_000)
@@ -87,6 +89,30 @@ describe('transactions store', () => {
       transfer: false,
     })
     expect(store.years).toContain(2025)
+  })
+
+  it('tells how far opening has come, until there is an answer', async () => {
+    let answer: (found: UserTransaction[]) => void = () => {}
+    let onOpened: (opened: number, total: number) => void = () => {}
+    uc.getTransactions.mockImplementationOnce((...args: unknown[]) => {
+      onOpened = args[2] as typeof onOpened
+      return new Promise((resolve) => (answer = resolve))
+    })
+    const store = useTransactionsStore()
+    const loading = store.load(['all'])
+    await vi.waitFor(() => expect(uc.getTransactions).toHaveBeenCalled())
+    expect(store.progressOf(['all'])).toBeNull()
+
+    onOpened(0, 1000)
+    // Between two of a hundred steps.
+    onOpened(15, 1000)
+    expect(store.progressOf(['all'], ['personal'])).toEqual({ opened: 0, total: 1000 })
+    onOpened(20, 1000)
+    expect(store.progressOf(['all'])).toEqual({ opened: 20, total: 1000 })
+
+    answer([FIRST])
+    await loading
+    expect(store.progressOf(['all'])).toBeNull()
   })
 
   it('has every year once everything is read', async () => {
@@ -278,7 +304,9 @@ describe('transactions store with a family', () => {
     await store.load([2025])
     await store.load([2025])
 
-    expect(uc.getFamilyTransactions.mock.calls).toEqual([['f1', '2025-01-01', '2025-12-31']])
+    expect(uc.getFamilyTransactions.mock.calls).toEqual([
+      ['f1', '2025-01-01', '2025-12-31', expect.any(Function)],
+    ])
     expect(ids()).toEqual(['t2', 's1', 't1'])
     expect(store.find('s1')).toMatchObject({ family: true, wallet: 'Family Cash' })
   })
@@ -405,7 +433,9 @@ describe('transactions store with a family', () => {
     await store.load(['all'])
     uc.getFamilyTransactions.mockClear()
     await store.refreshFamily()
-    expect(uc.getFamilyTransactions.mock.calls).toEqual([['f1', '1970-01-01', '9999-12-31']])
+    expect(uc.getFamilyTransactions.mock.calls).toEqual([
+      ['f1', '1970-01-01', '9999-12-31', expect.any(Function)],
+    ])
   })
 
   it.each([
