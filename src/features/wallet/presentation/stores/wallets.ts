@@ -9,6 +9,7 @@ import {
   toWalletAccount,
   walletGlyph,
   walletLookup,
+  type UnsyncedCount,
   type WalletAccount,
 } from '@/features/wallet/presentation/walletAccount'
 import { walletUseCases } from '../../di'
@@ -54,23 +55,29 @@ export const useWalletsStore = defineStore('wallets', () => {
     get: () =>
       unsynced.value.size
         ? list.value.map((wallet) => {
-            const changes = missingFrom(wallet)
-            if (!changes.length || wallet.unreadable) return wallet
-            const balance = changes.reduce((sum, { amount }) => sum + amount, wallet.balance)
-            return { ...wallet, balance, unsynced: changes.length }
+            const { included, unsure } = changesTo(wallet)
+            if (!(included.length || unsure.length) || wallet.unreadable) return wallet
+            const balance = included.reduce((sum, { amount }) => sum + amount, wallet.balance)
+            const count = { included: included.length, unsure: unsure.length }
+            return { ...wallet, balance, unsynced: count }
           })
         : list.value,
     set: (wallets) => (list.value = wallets),
   })
   /**
-   * What the wallet's balance does not count yet. The backend may have what was sent, and a balance it
-   * gave after that may count it: only an older one certainly does not. It is right again as soon as the
-   * outbox knows.
+   * What is to be added to the wallet's balance, and what may be in it already. The backend may have what
+   * was sent, and a balance it gave after that may count it: only an older one certainly does not. The
+   * screens say so until the outbox knows.
    */
-  function missingFrom(wallet: WalletAccount): UnsyncedChange[] {
-    return (unsynced.value.get(wallet.id) ?? []).filter(
-      ({ sentAt }) => sentAt === null || (wallet.balanceAt ?? Infinity) < sentAt,
-    )
+  function changesTo(wallet: WalletAccount) {
+    const included: UnsyncedChange[] = []
+    const unsure: UnsyncedChange[] = []
+    for (const change of unsynced.value.get(wallet.id) ?? []) {
+      const { sentAt } = change
+      const lacking = sentAt === null || (wallet.balanceAt ?? Infinity) < sentAt
+      ;(lacking ? included : unsure).push(change)
+    }
+    return { included, unsure }
   }
   /** A wallet as the backend just gave it. */
   const received = (wallet: Parameters<typeof toWalletAccount>[0]): WalletAccount => ({
@@ -362,12 +369,14 @@ export const useWalletsStore = defineStore('wallets', () => {
     unsynced.value = changes
   }
 
-  /** How many of those the balances of these wallets count together; a transfer is one, in two. */
-  function unsyncedIn(counted: WalletAccount[]): number {
-    const ids = counted
-      .filter((wallet) => wallet.unsynced)
-      .flatMap((wallet) => missingFrom(wallet).map(({ id }) => id))
-    return new Set(ids).size
+  /** The same for the total of these wallets; a transfer is one, in two. */
+  function unsyncedIn(counted: WalletAccount[]): UnsyncedCount {
+    const changes = counted.filter((wallet) => wallet.unsynced).map(changesTo)
+    const unsure = new Set(changes.flatMap((each) => each.unsure.map(({ id }) => id)))
+    const included = new Set(changes.flatMap((each) => each.included.map(({ id }) => id)))
+    // One that is unsure in either wallet is unsure in the total.
+    for (const id of unsure) included.delete(id)
+    return { included: included.size, unsure: unsure.size }
   }
 
   /** A transaction left the wallet with this balance. */

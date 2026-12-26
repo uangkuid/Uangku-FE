@@ -20,10 +20,17 @@ export interface WalletAccount extends Wallet {
   unreadable?: boolean
   /** Unreadable because whoever wrote it is not verified on this device. */
   unverified?: boolean
-  /** How many transactions its balance counts that only this device has. */
-  unsynced?: number
+  unsynced?: UnsyncedCount
   /** When the backend gave this balance, in milliseconds. */
   balanceAt?: number
+}
+
+/** How a balance stands to the transactions that this device recorded and the backend did not confirm. */
+export interface UnsyncedCount {
+  /** How many it counts. */
+  included: number
+  /** How many it may lack: they were sent without an answer, so the backend may have counted them. */
+  unsure: number
 }
 
 export const WALLET_NAME_LIMIT = 24

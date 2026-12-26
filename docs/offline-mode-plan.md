@@ -297,7 +297,8 @@ online, dan saldonya sama dengan perhitungan server.
   disembunyikan, tidak dikirim, dan dihapus di kesempatan berikutnya. Kalau catatan itu pun tidak bisa
   disimpan, halaman login bilang entri itu mungkin masih terkirim.
 - Saldo menyimpan waktu diterimanya (`balanceAt`). Entri yang pernah dikirim hanya ditambahkan ke saldo
-  yang lebih tua dari percobaan pertamanya: saldo yang lebih baru mungkin sudah menghitungnya.
+  yang lebih tua dari percobaan pertamanya: saldo yang lebih baru mungkin sudah menghitungnya. Kartu saldo
+  lalu bilang "1 not synced may be missing" sampai jawabannya pasti.
 - Percobaan ulang mulai 5 detik, berlipat dua sampai 5 menit.
 - Yang sudah sync dikunci saat offline, dengan penjelasan. Wallet family tidak ditawarkan saat offline.
 - **Belum ada:** sakelar offline di My Account, saran memasang app, dan pengingat antrean yang sudah lama.

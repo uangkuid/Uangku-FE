@@ -24,6 +24,7 @@ import type {
 } from '@/features/transaction/domain/TransactionRepository'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import { unsyncedText } from '../../queuedRows'
 import { RETRY_MS, SEND_WAIT_MS, useOutboxStore } from '../outbox'
 import { useTransactionsStore } from '../transactions'
 
@@ -102,7 +103,8 @@ const transferDraft: TransferDraft = {
   date: '2025-01-05',
 }
 const START = 1_000_000
-const unsyncedCount = () => useWalletsStore().unsyncedIn(useWalletsStore().list)
+const unsynced = () => useWalletsStore().unsyncedIn(useWalletsStore().list)
+const unsyncedCount = () => unsynced().included
 const cash = () => useWalletsStore().find('w-cash')!.balance
 const shown = () => useTransactionsStore().entries.map(({ id, unsynced }) => [id, unsynced])
 const row = (id = 't1') => device.store.rows.get(`u1/${id}`)
@@ -448,6 +450,28 @@ describe('sending the queue', () => {
     expect(useTransactionsStore().statusOf([2025], ['personal'])).toBe('ready')
     expect(shown()).toEqual([['t1', 'pending']])
     expect([cash(), backend.cash]).toEqual([START - 10_000, START - 10_000])
+  })
+
+  it('says that a newer balance may lack one that never arrived', async () => {
+    backend.post = async () => {
+      throw new ApiError(0, 'offline')
+    }
+    await reconnectWith('t1')
+    reportDevice(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await open()
+    expect([cash(), backend.cash]).toEqual([START, START])
+    expect(useWalletsStore().find('w-cash')!.unsynced).toEqual({ included: 0, unsure: 1 })
+    expect(unsyncedText(unsynced())).toBe('1 not synced may be missing')
+    // One recorded since is certain to be missing, and added.
+    await useTransactionsStore().record(draft('t2'))
+    expect(cash()).toBe(START - 10_000)
+    expect(unsyncedText(unsynced())).toBe('Includes 1 not synced, 1 more may be missing')
+
+    backend.post = async () => {}
+    reportAnswer()
+    await flushPromises()
+    expect([cash(), unsyncedText(unsynced())]).toEqual([START - 20_000, ''])
   })
 
   it('counts one on its way in a balance from before it', async () => {

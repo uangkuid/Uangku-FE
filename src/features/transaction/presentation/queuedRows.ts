@@ -1,3 +1,4 @@
+import type { UnsyncedCount } from '@/features/wallet/presentation/walletAccount'
 import type { QueuedTransaction, QueueFailure } from '../domain/model/QueuedTransaction'
 import { recordedTransfer, type UserTransaction } from '../domain/model/UserTransaction'
 
@@ -24,9 +25,13 @@ export function rowsOf(entry: QueuedTransaction, recordedBy: string): UserTransa
   ]
 }
 
-/** Says that a balance or total already counts what is only on this device; empty when none is. */
-export function unsyncedText(count: number | undefined): string {
-  return count ? `Includes ${count} not synced` : ''
+/**
+ * Says that a balance or total already counts what is only on this device, or that it may lack some;
+ * empty when there is nothing to say.
+ */
+export function unsyncedText({ included, unsure }: UnsyncedCount = { included: 0, unsure: 0 }) {
+  if (!included) return unsure ? `${unsure} not synced may be missing` : ''
+  return `Includes ${included} not synced` + (unsure ? `, ${unsure} more may be missing` : '')
 }
 
 export const QUEUE_FAILURE_COPY: Record<QueueFailure, string> = {
