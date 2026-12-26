@@ -30,6 +30,8 @@ function cachedList<Item>(
   const list = reactive({ status: 'idle', items: [] }) as CachedList<Item>
   let pending: Promise<void> | null = null
   let loadedAt = -Infinity
+  let failed = false
+  const copies = useSavedCopiesStore()
 
   async function showCopy(): Promise<void> {
     if (!offlineCache.available) return
@@ -38,6 +40,7 @@ function cachedList<Item>(
     if (!saved || list.status !== 'loading' || userId() !== asker) return
     list.items = saved.value
     list.status = 'ready'
+    copies.show(name, saved.savedAt)
   }
 
   function load(): Promise<void> {
@@ -55,10 +58,15 @@ function cachedList<Item>(
           list.items = items
           list.status = 'ready'
           loadedAt = Date.now()
-          if (userId() === asker) void offlineCache.write(name, items, loadedAt)
+          failed = false
+          if (userId() !== asker) return
+          copies.settle(name)
+          void offlineCache.write(name, items, loadedAt)
         },
         async () => {
           await copy
+          failed = true
+          if (userId() === asker) copies.fail(name)
           if (list.status !== 'ready') list.status = 'error'
         },
       )
@@ -66,9 +74,9 @@ function cachedList<Item>(
     return pending
   }
 
-  /** Asks again for a list that was wanted and has no answer yet. */
+  /** Asks again for a list whose last request failed, or got no answer yet. */
   function retry() {
-    if (list.status !== 'idle' && loadedAt === -Infinity) void load()
+    if (failed || (list.status !== 'idle' && loadedAt === -Infinity)) void load()
   }
 
   return { list, load, retry }

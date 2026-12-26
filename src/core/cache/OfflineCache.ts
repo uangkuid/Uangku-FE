@@ -6,8 +6,16 @@ import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { safeStorage } from '@/core/platform/safeStorage'
 import { IndexedDbCacheStore, type CacheStore } from './CacheStore'
 
-/** Says that this device may hold copies, so that without any nothing is opened to delete them. */
+/**
+ * Says that this device may hold copies, so that without any nothing is opened to delete them, or that
+ * those it holds must go. Nothing is kept on a device that cannot keep the mark.
+ */
 export const OFFLINE_CACHE_MARK = 'uangku.offline-cache'
+const IN_USE = '1'
+const TO_DELETE = '0'
+
+/** How often a write starts over because another tab was first. */
+const ATTEMPTS = 5
 
 /** Raise it when the shape of a copy changes: older ones are then ignored. */
 const VERSION = 1
@@ -47,20 +55,15 @@ export class OfflineCache {
   }
 
   async read<T>(name: string): Promise<SavedCopy<T> | null> {
-    if (!this.available) return null
+    if (!this.available || safeStorage.get(OFFLINE_CACHE_MARK) !== IN_USE) return null
     try {
       const owner = currentOwner()
       const held = await this.open(owner, false)
       const sealed = held && (await this.store.get(owner.userId, name))
       if (!sealed) return null
-      const contents = JSON.parse(
-        await uangkuCrypto().openCacheChunk(held.key, sealed),
-      ) as Partial<Contents>
+      const copy = await this.unseal<T>(owner, held, name, sealed)
       checkOwner(owner)
-      const known =
-        contents.v === VERSION && contents.userId === owner.userId && contents.name === name
-      if (!known || typeof contents.savedAt !== 'number') return null
-      return { value: contents.value as T, savedAt: contents.savedAt }
+      return copy
     } catch {
       return null
     }
@@ -70,37 +73,103 @@ export class OfflineCache {
   write(name: string, value: unknown, savedAt = Date.now()): Promise<void> {
     if (!this.available) return Promise.resolve()
     const owner = currentOwner()
-    const contents: Contents = { v: VERSION, userId: owner.userId, name, savedAt, value }
-    const text = JSON.stringify(contents)
-    this.writing = this.writing.then(() => this.keep(owner, name, text)).catch(() => undefined)
-    return this.writing
+    const text = contentsOf(owner, name, { value, savedAt })
+    return this.enqueue(() => this.keep(owner, name, async () => ({ text })))
   }
 
-  /** Deletes every copy on this device, except those of `userId`. */
+  /**
+   * Replaces a copy by what `change` makes of it (null: there is none), or leaves it when that is null.
+   * No tab's change gets lost: `change` runs again when another was first. The promise never rejects.
+   */
+  update<T>(
+    name: string,
+    change: (saved: SavedCopy<T> | null) => SavedCopy<T> | null,
+  ): Promise<void> {
+    if (!this.available) return Promise.resolve()
+    const owner = currentOwner()
+    return this.enqueue(() =>
+      this.keep(owner, name, async (held) => {
+        const sealed = await this.store.get(owner.userId, name)
+        // One that does not open is as good as none.
+        const saved = sealed && (await this.unseal<T>(owner, held, name, sealed).catch(() => null))
+        const next = change(saved || null)
+        return next && { text: contentsOf(owner, name, next), replacing: sealed }
+      }),
+    )
+  }
+
+  /** Deletes the user's copies whose name `matches`. The promise never rejects. */
+  remove(matches: (name: string) => boolean): Promise<void> {
+    if (!this.available || safeStorage.get(OFFLINE_CACHE_MARK) === null) return Promise.resolve()
+    const { userId } = currentOwner()
+    return this.enqueue(() => this.store.remove(userId, matches))
+  }
+
+  /**
+   * Deletes every copy on this device, except those of `userId`. When everything must go but the device
+   * refuses, none is used again, and the next call or write tries once more.
+   */
   async keepOnly(userId: string | null): Promise<void> {
-    if (safeStorage.get(OFFLINE_CACHE_MARK) === null) return
-    if (!userId) cacheKeyring.clear()
+    const mark = safeStorage.get(OFFLINE_CACHE_MARK)
+    if (mark === null) return
     try {
-      await this.store.keepOnly(userId)
-      if (!userId) safeStorage.remove(OFFLINE_CACHE_MARK)
+      if (userId && mark !== TO_DELETE) await this.store.keepOnly(userId)
+      else await this.deleteAll()
     } catch {
-      // The mark stays, so the next call tries again.
+      // The mark stays.
     }
   }
 
-  private async keep(owner: Owner, name: string, text: string): Promise<void> {
-    // Twice, since another tab may have replaced the key, or deleted everything.
-    for (let attempt = 1; attempt <= 2; attempt++) {
+  private async deleteAll(): Promise<void> {
+    cacheKeyring.clear()
+    safeStorage.set(OFFLINE_CACHE_MARK, TO_DELETE)
+    await this.store.keepOnly(null)
+    safeStorage.remove(OFFLINE_CACHE_MARK)
+  }
+
+  private enqueue(work: () => Promise<void>): Promise<void> {
+    this.writing = this.writing.then(work).catch(() => undefined)
+    return this.writing
+  }
+
+  private async unseal<T>(
+    owner: Owner,
+    held: OpenCacheKey,
+    name: string,
+    sealed: string,
+  ): Promise<SavedCopy<T> | null> {
+    const contents = JSON.parse(
+      await uangkuCrypto().openCacheChunk(held.key, sealed),
+    ) as Partial<Contents>
+    const known =
+      contents.v === VERSION && contents.userId === owner.userId && contents.name === name
+    if (!known || typeof contents.savedAt !== 'number') return null
+    return { value: contents.value as T, savedAt: contents.savedAt }
+  }
+
+  /** Keeps what `make` returns; with `replacing`, only in the place of that sealed copy. */
+  private async keep(
+    owner: Owner,
+    name: string,
+    make: (held: OpenCacheKey) => Promise<{ text: string; replacing?: string | null } | null>,
+  ): Promise<void> {
+    for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       checkOwner(owner)
       if (!this.available) return
-      safeStorage.set(OFFLINE_CACHE_MARK, '1')
+      // Those that could not be deleted go first.
+      if (safeStorage.get(OFFLINE_CACHE_MARK) === TO_DELETE) await this.deleteAll()
+      safeStorage.set(OFFLINE_CACHE_MARK, IN_USE)
+      if (safeStorage.get(OFFLINE_CACHE_MARK) !== IN_USE) return
       const held = await this.open(owner, true)
-      if (!held) return
-      const sealed = await uangkuCrypto().sealCacheChunk(held.key, text)
+      const next = held && (await make(held))
+      if (!next) return
+      const sealed = await uangkuCrypto().sealCacheChunk(held.key, next.text)
       checkOwner(owner)
       if (!this.available) return
-      if (await this.store.put(owner.userId, name, sealed, held.wrapped)) return
-      cacheKeyring.clear()
+      const { replacing } = next
+      const result = await this.store.put(owner.userId, name, sealed, held.wrapped, replacing)
+      if (result === 'kept') return
+      if (result === 'otherKey') cacheKeyring.clear()
     }
   }
 
@@ -111,16 +180,22 @@ export class OfflineCache {
       const held = cacheKeyring.get()
       if (held) return held
       const library = uangkuCrypto()
-      const wrapped = await this.store.key(owner.userId)
-      if (wrapped) {
-        const key = await library.openCacheKey(owner.session, wrapped).catch(() => null)
-        if (key) return this.hold(owner, { key, wrapped })
+      for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+        const wrapped = await this.store.key(owner.userId)
+        if (wrapped) {
+          const key = await library.openCacheKey(owner.session, wrapped).catch(() => null)
+          if (key) return this.hold(owner, { key, wrapped })
+        }
+        if (!create) return null
+        const made = await library.createCacheKey(owner.session)
+        const next = { key: made.cacheKey, wrapped: made.wrappedCacheKeyBase64 }
+        // Another tab's key is taken, rather than what it has kept being dropped.
+        if (await this.store.start(owner.userId, next.wrapped, wrapped)) {
+          return this.hold(owner, next)
+        }
+        next.key.destroy()
       }
-      if (!create) return null
-      const made = await library.createCacheKey(owner.session)
-      const next = this.hold(owner, { key: made.cacheKey, wrapped: made.wrappedCacheKeyBase64 })
-      await this.store.start(owner.userId, next.wrapped)
-      return next
+      return null
     }
     const request = this.opening.then(open)
     this.opening = request.catch(() => undefined)
@@ -137,6 +212,11 @@ export class OfflineCache {
     cacheKeyring.set(next)
     return next
   }
+}
+
+function contentsOf(owner: Owner, name: string, copy: SavedCopy<unknown>): string {
+  const contents: Contents = { v: VERSION, userId: owner.userId, name, ...copy }
+  return JSON.stringify(contents)
 }
 
 export const offlineCache = new OfflineCache()

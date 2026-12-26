@@ -33,6 +33,19 @@ it('keeps the copies of whoever this device can unlock for, and deletes them aft
   expect(keepOnly).toHaveBeenLastCalledWith(null)
 })
 
+it('deletes them when another tab, or the flag, took the trust away', async () => {
+  useSessionStore().lock(user('u1'))
+  stop = wireOfflineCache()
+  offlineAccess.mockReturnValue({ state: 'none' })
+  window.dispatchEvent(new Event('storage'))
+  expect(keepOnly).toHaveBeenLastCalledWith(null)
+
+  stop()
+  keepOnly.mockClear()
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(keepOnly).not.toHaveBeenCalled()
+})
+
 it('deletes them when another account signs in', async () => {
   stop = wireOfflineCache()
   useSessionStore().unlock(user('u2'))

@@ -14,6 +14,16 @@ export function fakeOfflineCache() {
     async write(name: string, value: unknown, savedAt = Date.now()) {
       copies.set(name, cloned({ value, savedAt }))
     },
+    async update(
+      name: string,
+      change: (saved: SavedCopy<unknown> | null) => SavedCopy<unknown> | null,
+    ) {
+      const next = change(cloned(copies.get(name) ?? null))
+      if (next) copies.set(name, cloned(next))
+    },
+    async remove(matches: (name: string) => boolean) {
+      for (const name of copies.keys()) if (matches(name)) copies.delete(name)
+    },
   }
 }
 export type FakeOfflineCache = ReturnType<typeof fakeOfflineCache>

@@ -268,6 +268,8 @@ Catatan hasil (selesai):
 - Saat server terjangkau lagi, yang masih berupa salinan atau gagal dimuat dibaca ulang sendiri. Kalau server
   menjawab error, banner menawarkan Refresh.
 - Filter tanpa tanggal dan tahun di luar dua tahun itu mengatakan "This isn't saved on this device".
+- Revisi tertinggi hanya disimpan setelah tanda tangannya terbukti, supaya angka karangan server tidak mengunci
+  data setelah reload. Perubahan dari beberapa tab digabung, tidak saling menimpa.
 - Awal tahun baru saat offline: tahun baru tampil kosong per jawaban terakhir, bukan gagal.
 - **Cache dihapus setiap kali vault hilang**: sign out, sesi diakhiri server, akun lain, atau flag mati. Ini
   lebih ketat dari §5.6. Perlindungan rollback ikut mulai dari awal sesudahnya. Ganti password membuat kunci

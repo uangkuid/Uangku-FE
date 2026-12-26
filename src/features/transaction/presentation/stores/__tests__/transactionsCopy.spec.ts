@@ -8,6 +8,7 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { user } from '@/features/category/__tests__/fixtures'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
 import type { UserTransaction } from '@/features/transaction/domain/model/UserTransaction'
+import type { SavedTransaction } from '@/features/transaction/domain/TransactionRepository'
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { useTransactionsStore } from '../transactions'
@@ -20,6 +21,7 @@ const cache = offlineCache as unknown as FakeOfflineCache
 const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
   remove: vi.fn<() => Promise<number>>(),
+  update: vi.fn<() => Promise<SavedTransaction>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
@@ -124,6 +126,60 @@ describe('the transactions on this device', () => {
 
     expect(store.statusOf([2026])).toBe('ready')
     expect(useSavedCopiesStore().since).toBe(new Date(2025, 5, 1).getTime())
+  })
+
+  it('do not replace an answer that has every year', async () => {
+    await useTransactionsStore().load([2025])
+    await reload()
+    let refuse: (error: Error) => void = () => {}
+    uc.getTransactions
+      .mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+      .mockResolvedValueOnce([])
+    const read = vi.spyOn(cache, 'read')
+    let open = () => {}
+    const opened = new Promise<void>((resolve) => (open = resolve))
+    const saved = structuredClone(cache.copies.get('transactions:2025')!)
+    read.mockImplementationOnce(async () => {
+      await opened
+      return saved
+    })
+    const store = useTransactionsStore()
+    const year = store.load([2025])
+    await store.load(['all'])
+    open()
+    await flushPromises()
+    refuse(new Error('offline'))
+    await year
+    read.mockRestore()
+
+    expect(ids()).toEqual([])
+    expect(store.statusOf([2025])).toBe('ready')
+  })
+
+  it('have what was moved into a year that was not read', async () => {
+    await useTransactionsStore().load([2024, 2025])
+    await reload()
+    const store = useTransactionsStore()
+    await store.load([2025])
+    const moved = { ...ROWS[2]!, date: '2024-06-01', revision: 2 }
+    uc.update.mockResolvedValue({ transaction: moved, balance: 0 })
+    await store.update(ROWS[2]!, moved as never)
+    uc.getTransactions.mockImplementation(offline)
+    await store.load([2024])
+    expect(ids()).toEqual(['t2', 'last', 't1'])
+
+    await reload()
+    const later = useTransactionsStore()
+    await later.load([2025, 2024])
+    expect(ids()).toEqual(['t2', 'last', 't1'])
+  })
+
+  it('go once their year is no longer kept', async () => {
+    cache.copies.set('transactions:2023', { value: [], savedAt: 1 })
+    await useTransactionsStore().load([2025])
+    await flushPromises()
+    expect(cache.copies.has('transactions:2023')).toBe(false)
+    expect(cache.copies.has('transactions:2025')).toBe(true)
   })
 
   it('do not bring back what was deleted while they were opened', async () => {

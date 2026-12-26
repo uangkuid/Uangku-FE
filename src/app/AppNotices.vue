@@ -3,13 +3,17 @@ import { computed } from 'vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
-import { formatSavedAt } from '@/core/common/date'
+import { formatSavedAt, toIso } from '@/core/common/date'
+import { useClock } from '@/core/common/useClock'
 import { connection } from '@/core/network/connection'
 import { applyUpdate, updateReady } from './serviceWorker'
 
 const copies = useSavedCopiesStore()
+const now = useClock()
 const copyText = computed(
-  () => copies.since !== null && `Showing what this device saved ${formatSavedAt(copies.since)}.`,
+  () =>
+    copies.since !== null &&
+    `Showing what this device saved ${formatSavedAt(copies.since, toIso(now.value))}.`,
 )
 const connectionText = computed(() => {
   switch (connection.value) {

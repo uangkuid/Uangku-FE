@@ -1,15 +1,28 @@
+export type PutResult = 'kept' | 'otherKey' | 'changed'
+
 /** Where the sealed copies are kept, per user. Every method rejects when the device refuses. */
 export interface CacheStore {
   /** The user's wrapped cache key, or null while they have none. */
   key(userId: string): Promise<string | null>
-  /** Gives the user a new key, and drops everything sealed with the one before. */
-  start(userId: string, wrappedKey: string): Promise<void>
+  /**
+   * Gives the user a new key in the place of `replacing`, and drops everything sealed with that one.
+   * Returns false, and changes nothing, when another tab made a key meanwhile.
+   */
+  start(userId: string, wrappedKey: string, replacing: string | null): Promise<boolean>
   get(userId: string, name: string): Promise<string | null>
   /**
    * Keeps a copy, unless the user's key is not `wrappedKey` any more: another tab replaced it, or
-   * everything was deleted. Returns whether it was kept.
+   * everything was deleted. With `replacing` (null: no copy) also unless the copy is another by now.
    */
-  put(userId: string, name: string, sealed: string, wrappedKey: string): Promise<boolean>
+  put(
+    userId: string,
+    name: string,
+    sealed: string,
+    wrappedKey: string,
+    replacing?: string | null,
+  ): Promise<PutResult>
+  /** Deletes the user's copies whose name `matches`. */
+  remove(userId: string, matches: (name: string) => boolean): Promise<void>
   /** Deletes everything, except what is `userId`'s. */
   keepOnly(userId: string | null): Promise<void>
 }
@@ -38,29 +51,47 @@ export class IndexedDbCacheStore implements CacheStore {
     return typeof value === 'string' ? value : null
   }
 
-  async start(userId: string, wrappedKey: string): Promise<void> {
-    await this.run<void>('readwrite', (store, done) => {
-      deleteRows(
-        store,
-        ([owner]) => owner === userId,
-        () => {
-          store.put(wrappedKey, [userId, KEY])
-          done()
-        },
-      )
-    })
-  }
-
-  put(userId: string, name: string, sealed: string, wrappedKey: string): Promise<boolean> {
-    // One transaction: no other tab can replace the key between the check and the write.
+  start(userId: string, wrappedKey: string, replacing: string | null): Promise<boolean> {
     return this.run<boolean>('readwrite', (store, done) => {
       const current = store.get([userId, KEY])
       current.onsuccess = () => {
-        const same = current.result === wrappedKey
-        if (same) store.put(sealed, [userId, name])
-        done(same)
+        if ((current.result ?? null) !== replacing) return done(false)
+        deleteRows(
+          store,
+          ([owner]) => owner === userId,
+          () => {
+            store.put(wrappedKey, [userId, KEY])
+            done(true)
+          },
+        )
       }
     })
+  }
+
+  put(
+    userId: string,
+    name: string,
+    sealed: string,
+    wrappedKey: string,
+    replacing?: string | null,
+  ): Promise<PutResult> {
+    // One transaction: no other tab can change either between the checks and the write.
+    return this.run<PutResult>('readwrite', (store, done) => {
+      const key = store.get([userId, KEY])
+      const copy = store.get([userId, name])
+      copy.onsuccess = () => {
+        if (key.result !== wrappedKey) return done('otherKey')
+        if (replacing !== undefined && (copy.result ?? null) !== replacing) return done('changed')
+        store.put(sealed, [userId, name])
+        done('kept')
+      }
+    })
+  }
+
+  async remove(userId: string, matches: (name: string) => boolean): Promise<void> {
+    await this.run<void>('readwrite', (store, done) =>
+      deleteRows(store, ([owner, name]) => owner === userId && name !== KEY && matches(name), done),
+    )
   }
 
   async keepOnly(userId: string | null): Promise<void> {

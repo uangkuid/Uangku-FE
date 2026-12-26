@@ -4,7 +4,14 @@ import {
   type FamilyEnvelopes,
   type Opened,
 } from '@/core/crypto/familyEnvelopes'
-import { checkOwner, currentOwner, open, seal, type Owner } from '@/core/crypto/ownEnvelopes'
+import {
+  checkOwner,
+  currentOwner,
+  isOwner,
+  open,
+  seal,
+  type Owner,
+} from '@/core/crypto/ownEnvelopes'
 import { HighestRevisions } from '@/core/cache/HighestRevisions'
 import { parseRupiah } from '@/core/common/rupiah'
 import type { CategoryType } from '@/core/model'
@@ -111,7 +118,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     for (let attempt = 1; ; attempt++) {
       // What the user recorded in family wallets is read with the family's.
       const dtos = (await this.list(owner, { from, to })).filter((dto) => !dto.wallet.family_id)
-      const { found, complete } = await this.openAll(dtos, openOwn)
+      const { found, complete } = await this.openAll(owner, dtos, openOwn)
       if (complete || attempt === 2) return found
     }
   }
@@ -131,7 +138,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       if (!dtos.length) return []
       for (const { wallet } of dtos) this.families.set(wallet.id, familyId)
       const key = await this.family.key(owner, familyId, dtos[0]!.wallet.key_version)
-      const { found, complete } = await this.openAll(dtos, (envelope, context) =>
+      const { found, complete } = await this.openAll(owner, dtos, (envelope, context) =>
         this.family.open(owner, key, envelope, context),
       )
       // A rotation can commit between two pages, or between the list and the key. Neither version
@@ -175,7 +182,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         }
       },
     )
-    this.highest.raise(id, 1)
+    this.stored(owner, id, 1)
     const { categoryId, categoryName, subCategory, amount, notes, date, type } = draft
     return {
       transaction: {
@@ -226,7 +233,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         }),
       )
     })
-    this.highest.raise(id, revision)
+    this.stored(owner, id, revision)
     return { transaction: { ...stored, ...changes, revision }, balance }
   }
 
@@ -279,8 +286,8 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         throw error
       }
     })
-    this.highest.raise(draft.out.transactionId, 1)
-    this.highest.raise(draft.in.transactionId, 1)
+    this.stored(owner, draft.out.transactionId, 1)
+    this.stored(owner, draft.in.transactionId, 1)
     const family = { out: saved.out.familyId !== null, in: saved.in.familyId !== null }
     const recorded = recordedTransfer(draft, family, owner.userId)
     return {
@@ -317,7 +324,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     })
     const outcome = (direction: TransferDirection): SavedTransaction => {
       const revision = stored[direction].revision + 1
-      this.highest.raise(stored[direction].id, revision)
+      this.stored(owner, stored[direction].id, revision)
       return {
         transaction: { ...stored[direction], amount, notes, date, revision },
         balance: saved[direction].balance,
@@ -423,7 +430,10 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       checkOwner(owner)
       try {
         await send(sealed, version)
-        for (const name of names) this.balances.stored(moves[name].walletId, wallets[name].revision)
+        if (isOwner(owner)) {
+          for (const name of names)
+            this.balances.stored(moves[name].walletId, wallets[name].revision)
+        }
         return each((name) => ({ balance: wallets[name].next, familyId: wallets[name].familyId }))
       } catch (error) {
         const rotated = familyId !== null && isRotated(error)
@@ -465,8 +475,14 @@ export class TransactionRepositoryImpl implements TransactionRepository {
    * back unopened, and the list is not `complete`. Reading once more tells that from a server that
    * keeps serving an old one.
    */
-  private async openAll(dtos: TransactionDto[], openEnvelope: Open) {
+  private async openAll(owner: Owner, dtos: TransactionDto[], openEnvelope: Open) {
     const opened = await Promise.all(dtos.map((dto) => this.openFields(dto, openEnvelope)))
+    // Another account's revisions are not these.
+    checkOwner(owner)
+    // What opened is signed for its revision.
+    dtos.forEach((dto, index) => {
+      if (opened[index]!.amount !== null) this.highest.prove(dto.id, dto.revision)
+    })
     const current = dtos.map((dto) => this.highest.isCurrent(dto.id, dto.revision))
     return {
       found: dtos.map((dto, index) =>
@@ -498,6 +514,11 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     }, TRANSACTION_PAGE_SIZE)
     checkOwner(owner)
     return dtos
+  }
+
+  /** The user has just made this revision. */
+  private stored(owner: Owner, id: string, revision: number) {
+    if (isOwner(owner)) this.highest.prove(id, revision)
   }
 
   /** The signed-in user's keys; the maps start over when the account changes. */

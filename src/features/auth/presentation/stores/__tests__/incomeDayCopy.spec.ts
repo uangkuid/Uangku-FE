@@ -32,10 +32,12 @@ it('goes by the day on this device until the server answers', async () => {
   const store = useIncomeDayStore()
   await store.load()
   expect([store.ready, store.startDay]).toEqual([true, 25])
+  expect(useSavedCopiesStore().failed).toBe(true)
 
   readIncomeDay.mockResolvedValue({ state: 'set', day: 10 })
   useSavedCopiesStore().refresh()
   await flushPromises()
   expect(store.startDay).toBe(10)
+  expect(useSavedCopiesStore().since).toBeNull()
   expect(cache.copies.get('income-day')?.value).toBe(10)
 })

@@ -7,7 +7,7 @@ import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import type { Category, SubCategory } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { CATEGORIES, subCategory, user } from '../../../__tests__/fixtures'
-import { useCategoriesStore } from '../categories'
+import { MAX_AGE_MS, useCategoriesStore } from '../categories'
 
 vi.mock('@/core/cache/OfflineCache', async () => {
   const { fakeOfflineCache } = await import('@/core/cache/__tests__/fakeOfflineCache')
@@ -41,6 +41,7 @@ it('shows the categories and subcategories of this device until the server answe
   await Promise.all([store.load(), store.loadSubCategories('food')])
 
   expect([store.status, store.list]).toEqual(['ready', CATEGORIES])
+  expect(useSavedCopiesStore().failed).toBe(true)
   expect(store.subCategoriesOf('food').items.map(({ name }) => name)).toEqual(['Coffee'])
 
   uc.getCategories.mockResolvedValue(CATEGORIES.slice(0, 1))
@@ -48,6 +49,23 @@ it('shows the categories and subcategories of this device until the server answe
   await flushPromises()
   expect(store.list).toHaveLength(1)
   expect(uc.getSubCategories).toHaveBeenCalledTimes(3)
+  expect(useSavedCopiesStore().since).toBeNull()
+})
+
+it('asks again for a list that could not be renewed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const store = useCategoriesStore()
+  await store.load()
+  vi.setSystemTime(Date.now() + MAX_AGE_MS)
+  uc.getCategories.mockRejectedValueOnce(new Error('offline'))
+  await store.load()
+  useSavedCopiesStore().refresh()
+  await flushPromises()
+  useSavedCopiesStore().refresh()
+  await flushPromises()
+  vi.useRealTimers()
+  // Once read, once in vain, once again; then it is fresh.
+  expect(uc.getCategories).toHaveBeenCalledTimes(3)
 })
 
 it('does not keep an answer for whoever signed in since', async () => {

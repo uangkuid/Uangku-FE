@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UnlockedSession } from '@uangku/core-crypto'
 import { cacheKeyring } from '@/core/crypto/cacheKeyring'
 import { keyring } from '@/core/crypto/keyring'
 import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
-import type { CacheStore } from '../CacheStore'
+import type { CacheStore, PutResult } from '../CacheStore'
 import { HighestRevisions } from '../HighestRevisions'
-import { OFFLINE_CACHE_MARK, OfflineCache } from '../OfflineCache'
+import { OFFLINE_CACHE_MARK, OfflineCache, type SavedCopy } from '../OfflineCache'
 
 /** A cache key wrapped as `<password>:<number>` opens only in a session of that password. */
 const crypto = vi.hoisted(() => {
@@ -49,14 +49,30 @@ class MemoryStore implements CacheStore {
   async get(userId: string, name: string) {
     return this.rows.get(`${userId}/${name}`) ?? null
   }
-  async start(userId: string, wrappedKey: string) {
+  async start(userId: string, wrappedKey: string, replacing: string | null) {
+    if ((await this.key(userId)) !== replacing) return false
     for (const row of this.rows.keys()) if (row.startsWith(`${userId}/`)) this.rows.delete(row)
     this.rows.set(`${userId}/`, wrappedKey)
-  }
-  async put(userId: string, name: string, sealed: string, wrappedKey: string) {
-    if (this.rows.get(`${userId}/`) !== wrappedKey) return false
-    this.rows.set(`${userId}/${name}`, sealed)
     return true
+  }
+  async put(
+    userId: string,
+    name: string,
+    sealed: string,
+    wrappedKey: string,
+    replacing?: string | null,
+  ): Promise<PutResult> {
+    const row = `${userId}/${name}`
+    if (this.rows.get(`${userId}/`) !== wrappedKey) return 'otherKey'
+    if (replacing !== undefined && (this.rows.get(row) ?? null) !== replacing) return 'changed'
+    this.rows.set(row, sealed)
+    return 'kept'
+  }
+  async remove(userId: string, matches: (name: string) => boolean) {
+    for (const row of this.rows.keys()) {
+      const [owner, name] = row.split('/') as [string, string]
+      if (owner === userId && name && matches(name)) this.rows.delete(row)
+    }
   }
   async keepOnly(userId: string | null) {
     for (const row of this.rows.keys()) if (!row.startsWith(`${userId}/`)) this.rows.delete(row)
@@ -146,11 +162,72 @@ describe('OfflineCache', () => {
   it('takes the key that another tab made meanwhile', async () => {
     const cache = newCache()
     await cache.write('wallets', 'mine')
-    await store.start('u1', 'password:other-tab')
+    await store.start('u1', 'password:other-tab', await store.key('u1'))
 
     await cache.write('wallets', 'again')
     expect(store.rows.get('u1/')).toBe('password:other-tab')
     expect((await cache.read('wallets'))?.value).toBe('again')
+  })
+
+  it('keeps what another tab saved while this one was making a key', async () => {
+    const createCacheKey = vi.spyOn(crypto, 'createCacheKey')
+    createCacheKey.mockImplementationOnce(async (session) => {
+      createCacheKey.mockRestore()
+      const made = await crypto.createCacheKey(session)
+      await store.start('u1', 'password:other-tab', null)
+      await store.put('u1', 'wallets', 'theirs', 'password:other-tab')
+      return made
+    })
+    await newCache().write('categories', 'mine')
+
+    expect(store.rows.get('u1/')).toBe('password:other-tab')
+    expect(store.rows.get('u1/wallets')).toBe('theirs')
+    expect(store.rows.has('u1/categories')).toBe(true)
+  })
+
+  it('changes a copy on top of what another tab made of it', async () => {
+    const mine = newCache()
+    const theirs = newCache()
+    await mine.write('list', ['a'], 1)
+    const add = (item: string) => (saved: SavedCopy<string[]> | null) =>
+      saved && { ...saved, value: [...saved.value, item] }
+    await Promise.all([mine.update('list', add('b')), theirs.update('list', add('c'))])
+
+    const saved = await mine.read<string[]>('list')
+    expect([...saved!.value].sort()).toEqual(['a', 'b', 'c'])
+    expect(saved!.savedAt).toBe(1)
+
+    await mine.update('none', add('b'))
+    expect(await mine.read('none')).toBeNull()
+  })
+
+  it('keeps nothing on a device that cannot keep the mark', async () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('', 'QuotaExceededError')
+    })
+    await newCache().write('wallets', 'mine')
+    set.mockRestore()
+    expect(store.rows.size).toBe(0)
+  })
+
+  it('uses nothing that had to be deleted and could not be', async () => {
+    const cache = newCache()
+    await cache.write('wallets', 'mine')
+    vi.spyOn(store, 'keepOnly').mockRejectedValueOnce(new Error('refused'))
+    await cache.keepOnly(null)
+    expect(await cache.read('wallets')).toBeNull()
+
+    // Trusted again before it went: it goes all the same.
+    await cache.keepOnly('u1')
+    expect(store.rows.size).toBe(0)
+  })
+
+  it('deletes the copies with a name, and not the key', async () => {
+    const cache = newCache()
+    await cache.write('transactions:2024', [])
+    await cache.write('wallets', 'mine')
+    await cache.remove((name) => name.startsWith('transactions:'))
+    expect([...store.rows.keys()]).toEqual(['u1/', 'u1/wallets'])
   })
 
   it('writes nothing for a user who has gone by the time it is sealed', async () => {
@@ -198,44 +275,61 @@ describe('OfflineCache', () => {
 })
 
 describe('HighestRevisions', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const restored = async () => {
+    await vi.runAllTimersAsync()
+    reload()
+    unlock('u1')
+    const after = new HighestRevisions('revisions', newCache())
+    await after.restore()
+    return after
+  }
+
   it('still refuses an older revision after a reload', async () => {
-    vi.useFakeTimers()
     const before = new HighestRevisions('revisions', newCache())
-    expect([before.raise('w1', 3), before.raise('w1', 2), before.raise('w2', 1)]).toEqual([
-      true,
+    before.prove('w1', 3)
+    before.prove('w2', 1)
+    expect([before.raise('w1', 2), before.raise('w1', 3)]).toEqual([false, true])
+
+    const after = await restored()
+    expect(after.has('w2')).toBe(true)
+    expect([after.raise('w1', 2), after.raise('w1', 3)]).toEqual([false, true])
+  })
+
+  it('forgets a revision that nothing proved', async () => {
+    const before = new HighestRevisions('revisions', newCache())
+    before.prove('w1', 3)
+    before.raise('w1', 999)
+    expect(before.raise('w1', 4)).toBe(false)
+
+    expect((await restored()).raise('w1', 4)).toBe(true)
+  })
+
+  it('keeps the highest that any tab has proven', async () => {
+    const mine = new HighestRevisions('revisions', newCache())
+    const theirs = new HighestRevisions('revisions', newCache())
+    await Promise.all([mine.restore(), theirs.restore()])
+    mine.prove('w1', 5)
+    mine.prove('w2', 1)
+    theirs.prove('w1', 4)
+    theirs.prove('w3', 2)
+
+    const after = await restored()
+    expect([after.raise('w1', 4), after.raise('w3', 1), after.has('w2')]).toEqual([
+      false,
       false,
       true,
     ])
-    await vi.runAllTimersAsync()
-    vi.useRealTimers()
-    reload()
-    unlock('u1')
-
-    const after = new HighestRevisions('revisions', newCache())
-    await after.restore()
-    expect(after.has('w2')).toBe(true)
-    expect(after.raise('w1', 2)).toBe(false)
-    expect(after.raise('w1', 3)).toBe(true)
   })
 
-  it("does not lower another tab's, nor save them for another account", async () => {
-    vi.useFakeTimers()
+  it('does not save them for another account', async () => {
     const cache = newCache()
-    await cache.write('revisions', [['w1', 5]])
     const revisions = new HighestRevisions('revisions', cache)
-    revisions.raise('w1', 4)
-    revisions.raise('w2', 1)
-    await vi.runAllTimersAsync()
-    expect((await cache.read('revisions'))?.value).toEqual([
-      ['w1', 5],
-      ['w2', 1],
-    ])
-
-    revisions.raise('w3', 1)
+    revisions.prove('w3', 1)
     unlock('u2')
     cache.trustedUser = () => 'u2'
     await vi.runAllTimersAsync()
-    vi.useRealTimers()
-    expect(await cache.read('revisions')).toBeNull()
+    expect(store.rows.size).toBe(0)
   })
 })

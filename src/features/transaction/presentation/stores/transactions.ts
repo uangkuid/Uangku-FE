@@ -71,7 +71,8 @@ function copiedYears(): [now: number, before: number] {
   const { year } = dateParts(today())
   return [year, year - 1]
 }
-const copyName = (year: number) => `transactions:${year}`
+const COPY_PREFIX = 'transactions:'
+const copyName = (year: number) => `${COPY_PREFIX}${year}`
 
 /**
  * The transactions in the user's personal and family wallets, from the backend and opened on this
@@ -302,13 +303,31 @@ export const useTransactionsStore = defineStore('transactions', () => {
     if ([...staleParts].some((part) => part.startsWith('personal:'))) return
     for (const year of copiedYears()) {
       const answered = Math.max(readAt.get('all') ?? 0, readAt.get(year) ?? 0)
-      if (!answered) continue
       const rows = stored.value.filter(
         (transaction) =>
           sourceOf(transaction) === 'personal' && dateParts(transaction.date).year === year,
       )
-      void offlineCache.write(copyName(year), rows, answered)
+      if (answered) {
+        void offlineCache.write(copyName(year), rows, answered)
+      } else if (rows.length) {
+        // A change moved these into a year that was not read: its copy has them too, but is no newer.
+        const ids = new Set(rows.map(({ id }) => id))
+        void offlineCache.update<UserTransaction[]>(
+          copyName(year),
+          (saved) =>
+            saved && {
+              ...saved,
+              value: [...rows, ...saved.value.filter(({ id }) => !ids.has(id))],
+            },
+        )
+      }
     }
+  }
+
+  /** The years before those that are kept do not stay behind. */
+  function dropOldCopies() {
+    const names = copiedYears().map(copyName)
+    void offlineCache.remove((name) => name.startsWith(COPY_PREFIX) && !names.includes(name))
   }
 
   async function readCopy(year: number): Promise<SavedCopy<UserTransaction[]> | null> {
@@ -330,14 +349,12 @@ export const useTransactionsStore = defineStore('transactions', () => {
     const before = writes
     const saved = await readCopy(scope)
     if (!saved || asked !== generations.personal || before !== writes) return
-    if (statuses.get(part) !== 'loading') return
-    const others = stored.value.filter(
-      (transaction) =>
-        sourceOf(transaction) === 'family' || dateParts(transaction.date).year !== scope,
-    )
-    // One the backend has answered with since, by another date, is newer.
-    const known = new Set(others.map(({ id }) => id))
-    stored.value = [...saved.value.filter(({ id }) => !known.has(id)), ...others]
+    // Reading everything answers the year as well.
+    if (statuses.get(part) !== 'loading' || isReady(scope, 'personal')) return
+    // The year was not read, so whatever is here of it, or by another date, is newer: the backend
+    // answered with it, or took a change to it.
+    const known = new Set(stored.value.map(({ id }) => id))
+    stored.value = [...saved.value.filter(({ id }) => !known.has(id)), ...stored.value]
     copies.show(part, saved.savedAt)
     statuses.set(part, 'ready')
   }
@@ -379,6 +396,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   /** Reads the scopes that are not here or on their way. After an error it tries again. */
   async function load(scopes: Scope[]): Promise<void> {
+    if (offlineCache.available) dropOldCopies()
     await Promise.all(
       SOURCES.flatMap((source) =>
         scopes.map((scope) => {

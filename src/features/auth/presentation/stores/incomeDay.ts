@@ -22,6 +22,7 @@ interface Known {
  */
 export const useIncomeDayStore = defineStore('incomeDay', () => {
   const session = useSessionStore()
+  const copies = useSavedCopiesStore()
   const known = shallowRef<Known | null>(null)
   const own = computed(() => (known.value?.userId === session.user?.id ? known.value : null))
 
@@ -41,6 +42,7 @@ export const useIncomeDayStore = defineStore('incomeDay', () => {
       const saved = await offlineCache.read<number>(COPY)
       if (!saved || reading !== userId || known.value !== before) return
       known.value = before = { userId, day: saved.value, failed: true }
+      copies.show(COPY, saved.savedAt)
     }
     const copied = copy()
     let result: Known
@@ -54,17 +56,19 @@ export const useIncomeDayStore = defineStore('incomeDay', () => {
     const last = own.value
     if (reading === userId) reading = null
     // What was known, the copy say, says more than a failure.
-    if (result.failed && last) return
+    if (result.failed && last) return copies.fail(COPY)
     // Another account's answer says nothing here, and a day saved while the read ran is newer.
     if (session.user?.id === userId && known.value === before) keep(result)
   }
 
   function keep(next: Known) {
     known.value = next
-    if (!next.failed) void offlineCache.write(COPY, next.day)
+    if (next.failed) return
+    copies.settle(COPY)
+    void offlineCache.write(COPY, next.day)
   }
 
-  useSavedCopiesStore().onRefresh(() => {
+  copies.onRefresh(() => {
     if (own.value?.failed) void load()
   })
 

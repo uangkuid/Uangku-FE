@@ -60,6 +60,19 @@ describe('AppNotices', () => {
     expect(wrapper.text()).toBe('')
   })
 
+  it('names the day of the copy once the day is over', async () => {
+    vi.useFakeTimers({ now: new Date(2025, 0, 5, 23, 59) })
+    useSavedCopiesStore().show('wallets', Date.now())
+    reportDevice(false)
+    const wrapper = mount(AppNotices)
+    expect(wrapper.text()).toContain('today at 23:59')
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    vi.useRealTimers()
+    expect(wrapper.text()).toContain('on 5 Jan 2025 at 23:59')
+    wrapper.unmount()
+  })
+
   it('leaves a new version to the user', async () => {
     updateReady.value = true
     const wrapper = mount(AppNotices)
