@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import ControlsShowcase from '@/features/design-system/presentation/components/ControlsShowcase.vue'
 import NavigationShowcase from '@/features/design-system/presentation/components/NavigationShowcase.vue'
 import PickersShowcase from '@/features/design-system/presentation/components/PickersShowcase.vue'
@@ -41,16 +41,12 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import OraSelectMenu from '@/core/designsystem/select-menu/OraSelectMenu.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
+import { useThemeStore } from '@/core/layout/theme'
 import OraSleepingIcon from '@/core/designsystem/sleeping-icon/OraSleepingIcon.vue'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import OraTabs from '@/core/designsystem/tabs/OraTabs.vue'
 
-const dark = ref(false)
-watch(dark, (isDark) => {
-  document.documentElement.dataset.theme = isDark ? 'dark' : 'light'
-})
-// The theme switch only applies to this page.
-onUnmounted(() => delete document.documentElement.dataset.theme)
+const theme = useThemeStore()
 
 const buttonVariants = ['filled', 'tonal', 'elevated', 'outlined', 'text'] as const
 const iconButtonVariants = ['filled', 'tonal', 'outlined', 'standard'] as const
@@ -142,7 +138,9 @@ const dialog = useOverlay()
           Material 3 Expressive components with the Orata theme.
         </p>
       </div>
-      <OraButton variant="tonal" :selected="dark" @click="dark = !dark">Dark theme</OraButton>
+      <OraButton variant="tonal" :selected="theme.dark" @click="theme.setDark(!theme.dark)">
+        Dark theme
+      </OraButton>
     </header>
 
     <OraCard variant="outlined" class="gap-4 p-5" aria-labelledby="ds-color">

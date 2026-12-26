@@ -182,3 +182,9 @@ the rail, and in the modal `OraNavDrawer` where the panel does not fit.
 Also missing: the search view, the date range picker as a component (`transaction/DateRangeFilter`
 has one for the filters), submenus, the standard (non-modal) bottom and side sheets, and the other
 colors and sizes of the split button.
+
+## Dark status colors
+
+The design has no dark value for `success`, `warning` and `info` (and their containers), so its
+light ones would apply in the dark, where income in `success` is hard to read on `surface`.
+`tokens.css` gives them dark values at the M3 tones of the other roles, until the design has its own.
