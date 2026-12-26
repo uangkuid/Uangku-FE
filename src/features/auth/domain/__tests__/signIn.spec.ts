@@ -39,8 +39,10 @@ describe('secret key', () => {
     expect(normalizeSecretKey(' uangku-abc123-def456-gh789-jk012-mn345 \n')).toBe(KEY)
   })
 
-  it('accepts only the UANGKU-6-6-5-5-5 shape', () => {
+  it('accepts only the 6-6-5-5-5 shape after UANGKU- or ORATA-', () => {
     expect(isSecretKey(KEY)).toBe(true)
+    expect(isSecretKey(KEY.replace('UANGKU', 'ORATA'))).toBe(true)
+    expect(isSecretKey(KEY.replace('UANGKU', 'OTHER'))).toBe(false)
     expect(isSecretKey('UANGKU-7KQ2-M9XD-R4T-8HV')).toBe(false)
     expect(isSecretKey(KEY.toLowerCase())).toBe(false)
   })
