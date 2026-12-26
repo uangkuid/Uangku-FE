@@ -1,7 +1,7 @@
 import { dateParts, formatDayMonth, type DateRange, type IsoDate } from '@/core/common/date'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 import { trialBalance, type AccountActivity, type Reconciliation } from '../domain/balances'
-import type { Ledger } from '../domain/buildLedger'
+import type { Book, Ledger } from '../domain/buildLedger'
 import {
   isTemporary,
   naturalBalance,
@@ -42,6 +42,16 @@ export function balanceText(amount: number) {
 
 export function accountName({ name }: Account) {
   return name ?? 'Unknown wallet'
+}
+
+/**
+ * What a book without a wallet says, which has no accounts at all. Joining a family gives access to
+ * none of its own.
+ */
+export function noWallets(book: Book) {
+  return book === 'family'
+    ? { title: 'No family wallet yet', description: 'One shows here once its admin adds you.' }
+    : { title: 'No wallets yet', description: 'Add a wallet and it shows up here.' }
 }
 
 /** An account of the ledger, or the one it works out instead of posting to it. */

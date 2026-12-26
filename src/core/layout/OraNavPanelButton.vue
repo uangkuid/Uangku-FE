@@ -27,7 +27,7 @@ const drawer = useOverlay()
     <OraNavDrawer
       v-if="drawer.isOpen && panel"
       :panel="panel"
-      :current="route?.name"
+      :current="route"
       @close="drawer.close()"
     />
   </OraOverlay>

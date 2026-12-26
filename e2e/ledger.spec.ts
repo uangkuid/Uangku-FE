@@ -32,6 +32,30 @@ test('reads the general ledger from the report panel', async ({ page }) => {
   await expect.poll(() => panel.evaluate((nav) => nav.parentElement!.clientWidth)).toBe(0)
 })
 
+test('goes from a statement to an account and back, in the same period', async ({ page }) => {
+  await signIn(page, '/report/trial-balance')
+  const panel = page.getByRole('navigation', { name: 'Report' })
+  const heading = page.getByRole('heading', { level: 1 })
+  await expect(page.getByRole('region', { name: 'Trial balance' })).toContainText('Rp 3.045.000')
+
+  await page.getByRole('radio', { name: 'Yearly' }).click()
+  await expect(page).toHaveURL(/period=yearly/)
+  await page.getByRole('link', { name: /^Food/ }).click()
+  await expect(page.getByRole('region', { name: 'Food' })).toContainText('Rp 45.000')
+  await page.goBack()
+  await expect(heading).toHaveText('Trial balance')
+  await expect(page.getByRole('radio', { name: 'Yearly' })).toBeChecked()
+
+  await panel.getByRole('link', { name: 'Balance sheet' }).click()
+  await expect(page).toHaveURL(/balance-sheet\?period=yearly/)
+  for (const side of ['Assets', 'Equity']) {
+    await expect(page.getByRole('region', { name: side })).toContainText('Rp 2.455.000')
+  }
+  await page.getByRole('link', { name: /^Net profit/ }).click()
+  await expect(heading).toHaveText('Profit and loss')
+  await expect(page.getByRole('region', { name: 'Expense' })).toContainText('Rp 45.000')
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
@@ -51,4 +75,14 @@ test.describe('on a phone', () => {
       await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
     ).toBe(false)
   })
+
+  for (const report of ['trial-balance', 'profit-and-loss', 'balance-sheet']) {
+    test(`fits the ${report}`, async ({ page }) => {
+      await signIn(page, `/report/${report}`)
+      await expect(page.getByRole('link', { name: /^(Cash|Food)/ }).first()).toBeVisible()
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+      ).toBe(false)
+    })
+  }
 })

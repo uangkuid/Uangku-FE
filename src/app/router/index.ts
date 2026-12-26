@@ -1,4 +1,9 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteRecordRaw,
+} from 'vue-router'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import '@/core/layout/navSection'
 import { authGuard } from '@/features/auth/presentation/guards/authGuard'
@@ -81,6 +86,16 @@ const routes: RouteRecordRaw[] = [
     }),
     meta: { section: 'report' },
   },
+  ...(['trial-balance', 'profit-and-loss', 'balance-sheet'] as const).map((report) => ({
+    path: `/report/${report}`,
+    name: report,
+    component: () => import('@/features/ledger/presentation/pages/StatementPage.vue'),
+    props: ({ query }: RouteLocationNormalized) => ({
+      report,
+      book: query.book === 'family' ? 'family' : 'personal',
+    }),
+    meta: { section: 'report' as const },
+  })),
   {
     path: '/family',
     name: 'family',

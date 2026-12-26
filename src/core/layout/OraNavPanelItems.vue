@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationNormalizedLoaded } from 'vue-router'
 import OraNavRailItem from '@/core/designsystem/nav-rail-item/OraNavRailItem.vue'
-import type { NavPanel } from '@/core/layout/navPanels'
+import type { NavPanel, NavPanelItem } from '@/core/layout/navPanels'
 
-defineProps<{
+const props = defineProps<{
   panel: NavPanel
-  /** The name of the route on screen. */
-  current: unknown
+  /** The route on screen. */
+  current?: RouteLocationNormalizedLoaded
   titleId?: string
 }>()
+
+function queryOf({ keeps = [] }: NavPanelItem) {
+  const query = props.current?.query ?? {}
+  return Object.fromEntries(keeps.filter((key) => query[key]).map((key) => [key, query[key]]))
+}
 </script>
 
 <!-- What the panel beside the rail and the phone's drawer both hold. -->
@@ -21,8 +26,8 @@ defineProps<{
     :key="item.route"
     :as="RouterLink"
     v-bind="{
-      to: { name: item.route },
-      'aria-current': item.route === current ? 'page' : undefined,
+      to: { name: item.route, query: queryOf(item) },
+      'aria-current': item.route === current?.name ? 'page' : undefined,
     }"
     :icon="item.icon"
     :label="item.label"

@@ -21,7 +21,7 @@ const { panelOpen } = storeToRefs(useNavRailStore())
       :aria-label="panel.title"
       class="flex h-full w-60 flex-col gap-0.5 border-l border-outline-variant px-3 pt-7.5"
     >
-      <OraNavPanelItems :panel="panel" :current="route?.name" />
+      <OraNavPanelItems :panel="panel" :current="route" />
     </nav>
   </div>
 </template>
