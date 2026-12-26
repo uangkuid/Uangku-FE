@@ -323,6 +323,32 @@ describe('HighestRevisions', () => {
     ])
   })
 
+  it('keeps a proven revision however often another tab is first', async () => {
+    const theirs = newCache()
+    await theirs.write('revisions', [['w0', 0]])
+    const put = store.put.bind(store)
+    let conflicts = 0
+    const spy = vi.spyOn(store, 'put').mockImplementation(async (...args) => {
+      if (conflicts < 10) {
+        conflicts++
+        const [userId, name, , wrappedKey] = args
+        const contents = { v: 1, userId, name, savedAt: 1, value: [['w0', conflicts]] }
+        const sealed = await crypto.sealCacheChunk(
+          cacheKeyring.get()!.key as never,
+          JSON.stringify(contents),
+        )
+        await put(userId, name, sealed, wrappedKey)
+      }
+      return put(...args)
+    })
+    new HighestRevisions('revisions', newCache()).prove('w1', 5)
+
+    const after = await restored()
+    spy.mockRestore()
+    expect(conflicts).toBe(10)
+    expect([after.raise('w1', 4), after.raise('w0', 9)]).toEqual([false, false])
+  })
+
   it('does not save them for another account', async () => {
     const cache = newCache()
     const revisions = new HighestRevisions('revisions', cache)

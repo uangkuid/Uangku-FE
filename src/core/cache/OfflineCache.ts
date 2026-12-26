@@ -14,9 +14,6 @@ export const OFFLINE_CACHE_MARK = 'uangku.offline-cache'
 const IN_USE = '1'
 const TO_DELETE = '0'
 
-/** How often a write starts over because another tab was first. */
-const ATTEMPTS = 5
-
 /** Raise it when the shape of a copy changes: older ones are then ignored. */
 const VERSION = 1
 
@@ -147,13 +144,17 @@ export class OfflineCache {
     return { value: contents.value as T, savedAt: contents.savedAt }
   }
 
-  /** Keeps what `make` returns; with `replacing`, only in the place of that sealed copy. */
+  /**
+   * Keeps what `make` returns; with `replacing`, only in the place of that sealed copy. It starts over
+   * for as long as another tab was first: giving up would lose the change, and since each time a tab
+   * got its own write through, they cannot hold each other up.
+   */
   private async keep(
     owner: Owner,
     name: string,
     make: (held: OpenCacheKey) => Promise<{ text: string; replacing?: string | null } | null>,
   ): Promise<void> {
-    for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    for (;;) {
       checkOwner(owner)
       if (!this.available) return
       // Those that could not be deleted go first.
@@ -180,7 +181,8 @@ export class OfflineCache {
       const held = cacheKeyring.get()
       if (held) return held
       const library = uangkuCrypto()
-      for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+      for (;;) {
+        checkOwner(owner)
         const wrapped = await this.store.key(owner.userId)
         if (wrapped) {
           const key = await library.openCacheKey(owner.session, wrapped).catch(() => null)
@@ -195,7 +197,6 @@ export class OfflineCache {
         }
         next.key.destroy()
       }
-      return null
     }
     const request = this.opening.then(open)
     this.opening = request.catch(() => undefined)
