@@ -441,50 +441,52 @@ describe('restoreSession', () => {
     expect(useSessionStore().status).toBe('signedOut')
   })
 
-  it.each(['sign-out', 'account switch'] as const)(
-    'ignores a successful profile response after %s',
-    async (change) => {
-      const session = useSessionStore()
-      const profile = Promise.withResolvers<Response>()
-      const requested = Promise.withResolvers<void>()
-      vi.stubGlobal(
-        'fetch',
-        vi.fn<typeof fetch>((input) => {
-          if (input === '/api/auth/refresh-token') {
-            return Promise.resolve(jsonResponse({ body: envelope({ token: tokenFor('u1') }) }))
-          }
-          if (input === '/api/user') {
-            requested.resolve()
-            return profile.promise
-          }
-          throw new Error(`unexpected ${input}`)
-        }),
-      )
+  it.each([
+    ['sign-out', { status: 'signedOut', user: null }],
+    ['account switch', { status: 'unlocked', user: { id: 'u2' } }],
+  ] as const)('ignores a successful profile response after %s', async (change, left) => {
+    const session = useSessionStore()
+    let answerProfile: (response: Response) => void = () => {}
+    const profile = new Promise<Response>((resolve) => {
+      answerProfile = resolve
+    })
+    let profileRequested = () => {}
+    const requested = new Promise<void>((resolve) => {
+      profileRequested = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input) => {
+        if (input === '/api/auth/refresh-token') {
+          return Promise.resolve(jsonResponse({ body: envelope({ token: tokenFor('u1') }) }))
+        }
+        if (input === '/api/user') {
+          profileRequested()
+          return profile
+        }
+        throw new Error(`unexpected ${input}`)
+      }),
+    )
 
-      const restoring = new AuthRepositoryImpl().restoreSession()
-      await requested.promise
-      session.clear()
-      if (change === 'account switch') {
-        session.setAccessToken(tokenFor('u2'))
-        session.unlock({
-          id: 'u2',
-          name: 'Ani',
-          email: 'ani@uangku.id',
-          avatar: null,
-          isPinEnabled: false,
-          family: null,
-        })
-      }
-      profile.resolve(jsonResponse({ body: envelope(USER_DTO) }))
+    const restoring = new AuthRepositoryImpl().restoreSession()
+    await requested
+    session.clear()
+    if (change === 'account switch') {
+      session.setAccessToken(tokenFor('u2'))
+      session.unlock({
+        id: 'u2',
+        name: 'Ani',
+        email: 'ani@uangku.id',
+        avatar: null,
+        isPinEnabled: false,
+        family: null,
+      })
+    }
+    answerProfile(jsonResponse({ body: envelope(USER_DTO) }))
 
-      await expect(restoring).resolves.toBeNull()
-      if (change === 'account switch') {
-        expect(session).toMatchObject({ status: 'unlocked', user: { id: 'u2' } })
-      } else {
-        expect(session).toMatchObject({ status: 'signedOut', user: null })
-      }
-    },
-  )
+    await expect(restoring).resolves.toBeNull()
+    expect(session).toMatchObject(left)
+  })
 
   it('fails as unreachable without signing out when the server is down', async () => {
     backend({ '/auth/refresh-token': { status: 503, body: null } })

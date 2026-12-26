@@ -72,13 +72,17 @@ describe('ensureSessionRestored', () => {
   })
 
   it('shares a pending restore across navigations and offers local unlock on a rate limit', async () => {
-    const answer = Promise.withResolvers<void>()
-    useCases.restoreSession.mockReturnValue(answer.promise)
+    let refuse: (error: AuthFailure) => void = () => {}
+    useCases.restoreSession.mockReturnValue(
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject
+      }),
+    )
 
     const first = ensureSessionRestored()
     const second = ensureSessionRestored()
     expect(useCases.restoreSession).toHaveBeenCalledOnce()
-    answer.reject(new AuthFailure({ kind: 'rateLimited', retryAfter: 60 }))
+    refuse(new AuthFailure({ kind: 'rateLimited', retryAfter: 60 }))
 
     await Promise.all([first, second])
     expect(useSessionStore()).toMatchObject({ status: 'locked', user: USER, offline: true })
