@@ -22,7 +22,13 @@ import LedgerToolbar from '../components/LedgerToolbar.vue'
 import StatementTable from '../components/StatementTable.vue'
 import { useLedgerScreen } from '../composables/useLedgerScreen'
 import { fullDate, noWallets, rangeText, unpostedText } from '../ledgerView'
-import { balanceSheetView, mismatch, profitAndLossView, trialBalanceView } from '../statementView'
+import {
+  balanceSheetView,
+  mismatch,
+  profitAndLossView,
+  trialBalanceView,
+  uncheckedText,
+} from '../statementView'
 
 type Report = 'trial-balance' | 'profit-and-loss' | 'balance-sheet'
 
@@ -89,12 +95,23 @@ const difference = computed(() =>
     ? mismatch(accounting.checks.values(), ledger.value)
     : null,
 )
-/** What the figures leave out: balances carry everything before them, results the year's. */
+const agrees = computed(() => accounting.allChecked && !difference.value)
+const unchecked = computed(() =>
+  props.report === 'profit-and-loss' ? '' : uncheckedText(accounting.unreadable),
+)
+/**
+ * What the figures leave out: balances carry everything before them, results the year's. The
+ * difference already says it of the wallets that it is about.
+ */
 const missing = computed(() => {
-  if (!ledger.value || difference.value) return ''
+  if (!ledger.value) return ''
+  const explained = (walletId: string) =>
+    !!difference.value && !!accounting.checks.get(walletId)?.difference
   const from = props.report === 'profit-and-loss' ? yearStart(period.range) : ''
   return unpostedText(
-    ledger.value.unposted.filter(({ date }) => date >= from && date <= period.range.to),
+    ledger.value.unposted.filter(
+      ({ walletId, date }) => date >= from && date <= period.range.to && !explained(walletId),
+    ),
   )
 })
 
@@ -140,6 +157,7 @@ async function chooseBook(next: Book) {
         />
         <template v-else>
           <p v-if="missing" class="text-body-medium text-on-surface-variant">{{ missing }}</p>
+          <p v-if="unchecked" class="text-body-medium text-on-surface-variant">{{ unchecked }}</p>
 
           <template v-if="sides">
             <header
@@ -148,7 +166,7 @@ async function chooseBook(next: Book) {
               <h2 class="text-title-large font-medium max-sm:text-title-small max-sm:font-semibold">
                 On {{ fullDate(period.range.to) }}
               </h2>
-              <LedgerMatch v-if="!difference">Balanced</LedgerMatch>
+              <LedgerMatch v-if="agrees">Balanced</LedgerMatch>
             </header>
             <LedgerDifference v-if="difference" v-bind="difference" />
             <BalanceSides :sides="sides" :compact="compact" :link-to="balanceLink" />
@@ -175,7 +193,7 @@ async function chooseBook(next: Book) {
                   {{ rangeText(period.range) }}
                 </p>
               </div>
-              <LedgerMatch v-if="table && report === 'trial-balance' && !difference">
+              <LedgerMatch v-if="table && report === 'trial-balance' && agrees">
                 Debits equal credits
               </LedgerMatch>
             </header>

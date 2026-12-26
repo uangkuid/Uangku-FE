@@ -230,6 +230,13 @@ export function balanceSheetView(
   ]
 }
 
+/** That some wallets have no balance to compare the ledger with. `names` are as their rows have them. */
+export function uncheckedText(names: string[]) {
+  if (!names.length) return ''
+  const [which, they] = names.length > 1 ? [`${names.length} wallets`, 'they'] : [names[0], 'it']
+  return `We couldn't check the balance of ${which}, so ${they} may hold more or less than shown here.`
+}
+
 /** How the wallets' own balances and the ledger differ, all wallets together. Null when they agree. */
 export function mismatch(
   checks: Iterable<Reconciliation>,

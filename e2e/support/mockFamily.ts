@@ -57,7 +57,8 @@ export async function mockFamily(
 
   const name = await seal('families', FAMILY.id, 'name', FAMILY.id, 'Keluarga Orata')
   const inFamily = { family_id: FAMILY.id, key_version: key.keyVersion }
-  const createdAt = '2026-12-01T09:00:00+07:00'
+  // Of today like the transactions, so that a year has the starting balances in it whenever it runs.
+  const createdAt = new Date().toISOString()
   const snapshots = new Map<string, object | null>()
   const walletList: object[] = []
   for (const { id, name, amount, balance } of wallets) {

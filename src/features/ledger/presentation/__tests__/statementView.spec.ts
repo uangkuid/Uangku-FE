@@ -4,7 +4,13 @@ import { userWallet } from '@/features/wallet/__tests__/fixtures'
 import { trialBalance } from '../../domain/balances'
 import { buildLedger } from '../../domain/buildLedger'
 import { balanceSheet, profitAndLoss } from '../../domain/statements'
-import { balanceSheetView, mismatch, profitAndLossView, trialBalanceView } from '../statementView'
+import {
+  balanceSheetView,
+  mismatch,
+  profitAndLossView,
+  trialBalanceView,
+  uncheckedText,
+} from '../statementView'
 
 const JANUARY = { from: '2025-01-01', to: '2025-01-31' }
 /** A month that starts on the 25th. */
@@ -98,6 +104,12 @@ describe('balanceSheetView', () => {
       note: '1 Jan 2024 to 24 Jan 2025',
     })
   })
+})
+
+it('counts the wallets that could not be checked, or names the only one', () => {
+  expect(uncheckedText([])).toBe('')
+  expect(uncheckedText(['Locked wallet'])).toContain('balance of Locked wallet, so it may')
+  expect(uncheckedText(['Locked wallet', 'Locked wallet'])).toContain('of 2 wallets, so they may')
 })
 
 describe('mismatch', () => {

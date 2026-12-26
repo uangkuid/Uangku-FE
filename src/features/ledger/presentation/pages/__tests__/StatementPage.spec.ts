@@ -193,6 +193,41 @@ describe('the trial balance', () => {
   })
 })
 
+describe('a wallet that cannot be compared', () => {
+  it('is not said to balance', async () => {
+    walletUseCases.getWallets.mockResolvedValue([CASH, { ...PERMATA, balance: null }])
+    const { wrapper, router } = await open('/report/balance-sheet')
+    const why = "We couldn't check the balance of Locked wallet"
+    expect(wrapper.text()).toContain(why)
+    expect(wrapper.text()).not.toContain('Balanced')
+    await router.push('/report/trial-balance')
+    await flushPromises()
+    expect(wrapper.text()).toContain(why)
+    expect(wrapper.text()).not.toContain('Debits equal credits')
+    // It compares no wallets, so that there is nothing to warn of.
+    await router.push('/report/profit-and-loss')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(why)
+  })
+
+  it('keeps what it leaves out next to the difference of another', async () => {
+    transactionUseCases.getTransactions.mockResolvedValue([
+      ...RECORDED,
+      userTransaction('sealed', {
+        date: '2025-01-04',
+        walletId: PERMATA.id,
+        amount: null,
+        notes: null,
+      }),
+    ])
+    // What did not open cancels out in Bank Permata: only Cash differs.
+    walletUseCases.getWallets.mockResolvedValue([{ ...CASH, balance: 810_000 }, PERMATA])
+    const { wrapper } = await open('/report/trial-balance')
+    expect(wrapper.get('[role="status"]').text()).not.toContain("couldn't be opened")
+    expect(wrapper.text()).toContain("1 transaction couldn't be opened on this device")
+  })
+})
+
 describe('the profit and loss', () => {
   it('takes the expenses from the income, for the period and the year', async () => {
     const { wrapper, linesOf, press } = await open('/report/profit-and-loss')
