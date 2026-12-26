@@ -7,6 +7,7 @@ function wallet(id: string, createdAt: string): UserWallet {
     id,
     name: id,
     balance: 0,
+    startingBalance: 0,
     family: false,
     sleeping: false,
     canManage: true,

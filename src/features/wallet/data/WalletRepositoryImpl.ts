@@ -145,17 +145,18 @@ export class WalletRepositoryImpl implements WalletRepository {
         // was opened is then out of date, and is neither kept nor shown.
         const current = fresh && this.highestWallet.isCurrent(dto.id, dto.revision)
         const familyId = dto.family_id ?? null
+        const starting = current ? amount : null
         if (current) this.states.set(dto.id, { familyId, revision: dto.revision, amount })
         if (snapshot) {
           const balance = this.highestSnapshot.isCurrent(dto.id, snapshot.revision)
             ? openedBalance.text
             : null
-          return toUserWallet(dto, current ? name : null, balance, unverified)
+          return toUserWallet(dto, current ? name : null, balance, starting, unverified)
         }
         // No snapshot although one was seen before: the server is holding it back, and the
         // starting balance would show an older amount as the current one.
-        const balance = current && !this.highestSnapshot.has(dto.id) ? amount : null
-        return toUserWallet(dto, current ? name : null, balance, unverified)
+        const balance = this.highestSnapshot.has(dto.id) ? null : starting
+        return toUserWallet(dto, current ? name : null, balance, starting, unverified)
       }),
     )
     const failed = results.find((result) => result.status === 'rejected')
@@ -196,6 +197,7 @@ export class WalletRepositoryImpl implements WalletRepository {
       id: created.id,
       name,
       balance: 0,
+      startingBalance: 0,
       family: familyId !== undefined,
       // Whoever makes a wallet is its admin.
       canManage: true,

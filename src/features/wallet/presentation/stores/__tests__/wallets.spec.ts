@@ -32,6 +32,7 @@ function wallet(id: string, name: string | null, balance: number | null): UserWa
     id,
     name,
     balance,
+    startingBalance: 0,
     family: false,
     sleeping: false,
     canManage: true,

@@ -11,6 +11,7 @@ export function userWallet(
     id,
     name,
     balance,
+    startingBalance: 0,
     family,
     sleeping,
     canManage: true,
