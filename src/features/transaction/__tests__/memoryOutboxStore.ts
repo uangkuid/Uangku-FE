@@ -29,8 +29,9 @@ export class MemoryOutboxStore implements OutboxStore {
     return next !== null
   }
 
-  async clear(userId: string) {
-    for (const [key, row] of this.rows) if (row.userId === userId) this.rows.delete(key)
+  async delete(userId: string, ids: string[]) {
+    if (this.full) throw new Error('refused')
+    for (const id of ids) this.rows.delete(`${userId}/${id}`)
   }
 }
 

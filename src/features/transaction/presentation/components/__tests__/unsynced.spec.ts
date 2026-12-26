@@ -18,6 +18,10 @@ import { useTransactionsStore } from '../../stores/transactions'
 import NewTransactionSheet from '../NewTransactionSheet.vue'
 import TransactionDetails from '../TransactionDetails.vue'
 
+vi.mock('@/core/platform/outboxLock', () => ({
+  canLockOutbox: () => true,
+  withOutboxLock: (_userId: string, task: () => Promise<unknown>) => task(),
+}))
 vi.mock('@/core/cache/OfflineCache', async () => {
   const { fakeOfflineCache } = await import('@/core/cache/__tests__/fakeOfflineCache')
   return { offlineCache: fakeOfflineCache() }

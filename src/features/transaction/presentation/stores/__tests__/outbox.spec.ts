@@ -37,6 +37,10 @@ vi.mock('@uangku/core-crypto', () => ({
     }
   },
 }))
+vi.mock('@/core/platform/outboxLock', () => ({
+  canLockOutbox: () => true,
+  withOutboxLock: (_userId: string, task: () => Promise<unknown>) => task(),
+}))
 vi.mock('@/core/cache/OfflineCache', async () => {
   const { fakeOfflineCache } = await import('@/core/cache/__tests__/fakeOfflineCache')
   return { offlineCache: fakeOfflineCache() }
@@ -98,6 +102,7 @@ const transferDraft: TransferDraft = {
   date: '2025-01-05',
 }
 const START = 1_000_000
+const unsyncedCount = () => useWalletsStore().unsyncedIn(useWalletsStore().list)
 const cash = () => useWalletsStore().find('w-cash')!.balance
 const shown = () => useTransactionsStore().entries.map(({ id, unsynced }) => [id, unsynced])
 const row = (id = 't1') => device.store.rows.get(`u1/${id}`)
@@ -179,7 +184,7 @@ describe('what is recorded without a connection', () => {
     expect(recorded).toMatchObject({ id: 't1', unsynced: 'pending', notes: 'Warteg' })
     expect(uc.record).not.toHaveBeenCalled()
     expect(shown()).toEqual([['t1', 'pending']])
-    expect([cash(), useWalletsStore().unsyncedCount]).toEqual([START - 10_000, 1])
+    expect([cash(), unsyncedCount()]).toEqual([START - 10_000, 1])
 
     await open()
     expect(shown()).toEqual([['t1', 'pending']])
@@ -190,7 +195,7 @@ describe('what is recorded without a connection', () => {
     expect(uc.record).toHaveBeenCalledOnce()
     expect(shown()).toEqual([['t1', undefined]])
     expect([cash(), backend.cash]).toEqual([START - 10_000, START - 10_000])
-    expect(useWalletsStore().unsyncedCount).toBe(0)
+    expect(unsyncedCount()).toBe(0)
     expect(device.store.rows.size).toBe(0)
   })
 
@@ -203,6 +208,8 @@ describe('what is recorded without a connection', () => {
     expect(cash()).toBe(START - 110_000)
     expect(store.getTransfer('move-in')?.out).toMatchObject({ id: 'move-out' })
     expect(useOutboxStore().entries).toHaveLength(2)
+    // The transfer is in two wallets, and still one.
+    expect(unsyncedCount()).toBe(2)
 
     reportAnswer()
     await flushPromises()
@@ -294,6 +301,39 @@ describe('what is recorded with a connection', () => {
   })
 })
 
+describe('a device that is slow or refuses', () => {
+  it('does not let the form close as saved while what was refused is deleted', async () => {
+    backend.post = async () => {
+      throw new ApiError(422, 'No such category')
+    }
+    const change = device.store.change.bind(device.store)
+    const slow = vi.spyOn(device.store, 'change').mockImplementation(async (...args) => {
+      const changed = await change(...args)
+      if (row()?.state === 'failed' || !row()) await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+      return changed
+    })
+    await expect(useTransactionsStore().record(draft('t1'))).rejects.toMatchObject({ status: 422 })
+    slow.mockRestore()
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  it('reads the queue again after it could not', async () => {
+    reportDevice(false)
+    await useTransactionsStore().record(draft('t1'))
+    reportAnswer()
+    const list = vi.spyOn(device.store, 'list').mockRejectedValue(new Error('refused'))
+    await open()
+    const outbox = useOutboxStore()
+    expect([outbox.loaded, outbox.entries]).toEqual([false, []])
+    expect(uc.record).not.toHaveBeenCalled()
+
+    list.mockRestore()
+    await vi.advanceTimersByTimeAsync(RETRY_MS * 2)
+    expect(outbox.loaded).toBe(true)
+    expect(backend.stored.size).toBe(1)
+  })
+})
+
 describe('sending the queue', () => {
   /** Records `ids` offline, then connects. */
   async function reconnectWith(...ids: string[]) {
@@ -319,6 +359,40 @@ describe('sending the queue', () => {
     backend.post = async () => {}
     await open()
     expect([backend.stored.size, backend.cash]).toEqual([1, START - 10_000])
+    expect([cash(), device.store.rows.size]).toEqual([START - 10_000, 0])
+  })
+
+  it('does not count one twice that the balance may have already', async () => {
+    backend.post = async () => {
+      throw new Error('lost')
+    }
+    await reconnectWith('t1')
+    reportDevice(false)
+    // The balance is the backend's by now, and the list of the year is not read.
+    await open()
+    expect(backend.cash).toBe(START - 10_000)
+    expect(cash()).toBe(START - 10_000)
+    expect(shown()).toEqual([['t1', 'pending']])
+  })
+
+  it('stays in the lists until it can be read back', async () => {
+    backend.post = async () => {
+      throw new Error('lost')
+    }
+    await useTransactionsStore().load([2025])
+    await reconnectWith('t1')
+    uc.getTransactions.mockImplementation(async () => {
+      reportDevice(false)
+      throw new ApiError(0, 'offline')
+    })
+    await useOutboxStore().sync()
+    expect(shown()).toEqual([['t1', 'pending']])
+    expect(row()).toBeDefined()
+
+    uc.getTransactions.mockImplementation(async () => [...backend.stored.values()])
+    reportAnswer()
+    await flushPromises()
+    expect(shown()).toEqual([['t1', undefined]])
     expect([cash(), device.store.rows.size]).toEqual([START - 10_000, 0])
   })
 

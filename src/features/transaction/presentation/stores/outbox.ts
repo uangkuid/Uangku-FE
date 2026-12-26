@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { offlineCache } from '@/core/cache/OfflineCache'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import { ApiError } from '@/core/network/ApiError'
-import { withOutboxLock } from '@/core/platform/outboxLock'
+import { canLockOutbox, withOutboxLock } from '@/core/platform/outboxLock'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type {
   QueuedDraft,
@@ -26,8 +26,11 @@ export interface OutboxSender {
   send(content: QueuedDraft, beforeSend: BeforeSend): Promise<void>
   /** Asks the backend whether it has one. */
   isStored(content: QueuedDraft): Promise<boolean>
-  /** Reads again what changed in these wallets without an answer here. Never rejects. */
-  reread(walletIds: string[]): Promise<void>
+  /**
+   * Reads again what changed in these wallets without an answer here; what fails is tried again later.
+   * Returns whether all of it was read. Never rejects.
+   */
+  reread(walletIds: string[]): Promise<boolean>
 }
 
 type Outcome =
@@ -53,6 +56,8 @@ export const useOutboxStore = defineStore('outbox', () => {
   /** The form is still open for these: they become `entries` only when it stops waiting. */
   const inForm = reactive(new Set<string>())
   const entries = computed(() => rows.value.filter(({ id }) => !inForm.has(id)))
+  /** `entries` is what the device has: until the first read, and after a failed one, nobody knows. */
+  const loaded = ref(false)
   const syncing = ref(false)
   let sender: OutboxSender | null = null
   let running: Promise<void> | null = null
@@ -63,7 +68,12 @@ export const useOutboxStore = defineStore('outbox', () => {
   /** The form is waiting for these. */
   const waiting = new Map<
     string,
-    { resolve: (state: 'sent' | 'queued') => void; reject: (error: unknown) => void }
+    {
+      resolve: (state: 'sent' | 'queued') => void
+      reject: (error: unknown) => void
+      /** Its answer is here: it no longer gives up on its own. */
+      hold: () => void
+    }
   >()
 
   const userId = computed(() => (session.status === 'unlocked' ? session.user?.id : undefined))
@@ -79,6 +89,7 @@ export const useOutboxStore = defineStore('outbox', () => {
     (now) => {
       reads++
       rows.value = []
+      loaded.value = false
       clearTimeout(retryTimer)
       retryWait = RETRY_MS
       for (const { resolve } of waiting.values()) resolve('queued')
@@ -101,25 +112,30 @@ export const useOutboxStore = defineStore('outbox', () => {
     sender = next
   }
 
-  /** Whether this device may keep what the current user records: they trust it. */
+  /** Whether this device may keep what the current user records: they trust it, and tabs can take turns. */
   function canKeep(): boolean {
-    return session.status === 'unlocked' && offlineCache.available
+    return session.status === 'unlocked' && offlineCache.available && canLockOutbox()
   }
 
   function find(id: string) {
     return rows.value.find((entry) => entry.id === id)
   }
 
-  /** Reads the queue again. What is shown stays when that fails. */
-  async function refresh(): Promise<void> {
-    if (!userId.value) return
+  /** Reads the queue again. What is shown stays when that fails. Returns whether it is known now. */
+  async function refresh(): Promise<boolean> {
+    if (!userId.value) return false
     const turn = ++reads
     try {
       const found = await outboxRepository.list()
-      if (turn === reads) rows.value = found
+      if (turn === reads) {
+        rows.value = found
+        loaded.value = true
+      }
     } catch {
       // The device refuses, or the keys went.
+      if (turn === reads) loaded.value = false
     }
+    return loaded.value
   }
 
   /** Another tab may have sent some: those are the backend's now, and not yet in this tab's lists. */
@@ -128,7 +144,8 @@ export const useOutboxStore = defineStore('outbox', () => {
     await refresh()
     const gone = before.filter(({ id }) => !find(id))
     const wallets = [...new Set(gone.flatMap(({ content }) => walletsOf(content)))]
-    if (wallets.length && copies.reachable) await sender?.reread(wallets)
+    // Also without a connection: it is then known to be out of date, and read once there is one.
+    if (wallets.length) await sender?.reread(wallets)
   }
 
   /**
@@ -145,10 +162,13 @@ export const useOutboxStore = defineStore('outbox', () => {
         throw new TransactionError('notKept')
       })
       await refresh()
-      if (!copies.reachable) return 'queued'
+      if (!copies.reachable) {
+        if (!loaded.value) void sync()
+        return 'queued'
+      }
       return await new Promise<'sent' | 'queued'>((resolve, reject) => {
-        waiting.set(id, { resolve, reject })
         timer = setTimeout(() => resolve('queued'), SEND_WAIT_MS)
+        waiting.set(id, { resolve, reject, hold: () => clearTimeout(timer) })
         void sync()
       })
     } finally {
@@ -184,10 +204,13 @@ export const useOutboxStore = defineStore('outbox', () => {
     await sync()
   }
 
-  /** Drops everything of a user who signs out and chose to lose it. */
-  async function clear(of: string): Promise<void> {
-    await outboxRepository.clear(of)
-    if (userId.value === of) await refresh()
+  /** Drops the ones the user chose to lose, sent or not; `of` may have signed out. */
+  async function clear(of: string, ids: string[]): Promise<void> {
+    try {
+      await outboxRepository.clear(of, ids)
+    } finally {
+      if (userId.value === of) await refresh()
+    }
   }
 
   /** Sends what there is to send. One run at a time; what comes in meanwhile gets another. */
@@ -196,7 +219,9 @@ export const useOutboxStore = defineStore('outbox', () => {
       again = true
       return running
     }
-    if (!userId.value || !sender || !copies.reachable || !rows.value.some(isPending)) {
+    const idle = !copies.reachable || !rows.value.some(isPending)
+    // An unread queue is no empty one.
+    if (!userId.value || !sender || !canLockOutbox() || (loaded.value && idle)) {
       return Promise.resolve()
     }
     clearTimeout(retryTimer)
@@ -205,7 +230,9 @@ export const useOutboxStore = defineStore('outbox', () => {
       let wait: number | null
       do {
         again = false
-        wait = await run(userId.value).catch(() => 0)
+        if (!loaded.value && !(await refresh())) wait = 0
+        else if (!copies.reachable) wait = null
+        else wait = await run(userId.value).catch(() => 0)
       } while (again && wait === null && userId.value)
       if (wait !== null) retryLater(wait)
     })().finally(() => {
@@ -226,7 +253,7 @@ export const useOutboxStore = defineStore('outbox', () => {
   async function run(user: string | undefined): Promise<number | null> {
     if (!user) return null
     return withOutboxLock(user, async () => {
-      await refresh()
+      if (!(await refresh())) return 0
       let wait: number | null = null
       for (const { id } of rows.value.filter(isPending)) {
         if (userId.value !== user) return null
@@ -293,23 +320,30 @@ export const useOutboxStore = defineStore('outbox', () => {
     return { state: 'sent' }
   }
 
-  /** The backend has it, although this device missed the answer. */
+  /**
+   * The backend has it, although this device missed the answer. Without a connection to read it back, it
+   * stays in the queue: it would be missing from the lists and the balance meanwhile.
+   */
   async function confirmed(id: string, content: QueuedDraft): Promise<Outcome> {
-    await sender!.reread(walletsOf(content))
+    const read = await sender!.reread(walletsOf(content))
+    if (!read && !copies.reachable) return { state: 'later', stop: true }
     await outboxRepository.settle(id)
     return { state: 'sent' }
   }
 
   async function refuse(id: string, error: unknown): Promise<Outcome> {
-    await outboxRepository.release(id, failureOf(error))
     // The form is still open and says why; the draft is there, so nothing is to be kept here.
     const form = waiting.get(id)
+    // It must not give up while this is deleted, and close as if it were kept.
+    form?.hold()
+    await outboxRepository.release(id, failureOf(error))
     if (form && (await outboxRepository.remove(id))) form.reject(error)
     return { state: 'failed' }
   }
 
   return {
     entries,
+    loaded,
     failed,
     pending,
     unreadable,

@@ -24,8 +24,11 @@ export interface OutboxRepository {
   release(id: string, reason?: QueueFailure): Promise<void>
   /** A failed one is to be sent as it is. */
   retry(id: string): Promise<void>
-  /** Drops everything of a user, who may be signed out by now. */
-  clear(userId: string): Promise<void>
+  /**
+   * Drops these of a user, who may be signed out by now, sent or not: the user chose to lose them. When
+   * the device refuses it rejects, and still leaves them out of `list` until they can be deleted.
+   */
+  clear(userId: string, ids: string[]): Promise<void>
   /** Drops what was opened from memory; the user is locked or gone. */
   forget(): void
   /** Calls `handler` when another tab changed what this user has here. Returns the function that stops. */

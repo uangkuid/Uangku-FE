@@ -14,20 +14,28 @@ const pending = ref(false)
 const failure = ref('')
 
 /**
- * Signs the user out. Does nothing while another sign-out is pending. With `discard`, what was not synced
- * goes too, once the sign-out worked; without it, it stays on this device for the next sign-in.
+ * Signs the user out. Does nothing while another sign-out is pending. Those in `discard`,
+ * which were not synced, are deleted once the sign-out worked; any other stays on this device for the
+ * next sign-in.
  */
-async function logout({ discard = false } = {}): Promise<void> {
+async function logout(discard: string[] = []): Promise<void> {
   if (pending.value) return
   pending.value = true
   failure.value = ''
-  const userId = useSessionStore().user?.id
+  const session = useSessionStore()
+  const userId = session.user?.id
   const outbox = useOutboxStore()
   try {
     // On success the session is gone: sessionWiring closes every overlay and goes to the login.
     await authUseCases.signOut()
-    // The device refusing leaves it sealed to this account, which is no reason to stay signed in.
-    if (discard && userId) await outbox.clear(userId).catch(() => undefined)
+    if (discard.length && userId) {
+      await outbox.clear(userId, discard).catch(() => {
+        // The outbox keeps them out of sight, and unsent. The login screen says it, if still there.
+        if (session.status !== 'signedOut') return
+        session.notice =
+          "Some transactions couldn't be deleted from this device yet. They won't sync, and we'll delete them the next time you sign in here."
+      })
+    }
   } catch (error) {
     failure.value = authErrorMessage(reasonOf(error))
   } finally {

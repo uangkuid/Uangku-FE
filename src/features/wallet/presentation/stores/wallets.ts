@@ -22,6 +22,9 @@ export type FamilyWalletsStatus = WalletsStatus | 'locked'
 /** The personal wallets, as this device keeps them (`offlineCache`). */
 const COPY = 'wallets'
 
+/** Per wallet, what its balance lacks, and the ids of what makes that up. */
+export type UnsyncedChanges = ReadonlyMap<string, { amount: number; ids: string[] }>
+
 /**
  * The user's wallets from the backend, opened on this device, for every screen that shows wallets
  * (each calls `load`): the personal ones, and the family's that the user was added to. They are read
@@ -40,8 +43,7 @@ export const useWalletsStore = defineStore('wallets', () => {
   const familyStatus = ref<FamilyWalletsStatus>('idle')
   const local = walletLookup(list)
   /** What this device recorded and the backend's balances do not have yet, by wallet. */
-  const unsynced = shallowRef<ReadonlyMap<string, { amount: number; count: number }>>(new Map())
-  const unsyncedCount = ref(0)
+  const unsynced = shallowRef<UnsyncedChanges>(new Map())
   /** The wallets as the screens show them: with what is not synced yet. */
   const shown = computed({
     get: () =>
@@ -50,7 +52,7 @@ export const useWalletsStore = defineStore('wallets', () => {
             const change = unsynced.value.get(wallet.id)
             if (!change || wallet.unreadable) return wallet
             const balance = wallet.balance + change.amount
-            return { ...wallet, balance, unsynced: change.count }
+            return { ...wallet, balance, unsynced: change.ids.length }
           })
         : list.value,
     set: (wallets) => (list.value = wallets),
@@ -341,13 +343,17 @@ export const useWalletsStore = defineStore('wallets', () => {
     if (current) Object.assign(current, deletion)
   }
 
-  /** What waits on this device to be sent: per wallet, and how many there are in all. */
-  function setUnsynced(
-    changes: ReadonlyMap<string, { amount: number; count: number }>,
-    count: number,
-  ) {
+  /** What waits on this device to be sent. */
+  function setUnsynced(changes: UnsyncedChanges) {
     unsynced.value = changes
-    unsyncedCount.value = count
+  }
+
+  /** How many of those the balances of these wallets count together; a transfer is one, in two. */
+  function unsyncedIn(counted: WalletAccount[]): number {
+    const ids = counted
+      .filter((wallet) => wallet.unsynced)
+      .flatMap((wallet) => unsynced.value.get(wallet.id)?.ids ?? [])
+    return new Set(ids).size
   }
 
   /** A transaction left the wallet with this balance. */
@@ -372,7 +378,7 @@ export const useWalletsStore = defineStore('wallets', () => {
 
   return {
     list: shown,
-    unsyncedCount,
+    unsyncedIn,
     setUnsynced,
     status,
     familyStatus,

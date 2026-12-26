@@ -26,8 +26,8 @@ export function fakeOutbox() {
     async retry(id) {
       rows[at(id)]!.state = 'pending'
     },
-    async clear() {
-      rows.length = 0
+    async clear(_userId, ids) {
+      for (const id of ids) if (at(id) >= 0) rows.splice(at(id), 1)
     },
     forget() {},
     onChange: () => () => {},

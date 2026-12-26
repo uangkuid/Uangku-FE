@@ -25,7 +25,7 @@ export interface OutboxStore {
     id: string,
     change: (row: OutboxRow) => OutboxRow | 'delete' | null,
   ): Promise<boolean>
-  clear(userId: string): Promise<void>
+  delete(userId: string, ids: string[]): Promise<void>
 }
 
 /** Apart from the copies in `uangku-offline`, which are deleted far more easily than these may be. */
@@ -65,14 +65,9 @@ export class IndexedDbOutboxStore implements OutboxStore {
     })
   }
 
-  async clear(userId: string): Promise<void> {
+  async delete(userId: string, ids: string[]): Promise<void> {
     await this.database.run<void>('readwrite', (store) => {
-      const request = store.getAllKeys()
-      request.onsuccess = () => {
-        for (const key of request.result as [string, string][]) {
-          if (key[0] === userId) store.delete(key)
-        }
-      }
+      for (const id of ids) store.delete([userId, id])
     })
   }
 }

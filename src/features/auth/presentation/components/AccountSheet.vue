@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, useTemplateRef, type Component } from 'vue'
+import { computed, useId, useTemplateRef, type Component } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
@@ -100,8 +100,12 @@ const unsyncedTitle = computed(() =>
   unsynced.value === 1 ? '1 transaction not synced' : `${unsynced.value} transactions not synced`,
 )
 const canSync = computed(() => copies.reachable && unsynced.value > outbox.unreadable.length)
-function onLogout() {
-  if (unsynced.value) askLogout.open()
+/** Nobody knows whether anything would be lost, or not yet. */
+const unknownQueue = computed(() => !outbox.loaded && !unsynced.value)
+async function onLogout() {
+  if (busy.value) return
+  if (unknownQueue.value) await outbox.refresh()
+  if (unsynced.value || unknownQueue.value) askLogout.open()
   else void logout()
 }
 function syncInstead() {
@@ -110,17 +114,17 @@ function syncInstead() {
 }
 function logoutAnyway() {
   askLogout.close()
-  void logout({ discard: true })
+  // Only what the dialog was about: another tab may still record something.
+  void logout(outbox.entries.map(({ id }) => id))
 }
-const unreadableFailure = ref('')
-/** They can never be sent, and nobody can tell what they were. */
-async function dropUnreadable() {
-  unreadableFailure.value = ''
-  try {
-    for (const { id } of outbox.unreadable) await outbox.remove(id)
-  } catch {
-    unreadableFailure.value = 'They couldn’t be deleted. Try again.'
-  }
+/**
+ * They can never be sent again, so also those that were sent once can go: that cannot store one twice.
+ * When the device refuses, the outbox leaves them out and deletes them later.
+ */
+function dropUnreadable() {
+  if (!user.value) return
+  const ids = outbox.unreadable.map(({ id }) => id)
+  outbox.clear(user.value.id, ids).catch(() => undefined)
 }
 
 // The photo: pick a file, crop it in a second sheet, upload the crop.
@@ -216,9 +220,6 @@ async function onPhotoPicked(event: Event) {
           <span v-if="outbox.unreadable.length" class="text-body-medium">
             {{ outbox.unreadable.length }} can’t be opened with your current keys, so
             {{ outbox.unreadable.length === 1 ? 'it' : 'they' }} can’t sync.
-          </span>
-          <span v-if="unreadableFailure" role="alert" class="text-body-medium font-semibold">
-            {{ unreadableFailure }}
           </span>
         </div>
         <div v-if="canSync || outbox.unreadable.length" class="flex flex-wrap gap-2">
@@ -318,13 +319,23 @@ async function onPhotoPicked(event: Event) {
       <EditNameSheet v-if="editName.isOpen" @close="editName.close()" />
     </OraOverlay>
     <OraOverlay>
-      <OraDialog v-if="askLogout.isOpen" :title="unsyncedTitle" @close="askLogout.close()">
-        Only this device has {{ unsynced === 1 ? 'it' : 'them' }}. If you sign out now,
-        {{ unsynced === 1 ? 'it is' : 'they are' }} deleted.
+      <OraDialog
+        v-if="askLogout.isOpen"
+        :title="unknownQueue ? 'Couldn’t check for unsynced transactions' : unsyncedTitle"
+        @close="askLogout.close()"
+      >
+        <template v-if="unknownQueue">
+          This device may have some that aren’t synced. They stay here, and sync the next time you
+          sign in on it.
+        </template>
+        <template v-else>
+          Only this device has {{ unsynced === 1 ? 'it' : 'them' }}. If you sign out now,
+          {{ unsynced === 1 ? 'it is' : 'they are' }} deleted.
+        </template>
         <template #actions>
           <OraButton @click="syncInstead">{{ canSync ? 'Sync now' : 'Stay signed in' }}</OraButton>
           <OraButton variant="text" class="text-error!" @click="logoutAnyway">
-            Sign out and delete
+            {{ unknownQueue ? 'Sign out' : 'Sign out and delete' }}
           </OraButton>
         </template>
       </OraDialog>

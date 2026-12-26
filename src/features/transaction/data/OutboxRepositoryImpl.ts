@@ -15,6 +15,8 @@ import { IndexedDbOutboxStore, type OutboxRow, type OutboxStore } from './local/
  * was recorded still has to reach the backend.
  */
 export const OUTBOX_MARK = 'uangku.outbox'
+/** The ids that were to be deleted when the device refused. */
+export const DISCARDED_KEY = 'uangku.outbox-discarded'
 const CHANNEL_NAME = 'uangku-outbox'
 
 /** No table of the backend, so that what is sealed here never passes for a record of it. */
@@ -37,7 +39,7 @@ export class OutboxRepositoryImpl implements OutboxRepository {
   async list(): Promise<QueuedTransaction[]> {
     if (!offlineModeEnabled() && safeStorage.get(OUTBOX_MARK) === null) return []
     const owner = currentOwner()
-    const rows = await this.store.list(owner.userId)
+    const rows = await this.withoutDiscarded(owner.userId, await this.store.list(owner.userId))
     rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     const known = this.openedFor === owner.userId ? this.opened : new Map<string, never>()
     const contents = await Promise.all(
@@ -65,6 +67,8 @@ export class OutboxRepositoryImpl implements OutboxRepository {
     const sealed = await sealDraft(owner, content)
     checkOwner(owner)
     safeStorage.set(OUTBOX_MARK, '1')
+    // Without it nobody would look for the draft once offline mode is off.
+    if (safeStorage.get(OUTBOX_MARK) === null) throw new Error('The device keeps nothing')
     await this.store.add({
       userId: owner.userId,
       id,
@@ -116,10 +120,29 @@ export class OutboxRepositoryImpl implements OutboxRepository {
     )
   }
 
-  async clear(userId: string): Promise<void> {
-    if (safeStorage.get(OUTBOX_MARK) === null) return
-    await this.store.clear(userId)
-    this.tellOthers(userId)
+  async clear(userId: string, ids: string[]): Promise<void> {
+    try {
+      await this.store.delete(userId, ids)
+    } catch (error) {
+      saveDiscarded([...discardedIds(), ...ids])
+      throw error
+    } finally {
+      this.tellOthers(userId)
+    }
+  }
+
+  /** What the user chose to lose never comes back, nor is it sent: deleting it is tried again. */
+  private async withoutDiscarded(userId: string, rows: OutboxRow[]): Promise<OutboxRow[]> {
+    const discarded = new Set(discardedIds())
+    const ids = rows.map(({ id }) => id).filter((id) => discarded.has(id))
+    if (!ids.length) return rows
+    try {
+      await this.store.delete(userId, ids)
+      saveDiscarded(discardedIds().filter((id) => !ids.includes(id)))
+    } catch {
+      // Next time, then.
+    }
+    return rows.filter(({ id }) => !discarded.has(id))
   }
 
   forget() {
@@ -153,6 +176,20 @@ export class OutboxRepositoryImpl implements OutboxRepository {
     })
     return this.channel
   }
+}
+
+function discardedIds(): string[] {
+  try {
+    const saved: unknown = JSON.parse(safeStorage.get(DISCARDED_KEY) ?? '[]')
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
+
+function saveDiscarded(ids: string[]) {
+  if (ids.length) safeStorage.set(DISCARDED_KEY, JSON.stringify(ids))
+  else safeStorage.remove(DISCARDED_KEY)
 }
 
 function sealDraft(owner: Owner, content: QueuedDraft): Promise<string> {

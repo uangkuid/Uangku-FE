@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
@@ -12,7 +13,7 @@ import UnsyncedTag from '@/features/transaction/presentation/components/Unsynced
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 
-defineProps<{
+const props = defineProps<{
   transactions: TransactionEntry[]
   status: ScopeStatus
   /** Last year's, which would fill up the list, could not be read. */
@@ -20,6 +21,13 @@ defineProps<{
   hidden?: boolean
 }>()
 defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
+
+/** What only this device has is there also when the others cannot be read. */
+const rows = computed(() =>
+  props.status === 'error'
+    ? props.transactions.filter((transaction) => transaction.unsynced)
+    : props.transactions,
+)
 </script>
 
 <template>
@@ -52,9 +60,9 @@ defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
       </template>
       <OraLoadingIndicator v-else label="Loading transactions" />
     </div>
-    <OraList v-else-if="transactions.length">
+    <OraList v-if="status !== 'loading' && rows.length">
       <OraListItem
-        v-for="transaction in transactions"
+        v-for="transaction in rows"
         :key="transaction.id"
         as="button"
         aria-haspopup="dialog"
@@ -87,7 +95,7 @@ defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
       </OraListItem>
     </OraList>
     <p
-      v-else
+      v-else-if="status === 'ready'"
       class="rounded-list-outer bg-surface-container-lowest p-7 text-center text-body-medium text-on-surface-variant"
     >
       No recent transactions in this wallet.

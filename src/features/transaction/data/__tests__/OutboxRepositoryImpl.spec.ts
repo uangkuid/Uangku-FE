@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeOwnEnvelopes, MemoryOutboxStore } from '../../__tests__/memoryOutboxStore'
 import type { QueuedDraft } from '../../domain/model/QueuedTransaction'
-import { OUTBOX_MARK, OutboxRepositoryImpl } from '../OutboxRepositoryImpl'
+import { DISCARDED_KEY, OUTBOX_MARK, OutboxRepositoryImpl } from '../OutboxRepositoryImpl'
 
 const envelopes = vi.hoisted(() => ({}) as ReturnType<typeof fakeOwnEnvelopes>)
 vi.mock('@/core/crypto/ownEnvelopes', () => envelopes)
@@ -115,12 +115,35 @@ describe('OutboxRepositoryImpl', () => {
     expect(await repository.remove('t1')).toBe(false)
   })
 
-  it('drops everything of one user, who may be gone', async () => {
+  it('drops the ones it is told to, whose user may be gone', async () => {
     await repository.add(draft('t1'))
-    envelopes.state.userId = 'u2'
     await repository.add(draft('t2'))
     envelopes.state.userId = null
-    await repository.clear('u1')
-    expect([...store.rows.keys()]).toEqual(['u2/t2'])
+    localStorage.removeItem(OUTBOX_MARK)
+    await repository.clear('u1', ['t1'])
+    expect([...store.rows.keys()]).toEqual(['u1/t2'])
+  })
+
+  it('does not bring back what the device refused to delete, and deletes it later', async () => {
+    await repository.add(draft('t1'))
+    await repository.add(draft('t2'))
+    store.full = true
+    await expect(repository.clear('u1', ['t1'])).rejects.toThrow('refused')
+    expect((await repository.list()).map(({ id }) => id)).toEqual(['t2'])
+    expect(store.rows.size).toBe(2)
+
+    store.full = false
+    expect(await repository.list()).toHaveLength(1)
+    expect(store.rows.size).toBe(1)
+    expect(localStorage.getItem(DISCARDED_KEY)).toBeNull()
+  })
+
+  it('keeps nothing that would not be found again', async () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    await expect(repository.add(draft('t1'))).rejects.toThrow('keeps nothing')
+    set.mockRestore()
+    expect(store.rows.size).toBe(0)
   })
 })

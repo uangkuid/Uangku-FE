@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
@@ -22,7 +23,7 @@ import {
 import UnsyncedTag from '@/features/transaction/presentation/components/UnsyncedTag.vue'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 
-defineProps<{
+const props = defineProps<{
   transactions: TransactionEntry[]
   status: ScopeStatus
   /** Last year's, which would fill up the list, could not be read. */
@@ -31,6 +32,12 @@ defineProps<{
 defineEmits<{ open: [id: string]; retry: [] }>()
 
 const transactionForm = useTransactionFormStore()
+/** What only this device has is there also when the others cannot be read. */
+const rows = computed(() =>
+  props.status === 'error'
+    ? props.transactions.filter((transaction) => transaction.unsynced)
+    : props.transactions,
+)
 </script>
 
 <template>
@@ -64,7 +71,7 @@ const transactionForm = useTransactionFormStore()
       </template>
       <OraLoadingIndicator v-else label="Loading transactions" />
     </div>
-    <OraList v-else-if="!transactions.length">
+    <OraList v-if="status === 'ready' && !rows.length">
       <li class="list-none rounded-list-outer bg-surface-container-lowest">
         <OraEmptyState
           title="No transactions yet"
@@ -78,9 +85,9 @@ const transactionForm = useTransactionFormStore()
         </OraEmptyState>
       </li>
     </OraList>
-    <OraList v-else>
+    <OraList v-if="status !== 'loading' && rows.length">
       <OraListItem
-        v-for="transaction in transactions"
+        v-for="transaction in rows"
         :key="transaction.id"
         as="button"
         aria-haspopup="dialog"

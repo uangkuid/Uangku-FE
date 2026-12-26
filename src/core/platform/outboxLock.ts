@@ -1,15 +1,12 @@
-let fallbackTail: Promise<unknown> = Promise.resolve()
-
 /**
- * Runs `task` while no other tab sends what this user recorded on this device (Web Locks), so that
- * nothing is sent twice at once. Without them it only covers this tab; the ids that every try repeats
- * still keep the backend from storing anything twice.
+ * Whether tabs can keep out of each other's way (Web Locks, in a secure context). Without them two could
+ * send and settle the same entry at once, so nothing is kept in the outbox or sent from it.
  */
-export function withOutboxLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
-  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
-  if (locks?.request) return locks.request(`uangku-outbox-${userId}`, task) as Promise<T>
+export function canLockOutbox(): boolean {
+  return typeof navigator !== 'undefined' && !!navigator.locks?.request
+}
 
-  const run = fallbackTail.then(task, task)
-  fallbackTail = run.catch(() => undefined)
-  return run
+/** Runs `task` while no other tab sends what this user recorded on this device. */
+export function withOutboxLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  return navigator.locks.request(`uangku-outbox-${userId}`, task) as Promise<T>
 }

@@ -12,6 +12,10 @@ import { useOutboxStore } from '@/features/transaction/presentation/stores/outbo
 import AppNotices from '../AppNotices.vue'
 import { applyUpdate, updateReady } from '../serviceWorker'
 
+vi.mock('@/core/platform/outboxLock', () => ({
+  canLockOutbox: () => true,
+  withOutboxLock: (_userId: string, task: () => Promise<unknown>) => task(),
+}))
 vi.mock('@/core/cache/OfflineCache', async () => {
   const { fakeOfflineCache } = await import('@/core/cache/__tests__/fakeOfflineCache')
   return { offlineCache: fakeOfflineCache() }

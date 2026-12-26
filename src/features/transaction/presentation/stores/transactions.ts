@@ -183,17 +183,30 @@ export const useTransactionsStore = defineStore('transactions', () => {
     queue.value.flatMap((entry) => rowsOf(entry, session.user?.id ?? '')),
   )
   const all = computed(() => [...queued.value, ...stored.value])
+  /**
+   * Those the wallets' balances do not have yet. The backend may have one that was sent, and its balance
+   * then counts it already: only the list of its year tells, by having it or not.
+   */
+  const uncounted = computed(() =>
+    queue.value.filter(
+      ({ attempted, content }) =>
+        !attempted || isReady(dateParts(content!.draft.date).year, 'personal'),
+    ),
+  )
   watch(
-    queued,
-    (rows) => {
-      const changes = new Map<string, { amount: number; count: number }>()
-      for (const { walletId, type, transfer, amount } of rows) {
-        const before = changes.get(walletId) ?? { amount: 0, count: 0 }
+    uncounted,
+    (waiting) => {
+      const changes = new Map<string, { amount: number; ids: string[] }>()
+      const rows = waiting.flatMap((entry) =>
+        rowsOf(entry, '').map((row) => ({ ...row, entryId: entry.id })),
+      )
+      for (const { entryId, walletId, type, transfer, amount } of rows) {
+        const before = changes.get(walletId) ?? { amount: 0, ids: [] }
         const incoming = transfer ? transfer.direction === 'in' : type === 'income'
         const delta = incoming ? amount! : -amount!
-        changes.set(walletId, { amount: before.amount + delta, count: before.count + 1 })
+        changes.set(walletId, { amount: before.amount + delta, ids: [...before.ids, entryId] })
       }
-      wallets.setUnsynced(changes, queue.value.length)
+      wallets.setUnsynced(changes)
     },
     { immediate: true, flush: 'sync' },
   )
@@ -657,6 +670,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
       for (const id of walletIds) staleWallets.set(id, { source: 'personal' })
       doubtLists('personal')
       await reconcile()
+      const unread = [...staleParts].some((part) => part.startsWith('personal:'))
+      return !unread && !walletIds.some((id) => staleWallets.has(id))
     },
   })
 

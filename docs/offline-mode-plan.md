@@ -292,6 +292,9 @@ online, dan saldonya sama dengan perhitungan server.
   server (kalau pernah terkirim tanpa jawaban, server ditanya dulu), jadi ID yang sama lebih aman.
 - Saat online, transaksi juga masuk antrean dulu. Form menunggu jawaban paling lama 5 detik; sesudahnya
   antrean yang melanjutkan. Kalau langsung ditolak, entri dihapus dan form menampilkan alasannya.
+- Tanpa Web Locks antrean tidak dipakai: dua tab bisa mengirim dan menghapus entri yang sama.
+- Sign out hanya menghapus entri yang disebut di dialog. Kalau perangkat menolak menghapus, entri itu
+  disembunyikan, tidak dikirim, dan dihapus di kesempatan berikutnya.
 - Percobaan ulang mulai 5 detik, berlipat dua sampai 5 menit.
 - Yang sudah sync dikunci saat offline, dengan penjelasan. Wallet family tidak ditawarkan saat offline.
 - **Belum ada:** sakelar offline di My Account, saran memasang app, dan pengingat antrean yang sudah lama.
