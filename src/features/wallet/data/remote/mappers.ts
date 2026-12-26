@@ -15,12 +15,14 @@ export function toUserWallet(
   dto: WalletDto,
   name: string | null,
   balance: string | null,
+  startingBalance: string | null,
   unverified = false,
 ): UserWallet {
   return {
     id: dto.id,
     name,
     balance: parseRupiah(balance),
+    startingBalance: parseRupiah(startingBalance),
     family: dto.type === 'family',
     canManage: dto.type !== 'family' || dto.role === 'Admin',
     unverified,

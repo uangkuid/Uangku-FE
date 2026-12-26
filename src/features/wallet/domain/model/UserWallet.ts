@@ -5,6 +5,8 @@ export interface UserWallet {
   name: string | null
   /** The current balance in whole rupiah; null when it could not be opened. */
   balance: number | null
+  /** What it held before its first transaction, in whole rupiah; null when it could not be opened. */
+  startingBalance: number | null
   family: boolean
   /** The user is this wallet's admin: the only one who may rename it, put it to sleep or add people. */
   canManage: boolean
