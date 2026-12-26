@@ -17,6 +17,9 @@ export interface OfflineAccessRepository {
   access(): OfflineAccess
   /** The server confirmed this user's session: the days count from now. */
   recordContact(user: User): void
-  /** Takes the access away until the next sign-in with the server. The device stays trusted. */
-  drop(): void
+  /**
+   * Takes the access away until the next sign-in with the server, also while offline mode is off. The
+   * device stays trusted. With `userId`, only when the access is that user's.
+   */
+  drop(userId?: string): void
 }

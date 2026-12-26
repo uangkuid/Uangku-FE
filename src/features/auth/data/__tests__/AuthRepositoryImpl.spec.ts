@@ -323,6 +323,50 @@ describe('unlocking without the server', () => {
     expect(keyring.isUnlocked).toBe(true)
   })
 
+  it('ends the session of a blocked account, however late the answer', async () => {
+    reloadOffline()
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+    backend({
+      '/auth/refresh-token': { body: envelope({ token: tokenFor('u1') }) },
+      '/user': { status: 403, body: envelope(null, 403, 'Akun dinonaktifkan') },
+    })
+
+    await expect(new AuthRepositoryImpl().restoreSession()).resolves.toBeNull()
+
+    expect(useSessionStore()).toMatchObject({
+      status: 'signedOut',
+      notice: 'Akun dinonaktifkan',
+      refused: true,
+    })
+    expect(keyring.isUnlocked).toBe(false)
+  })
+
+  it('stops trusting the device when it is unlocked offline without the tick', async () => {
+    reloadOffline()
+
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
+
+    expect(useSessionStore().status).toBe('unlocked')
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
+  })
+
+  it('does not count an offline unlock as a contact', async () => {
+    const before = localStorage.getItem(OFFLINE_VAULT_KEY)
+    reloadOffline()
+
+    await new AuthRepositoryImpl().signIn(TRUSTED)
+
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBe(before)
+  })
+
+  it('takes the access away when signing out is answered with 403', async () => {
+    backend({ '/auth/logout': { status: 403, body: envelope(null, 403, 'Akun dinonaktifkan') } })
+
+    await new AuthRepositoryImpl().signOut()
+
+    expect(new OfflineVault().access()).toEqual({ state: 'none' })
+  })
+
   it('stops for a device that is no longer trusted', async () => {
     backend(online)
 

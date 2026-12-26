@@ -89,6 +89,29 @@ describe('OfflineVault', () => {
     }
   })
 
+  it.each([
+    ['a sign-out', () => vault.drop()],
+    ['another account', () => vault.trust({ ...USER, id: 'u2', email: 'ani@uangku.id' }, KEYS)],
+    ['an untrusting sign-in', () => vault.distrust(USER)],
+  ])('is emptied by %s while offline mode is off', (_what, act) => {
+    vault.trust(USER, KEYS)
+    localStorage.removeItem(OFFLINE_PREVIEW_KEY)
+
+    act()
+
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    expect(vault.access()).toEqual({ state: 'none' })
+  })
+
+  it("leaves another user's keys when one is named", () => {
+    vault.trust(USER, KEYS)
+
+    vault.drop('u2')
+    expect(vault.access().state).toBe('ready')
+    vault.drop('u1')
+    expect(vault.access().state).toBe('none')
+  })
+
   it('does nothing while offline mode is off', () => {
     vault.trust(USER, KEYS)
     localStorage.removeItem(OFFLINE_PREVIEW_KEY)

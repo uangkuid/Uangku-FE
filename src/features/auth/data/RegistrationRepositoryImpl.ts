@@ -21,7 +21,7 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
   /** The keys of the account being created. They hold secrets, so they never leave this object. */
   private keys: RegistrationResult | null = null
   /** The account just made, for `trustDevice`. Nothing in it is secret. */
-  private made: { user: User; keys: VaultKeys } | null = null
+  private made: { user: User; keys: VaultKeys; contactedAt: number } | null = null
   /** A create request got no answer, so the account may exist already. */
   private unanswered = false
   /** Bumped by `discard`, so that a key generation it overtook is thrown away. */
@@ -123,6 +123,7 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       keyring.set(keys.session, user.id)
       this.made = {
         user,
+        contactedAt: Date.now(),
         keys: {
           salt: keys.saltBase64,
           iterations: keys.iterations,
@@ -136,6 +137,8 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       this.keys = null
       session.setAccessToken(created.token)
       session.unlock(user)
+      // The browser has a new account now, even if the user never gets to the Emergency Kit's choice.
+      this.offline.distrust(user)
       broadcastAuth({ type: 'login', userId: user.id })
       return user
     })
@@ -146,7 +149,7 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
     this.made = null
     // Another account may have signed in since, from another tab.
     if (!made || useSessionStore().user?.id !== made.user.id) return
-    if (trusted) this.offline.trust(made.user, made.keys)
+    if (trusted) this.offline.trust(made.user, made.keys, made.contactedAt)
     else this.offline.distrust(made.user)
   }
 

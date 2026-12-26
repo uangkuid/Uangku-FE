@@ -243,7 +243,11 @@ Catatan hasil (selesai):
   "dipercaya" tetap ada, sehingga login online berikutnya mengisinya lagi.
 - Unlock dengan sesi yang masih hidup tetap lewat server, dan beralih ke vault kalau server tidak menjawab.
   Kalau refresh saat app dibuka belum dijawab, unlock langsung lokal tanpa menunggu lock-nya.
-- Saat koneksi kembali, app meminta sesi ke server sendiri tanpa mengunci layar.
+- Saat koneksi kembali, app meminta sesi ke server sendiri tanpa mengunci layar. Kalau server menjawab tanpa
+  keputusan (5xx), app bertanya lagi setelah 15 detik, lalu makin jarang sampai tiap 5 menit.
+- Di Emergency Kit, "Trust this device" **tidak** dicentang dari awal, karena harus dipilih user secara sadar.
+  Tanpa flag, "Remember Secret Key" di sana tetap tercentang.
+- Mematikan flag menyembunyikan vault, tetapi sign out dan ganti akun tetap mengosongkannya.
 - Sign out tetap butuh koneksi, karena cookie sesi hanya bisa dihapus server.
 - `navigator.storage.persist()` ditunda ke fase 4: belum ada data yang hilangnya merugikan, dan Firefox
   menampilkan izin ke user.

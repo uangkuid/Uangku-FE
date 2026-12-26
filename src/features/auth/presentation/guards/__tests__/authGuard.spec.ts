@@ -25,6 +25,7 @@ const fail = (kind: 'unreachable' | 'unexpected') => () =>
   Promise.reject(new AuthFailure({ kind } as AuthError))
 
 beforeEach(() => {
+  useCases.restoreSession.mockReset()
   setActivePinia(createPinia())
   useCases.offlineAccess.mockReturnValue({ state: 'ready', user: USER })
 })
@@ -56,6 +57,59 @@ describe('ensureSessionRestored', () => {
 
     expect(useSessionStore().status).toBe('locked')
     answer()
+  })
+
+  it('does not bring back a user who signed out in another tab meanwhile', async () => {
+    vi.useFakeTimers()
+    useCases.restoreSession.mockReturnValue(new Promise(() => {}))
+
+    const restored = ensureSessionRestored()
+    useSessionStore().clear()
+    await vi.advanceTimersByTimeAsync(RESTORE_PATIENCE_MS)
+    await restored
+
+    expect(useSessionStore()).toMatchObject({ status: 'signedOut', user: null })
+  })
+
+  it('keeps waiting when the access is gone by then', async () => {
+    vi.useFakeTimers()
+    let answer = () => {}
+    useCases.restoreSession.mockReturnValue(
+      new Promise<void>((resolve) => {
+        answer = () => {
+          useSessionStore().lock({ ...USER, id: 'u2' })
+          resolve()
+        }
+      }),
+    )
+
+    const restored = ensureSessionRestored()
+    useCases.offlineAccess.mockReturnValue({ state: 'none' })
+    await vi.advanceTimersByTimeAsync(RESTORE_PATIENCE_MS)
+    expect(useSessionStore().status).toBe('unknown')
+    answer()
+    await restored
+
+    expect(useSessionStore().user?.id).toBe('u2')
+  })
+
+  it('asks once more when the answer was about a replaced account', async () => {
+    useCases.restoreSession
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => useSessionStore().lock({ ...USER, id: 'u2' }))
+
+    await ensureSessionRestored()
+
+    expect(useSessionStore()).toMatchObject({ status: 'locked', user: { id: 'u2' } })
+  })
+
+  it('never leaves the session undecided', async () => {
+    useCases.restoreSession.mockResolvedValue(null)
+
+    await ensureSessionRestored()
+
+    expect(useCases.restoreSession).toHaveBeenCalledTimes(2)
+    expect(useSessionStore().status).toBe('signedOut')
   })
 
   it('leaves the session to the answer of the server', async () => {

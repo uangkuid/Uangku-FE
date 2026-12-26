@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { reportAnswer, reportNoAnswer } from '@/core/network/connection'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { wireSession } from '../sessionWiring'
+import { RECHECK_MS, wireSession } from '../sessionWiring'
 
 const ensureSessionRestored = vi.hoisted(() => vi.fn<() => Promise<void>>())
 vi.mock('@/features/auth/presentation/guards/authGuard', () => ({
@@ -25,7 +25,10 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
 })
-afterEach(() => stop())
+afterEach(() => {
+  stop()
+  vi.useRealTimers()
+})
 
 it('asks the server again when a refresh dropped the session, then shows the login', async () => {
   const router = createRouter({
@@ -85,4 +88,40 @@ it('asks for a session that was opened without the server, and follows its answe
   expect(useCases.dropOfflineAccess).not.toHaveBeenCalled()
   session.clear(null, true)
   expect(useCases.dropOfflineAccess).toHaveBeenCalledOnce()
+})
+
+it('keeps asking, less and less often, while the server answers without deciding', async () => {
+  vi.useFakeTimers()
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', name: 'home', component: page, meta: { public: true } }],
+  })
+  await router.push('/')
+  const session = useSessionStore()
+  reportAnswer()
+  stop = wireSession(router)
+  useCases.restoreSession.mockRejectedValue(new Error('503'))
+  // The connection was there all along: only the session tells.
+  session.lock({
+    id: 'a',
+    name: 'A',
+    email: 'a@email.com',
+    avatar: null,
+    isPinEnabled: false,
+    family: null,
+  })
+  await flushPromises()
+  expect(useCases.restoreSession).not.toHaveBeenCalled()
+
+  await vi.advanceTimersByTimeAsync(RECHECK_MS)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(RECHECK_MS)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(RECHECK_MS)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(2)
+
+  session.setAccessToken('token')
+  await vi.advanceTimersByTimeAsync(100 * RECHECK_MS)
+  expect(useCases.restoreSession).toHaveBeenCalledTimes(2)
+  useCases.restoreSession.mockReset().mockResolvedValue(null)
 })

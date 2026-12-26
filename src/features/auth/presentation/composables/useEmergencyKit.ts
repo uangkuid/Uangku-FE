@@ -24,7 +24,8 @@ export function useEmergencyKit() {
   const email = registration.email
   const secretKey = registrationSecrets.secretKey
 
-  const remember = ref(true)
+  // Unlocking offline lifts the server's limit on password guesses, so the user has to ask for it.
+  const remember = ref(!offlineModeEnabled())
   const saved = ref(false)
   /** The user tried to leave without saving. */
   const held = ref(false)

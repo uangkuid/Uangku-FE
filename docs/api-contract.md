@@ -437,7 +437,8 @@ dengan mobile.
   this device" dan juga menyimpan `localStorage` `uangku.offline-vault`: profil, `salt`, `iterations`, kedua
   private key yang **masih terbungkus**, dan kedua public key dari jawaban login. Password, access token, dan
   kunci terbuka tidak pernah disimpan. Berlaku 30 hari sejak server terakhir mengonfirmasi sesi. Konsekuensinya,
-  tebakan password di perangkat itu tidak lagi dibatasi server, sehingga harus dipilih user.
+  tebakan password di perangkat itu tidak lagi dibatasi server, sehingga harus dipilih user: checkbox-nya tidak
+  dicentang dari awal, juga di Emergency Kit.
 
 - Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.

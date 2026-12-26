@@ -62,6 +62,7 @@ function subjectOf(token: string): string | null {
   }
 }
 
-function endsSession(error: ApiError) {
+/** Whether an answer to a refresh, or to the profile after it, says the session is over. */
+export function endsSession(error: ApiError) {
   return error.status === 401 || (error.status === 403 && error.message !== ORIGIN_NOT_ALLOWED)
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { registrationSecrets } from '../../registrationSecrets'
 import { useRegistrationStore } from '../../stores/registration'
 import EmergencyKitPage from '../EmergencyKitPage.vue'
@@ -70,6 +71,18 @@ const save = async (wrapper: Page) => {
 }
 
 describe('EmergencyKitPage', () => {
+  it('does not trust the device in offline mode unless the user ticks it', async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    const wrapper = await open()
+    localStorage.clear()
+
+    expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(false)
+    await save(wrapper)
+    await guard.leave!()
+
+    expect(useCases.finish).toHaveBeenCalledWith(expect.objectContaining({ remember: false }))
+  })
+
   it('holds the user until the kit is saved', async () => {
     const wrapper = await open()
     expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false)

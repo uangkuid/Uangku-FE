@@ -7,6 +7,10 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { authUseCases } from '@/features/auth/di'
 import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/guards/authGuard'
 
+/** How long a session opened without the server waits to ask again; doubles up to the longest wait. */
+export const RECHECK_MS = 15_000
+const LONGEST_RECHECK_MS = 5 * 60_000
+
 /**
  * Keeps this tab's session honest (`docs/api-contract.md` §2.4) and returns the function that stops:
  * - a sign-out in another tab signs this one out too;
@@ -15,7 +19,8 @@ import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/
  * - a token refresh that finds another account's cookie, before that message came, does the same;
  * - whenever the session stops being unlocked on a signed-in screen (expired, revoked, blocked,
  *   locked), the login screen takes over and comes back here afterwards;
- * - a session opened without the server asks for it once the connection is back;
+ * - a session opened without the server asks for it once the connection is back, and keeps asking
+ *   while the server answers without deciding (5xx);
  * - what lets this device unlock without the server follows its answers: a confirmed session counts
  *   the days anew, and one it ended takes that away.
  */
@@ -44,11 +49,31 @@ export function wireSession(router: Router): () => void {
     },
   )
 
-  const stopReconnecting = watch(connection, (state) => {
-    if (state !== 'online' || !session.offline) return
-    // A failure changes nothing: the next request asks again.
-    authUseCases.restoreSession().catch(() => undefined)
-  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let wait = RECHECK_MS
+  let stopped = false
+  const undecided = () => !stopped && session.offline && connection.value === 'online'
+  function recheckLater() {
+    clearTimeout(timer)
+    timer = setTimeout(recheck, wait)
+    wait = Math.min(wait * 2, LONGEST_RECHECK_MS)
+  }
+  async function recheck() {
+    // A failure changes nothing by itself.
+    await authUseCases.restoreSession().catch(() => undefined)
+    if (undecided()) recheckLater()
+  }
+  const stopReconnecting = watch(
+    [connection, () => session.offline] as const,
+    ([state], [before]) => {
+      clearTimeout(timer)
+      wait = RECHECK_MS
+      if (!undecided()) return
+      // While the connection was there all along, the server has just failed to answer: give it time.
+      if (state !== before) void recheck()
+      else recheckLater()
+    },
+  )
   const stopRecording = watch(
     () => session.accessToken,
     (token) => {
@@ -66,6 +91,8 @@ export function wireSession(router: Router): () => void {
   return () => {
     stopListening()
     stopWatching()
+    stopped = true
+    clearTimeout(timer)
     stopReconnecting()
     stopRecording()
     stopDropping()

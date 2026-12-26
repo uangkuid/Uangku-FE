@@ -322,3 +322,55 @@ describe('trustDevice', () => {
     expect(new OfflineVault().access().state).toBe(state)
   })
 })
+
+describe('the vault of a new account', () => {
+  beforeEach(() => localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true'))
+  afterEach(() => {
+    localStorage.clear()
+    vi.useRealTimers()
+  })
+
+  async function signUp() {
+    backend({ '/auth/register': [CREATED] })
+    const repository = new RegistrationRepositoryImpl()
+    await repository.prepareKeys(PASSWORD)
+    await repository.createAccount(ACCOUNT)
+    return repository
+  }
+
+  it('counts the days from the sign-up, not from leaving the Emergency Kit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const repository = await signUp()
+    vi.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000)
+
+    repository.trustDevice(true)
+
+    expect(new OfflineVault().access()).toEqual({ state: 'expired' })
+  })
+
+  it("replaces the previous account's at once", async () => {
+    const vault = new OfflineVault()
+    vault.trust(
+      {
+        ...ACCOUNT,
+        id: 'old',
+        email: 'old@uangku.id',
+        avatar: null,
+        isPinEnabled: false,
+        family: null,
+      },
+      {
+        salt: 's',
+        iterations: 1,
+        publicKey: 'p',
+        wrappedPrivateKey: 'w',
+        signPublicKey: 'sp',
+        wrappedSignPrivateKey: 'sw',
+      },
+    )
+
+    await signUp()
+
+    expect(vault.access()).toEqual({ state: 'none' })
+  })
+})

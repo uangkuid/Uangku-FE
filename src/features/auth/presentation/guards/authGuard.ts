@@ -30,29 +30,41 @@ export function ensureSessionRestored(): Promise<void> {
   return restoring
 }
 
-async function restore(): Promise<void> {
+async function restore(isRetry = false): Promise<void> {
   const session = useSessionStore()
   const answer = authUseCases.restoreSession().then(
     () => 'answered' as const,
     (error: unknown) => reasonOf(error).kind,
   )
+  const canUnlock = authUseCases.offlineAccess().state === 'ready'
+  let outcome = canUnlock ? await patiently(answer) : await answer
+  // Settled by the answer, or meanwhile: another tab signed out, for one.
+  if (session.status !== 'unknown') return
+
+  // Asked again, since another tab may have signed out or in while this one waited.
   const access = authUseCases.offlineAccess()
-  if (access.state !== 'ready') {
-    if ((await answer) === 'answered') return
-    session.clear(access.state === 'expired' ? OFFLINE_EXPIRED_NOTICE : UNREACHABLE_NOTICE)
+  if (['slow', 'unreachable', 'rateLimited'].includes(outcome) && access.state === 'ready') {
+    session.lock(access.user)
     return
   }
+  if (outcome === 'slow') {
+    outcome = await answer
+    if (session.status !== 'unknown') return
+  }
+  // The answer was about an account that another tab has replaced: ask for the new one.
+  if (outcome === 'answered' && !isRetry) return restore(true)
+  session.clear(access.state === 'expired' ? OFFLINE_EXPIRED_NOTICE : UNREACHABLE_NOTICE)
+}
 
-  // The request is never aborted (`docs/api-contract.md` §2.3): this only stops waiting for it.
+/** The request is never aborted (`docs/api-contract.md` §2.3): this only stops waiting for it. */
+async function patiently<T>(answer: Promise<T>): Promise<T | 'slow'> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const patience = new Promise<'slow'>((resolve) => {
     timer = setTimeout(() => resolve('slow'), RESTORE_PATIENCE_MS)
   })
   const outcome = await Promise.race([answer, patience])
   clearTimeout(timer)
-  if (outcome === 'answered') return
-  if (['slow', 'unreachable', 'rateLimited'].includes(outcome)) session.lock(access.user)
-  else session.clear(UNREACHABLE_NOTICE)
+  return outcome
 }
 
 /** Only paths inside the app, so a crafted `?redirect=` cannot send the user elsewhere. */

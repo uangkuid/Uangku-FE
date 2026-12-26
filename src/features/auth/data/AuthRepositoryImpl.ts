@@ -7,7 +7,7 @@ import { ApiError } from '@/core/network/ApiError'
 import { broadcastAuth } from '@/core/platform/authChannel'
 import { withAuthLock } from '@/core/platform/authLock'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { refreshAccessToken } from '@/core/session/tokenRefresher'
+import { endsSession, refreshAccessToken } from '@/core/session/tokenRefresher'
 import type { AuthRepository, Credentials } from '../domain/AuthRepository'
 import { AuthFailure } from '../domain/model/AuthError'
 import type { IncomeDay } from '../domain/model/IncomeDay'
@@ -24,10 +24,12 @@ export class AuthRepositoryImpl implements AuthRepository {
   constructor(private readonly offline = new OfflineVault()) {}
 
   async restoreSession(): Promise<User | null> {
+    const session = useSessionStore()
+    let token: string | null = null
     try {
       if ((await refreshAccessToken()) !== 'refreshed') return null
+      token = session.accessToken
       const user = toUser((await userApi.profile()).data)
-      const session = useSessionStore()
       // The answer may come after the user went on without it: a sign-out or another account since
       // then stands, and what is unlocked stays unlocked.
       if (!session.accessToken || (session.user && session.user.id !== user.id)) return null
@@ -36,6 +38,11 @@ export class AuthRepositoryImpl implements AuthRepository {
       this.offline.recordContact(user)
       return user
     } catch (error) {
+      // The account is blocked. However late that comes, it ends the session it is about.
+      if (token && error instanceof ApiError && error.status === 403 && endsSession(error)) {
+        if (session.accessToken === token) session.clear(error.message, true)
+        return null
+      }
       throw new AuthFailure(toAuthError(error))
     }
   }
@@ -59,7 +66,7 @@ export class AuthRepositoryImpl implements AuthRepository {
 
   /** `docs/offline-mode-plan.md` §5.2: the same derivation as online, on what the device kept. */
   private async unlockOffline(vault: Vault, credentials: Credentials): Promise<User> {
-    const { email, password, secretKey } = credentials
+    const { email, password, secretKey, trusted } = credentials
     let unlocked
     try {
       const crypto = uangkuCrypto()
@@ -87,6 +94,8 @@ export class AuthRepositoryImpl implements AuthRepository {
     }
     keyring.set(unlocked, vault.user.id)
     useSessionStore().unlock(vault.user)
+    // Trusting it changes nothing: the server was not reached, so the days keep counting.
+    if (!trusted) this.offline.distrust(vault.user)
     return vault.user
   }
 
@@ -211,6 +220,7 @@ export class AuthRepositoryImpl implements AuthRepository {
   /** `docs/api-contract.md` §2.5. */
   async signOut(): Promise<void> {
     const session = useSessionStore()
+    const departing = session.user?.id
     const logout = () =>
       withAuthLock(async () => {
         if (!session.accessToken) throw new ApiError(401, 'Unauthenticated.')
@@ -224,6 +234,8 @@ export class AuthRepositoryImpl implements AuthRepository {
 
       if (error.status === 403) {
         // The cookie belongs to another account, signed in from another tab: leave that one alone.
+        // Or this one is blocked.
+        if (departing) this.offline.drop(departing)
         session.clear()
         return
       }
@@ -234,7 +246,10 @@ export class AuthRepositoryImpl implements AuthRepository {
       try {
         const result = await refreshAccessToken()
         // As above: this tab let go of its user, and the other account stays signed in.
-        if (result === 'otherAccount') return
+        if (result === 'otherAccount') {
+          if (departing) this.offline.drop(departing)
+          return
+        }
         if (result === 'refreshed') await logout()
       } catch (retryError) {
         if (!(retryError instanceof ApiError) || retryError.status !== 401) {
