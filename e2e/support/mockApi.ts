@@ -37,12 +37,26 @@ interface Keys {
 
 let keys: Promise<Keys> | null = null
 
+/** The Secret Key the fake account already has; `null` lets the library make a new one. */
+let accountSecretKey: string | null = null
+
+/**
+ * Remakes the fake account around `secretKey`. It lasts for the worker, so a test that sets a key sets
+ * `null` again when it ends.
+ */
+export function setAccountSecretKey(secretKey: string | null): void {
+  accountSecretKey = secretKey
+  keys = null
+  sealedWallets = null
+  sealedTransactions = null
+}
+
 /** The account's keys, made once per worker. */
 export function accountKeys(): Promise<Keys> {
   keys ??= (async () => {
     const registration = await new UangkuCrypto().prepareRegistration(
       ACCOUNT.password,
-      null,
+      accountSecretKey,
       ITERATIONS,
     )
     return {
