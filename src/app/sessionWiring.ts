@@ -1,8 +1,10 @@
 import { watch } from 'vue'
 import type { Router } from 'vue-router'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
+import { connection } from '@/core/network/connection'
 import { onAuthMessage } from '@/core/platform/authChannel'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { authUseCases } from '@/features/auth/di'
 import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/guards/authGuard'
 
 /**
@@ -12,7 +14,10 @@ import { ensureSessionRestored, loginRoute } from '@/features/auth/presentation/
  *   server again, which now answers for the new account (locked);
  * - a token refresh that finds another account's cookie, before that message came, does the same;
  * - whenever the session stops being unlocked on a signed-in screen (expired, revoked, blocked,
- *   locked), the login screen takes over and comes back here afterwards.
+ *   locked), the login screen takes over and comes back here afterwards;
+ * - a session opened without the server asks for it once the connection is back;
+ * - what lets this device unlock without the server follows its answers: a confirmed session counts
+ *   the days anew, and one it ended takes that away.
  */
 export function wireSession(router: Router): () => void {
   const session = useSessionStore()
@@ -39,8 +44,30 @@ export function wireSession(router: Router): () => void {
     },
   )
 
+  const stopReconnecting = watch(connection, (state) => {
+    if (state !== 'online' || !session.offline) return
+    // A failure changes nothing: the next request asks again.
+    authUseCases.restoreSession().catch(() => undefined)
+  })
+  const stopRecording = watch(
+    () => session.accessToken,
+    (token) => {
+      if (token && session.user) authUseCases.recordContact(session.user)
+    },
+  )
+  const stopDropping = watch(
+    () => session.refused,
+    (refused) => {
+      if (refused) authUseCases.dropOfflineAccess()
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
   return () => {
     stopListening()
     stopWatching()
+    stopReconnecting()
+    stopRecording()
+    stopDropping()
   }
 }

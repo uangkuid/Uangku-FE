@@ -2,6 +2,9 @@ import { AuthFailure, type AuthError } from '../domain/model/AuthError'
 
 export const UNREACHABLE_NOTICE = "We couldn't reach Orata. Check your connection and try again."
 
+export const OFFLINE_EXPIRED_NOTICE =
+  "It's been over 30 days since this device last connected. Go online to sign in."
+
 /** Why a use case threw; anything that is not an `AuthFailure` is unexpected. */
 export function reasonOf(error: unknown): AuthError {
   return error instanceof AuthFailure ? error.error : { kind: 'unexpected' }
@@ -20,6 +23,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return usedRememberedKey
         ? 'Email, password or the Secret Key saved on this device is incorrect. If you changed your Secret Key, use another one.'
         : 'Email, password or Secret Key is incorrect.'
+    case 'wrongOffline':
+      return 'Password or Secret Key is incorrect. If you changed them on another device, use the old ones or go online first.'
     case 'accountDisabled':
       return error.message
     case 'rateLimited':

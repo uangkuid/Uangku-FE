@@ -9,7 +9,7 @@ import IconMail from '@/core/designsystem/icons/IconMail.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 
-const { email, secretKey, remember, held, save, print } = useEmergencyKit()
+const { email, secretKey, remember, offlineMode, held, save, print } = useEmergencyKit()
 </script>
 
 <template>
@@ -45,10 +45,12 @@ const { email, secretKey, remember, held, save, print } = useEmergencyKit()
         <div class="flex flex-col">
           <label class="-ml-2.5 flex items-center gap-1 text-body-medium">
             <OraCheckbox v-model="remember" aria-describedby="remember-note" />
-            Remember Secret Key on this device
+            {{ offlineMode ? 'Trust this device' : 'Remember Secret Key on this device' }}
           </label>
           <span id="remember-note" class="pl-7.5 text-body-small text-on-surface-variant">
-            Only on a device you own. You'll then unlock with just your password.
+            Only on a device you own. You'll then unlock with just your password{{
+              offlineMode ? ', even without a connection' : ''
+            }}.
           </span>
         </div>
       </template>

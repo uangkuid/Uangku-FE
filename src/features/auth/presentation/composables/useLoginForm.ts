@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { authUseCases } from '../../di'
 import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
@@ -20,11 +21,13 @@ export function useLoginForm() {
   const session = useSessionStore()
 
   const isLocked = computed(() => session.status === 'locked')
+  /** Unlocking without the server, which has not answered. */
+  const isOffline = computed(() => isLocked.value && session.offline)
   const step = ref<'email' | 'unlock'>(isLocked.value ? 'unlock' : 'email')
   const email = ref(isLocked.value ? (session.user?.email ?? '') : '')
   const password = ref('')
   const secretKey = ref('')
-  const remember = ref(false)
+  const remember = ref(isTrusted())
   const useAnotherKey = ref(false)
   const showPassword = ref(false)
   const triedContinue = ref(false)
@@ -37,6 +40,17 @@ export function useLoginForm() {
     () => step.value === 'unlock' && authUseCases.hasRememberedSecretKey(email.value),
   )
   const usesRememberedKey = computed(() => hasRememberedKey.value && !useAnotherKey.value)
+  /**
+   * The box that trusts this device. With a saved key it only shows while offline mode has not been
+   * agreed to here, as for a key saved before there was one.
+   */
+  const asksTrust = computed(
+    () => !usesRememberedKey.value || (offlineModeEnabled() && !isTrusted()),
+  )
+
+  function isTrusted() {
+    return email.value !== '' && authUseCases.isTrustedDevice(email.value)
+  }
 
   const emailError = computed(() => {
     if (!triedContinue.value || isEmailValid.value) return ''
@@ -68,7 +82,9 @@ export function useLoginForm() {
 
   function onContinue() {
     triedContinue.value = !isEmailValid.value
-    if (isEmailValid.value) step.value = 'unlock'
+    if (!isEmailValid.value) return
+    remember.value = isTrusted()
+    step.value = 'unlock'
   }
 
   /** Return to step 1 and drop the credentials typed in step 2. */
@@ -139,6 +155,9 @@ export function useLoginForm() {
     showPassword,
     busy,
     isLocked,
+    isOffline,
+    asksTrust,
+    offlineMode: offlineModeEnabled(),
     usesRememberedKey,
     emailError,
     passwordError,

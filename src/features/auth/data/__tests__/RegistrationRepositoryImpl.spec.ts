@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { keyring } from '@/core/crypto/keyring'
 import { envelope, headersOf, stubFetch } from '@/core/network/__tests__/fakeFetch'
+import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type { AuthError } from '../../domain/model/AuthError'
 import { AuthFailure } from '../../domain/model/AuthError'
+import { OfflineVault } from '../local/OfflineVault'
 import { RegistrationRepositoryImpl } from '../RegistrationRepositoryImpl'
 import { EMAIL_TAKEN, SIGN_UP_EXPIRED } from '../remote/mappers'
 
@@ -299,5 +301,24 @@ describe('keys', () => {
     await expect(
       failureOf(new RegistrationRepositoryImpl().prepareKeys(PASSWORD)),
     ).resolves.toEqual({ kind: 'unsupportedBrowser' })
+  })
+})
+
+describe('trustDevice', () => {
+  afterEach(() => localStorage.clear())
+
+  it.each([
+    [true, 'ready'],
+    [false, 'none'],
+  ])('when told %s, leaves the new account %s to unlock offline', async (trusted, state) => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    backend({ '/auth/register': [CREATED] })
+    const repository = new RegistrationRepositoryImpl()
+    await repository.prepareKeys(PASSWORD)
+    await repository.createAccount(ACCOUNT)
+
+    repository.trustDevice(trusted)
+
+    expect(new OfflineVault().access().state).toBe(state)
   })
 })

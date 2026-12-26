@@ -1,6 +1,7 @@
 import { onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { downloadFile, openFile } from '@/core/platform/files'
+import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { registrationUseCases } from '../../di'
 import {
   EMERGENCY_KIT_FILE,
@@ -80,5 +81,5 @@ export function useEmergencyKit() {
     return true
   })
 
-  return { email, secretKey, remember, held, save, print }
+  return { email, secretKey, remember, offlineMode: offlineModeEnabled(), held, save, print }
 }

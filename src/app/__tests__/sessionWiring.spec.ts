@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { reportAnswer, reportNoAnswer } from '@/core/network/connection'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { wireSession } from '../sessionWiring'
 
@@ -11,9 +12,19 @@ vi.mock('@/features/auth/presentation/guards/authGuard', () => ({
   loginRoute: () => ({ name: 'login' }),
 }))
 
+const useCases = vi.hoisted(() => ({
+  restoreSession: vi.fn<() => Promise<null>>(async () => null),
+  recordContact: vi.fn<(user: unknown) => void>(),
+  dropOfflineAccess: vi.fn<() => void>(),
+}))
+vi.mock('@/features/auth/di', () => ({ authUseCases: useCases }))
+
 const page = { template: '<div />' }
 let stop: () => void
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+})
 afterEach(() => stop())
 
 it('asks the server again when a refresh dropped the session, then shows the login', async () => {
@@ -39,4 +50,39 @@ it('asks the server again when a refresh dropped the session, then shows the log
 
   expect(ensureSessionRestored).toHaveBeenCalledTimes(1)
   expect(router.currentRoute.value.name).toBe('login')
+})
+
+it('asks for a session that was opened without the server, and follows its answer', async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', name: 'home', component: page, meta: { public: true } }],
+  })
+  await router.push('/')
+  const session = useSessionStore()
+  const user = {
+    id: 'a',
+    name: 'A',
+    email: 'a@email.com',
+    avatar: null,
+    isPinEnabled: false,
+    family: null,
+  }
+  reportNoAnswer()
+  stop = wireSession(router)
+  session.unlock(user)
+  expect(useCases.restoreSession).not.toHaveBeenCalled()
+
+  reportAnswer()
+  await flushPromises()
+  expect(useCases.restoreSession).toHaveBeenCalledOnce()
+
+  session.setAccessToken('token')
+  await flushPromises()
+  expect(useCases.recordContact).toHaveBeenCalledWith(user)
+
+  // Signing out by oneself is not the server ending it.
+  session.clear()
+  expect(useCases.dropOfflineAccess).not.toHaveBeenCalled()
+  session.clear(null, true)
+  expect(useCases.dropOfflineAccess).toHaveBeenCalledOnce()
 })

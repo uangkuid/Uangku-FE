@@ -68,15 +68,19 @@ export function discardRegistrationUseCase(registration: RegistrationRepository)
 export interface FinishRegistrationInput {
   email: string
   secretKey: string
-  /** Keep the new Secret Key on this device. */
+  /** Trust this device: keep the new Secret Key, and let it unlock without a connection. */
   remember: boolean
 }
 
 /** The last step, once the user has their Emergency Kit: keep the Secret Key here or not. */
-export function finishRegistrationUseCase(secretKeys: SecretKeyRepository) {
+export function finishRegistrationUseCase(
+  secretKeys: SecretKeyRepository,
+  registration: Pick<RegistrationRepository, 'trustDevice'>,
+) {
   return async ({ email, secretKey, remember }: FinishRegistrationInput): Promise<void> => {
     const address = normalizeEmail(email)
     if (remember) await secretKeys.remember(address, secretKey)
     else await secretKeys.forget(address)
+    registration.trustDevice(remember)
   }
 }

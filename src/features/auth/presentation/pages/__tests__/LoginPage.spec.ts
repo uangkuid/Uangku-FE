@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../../domain/model/AuthError'
 import LoginPage from '../LoginPage.vue'
@@ -22,6 +23,7 @@ const useCases = vi.hoisted(() => ({
   signIn: vi.fn<(input: unknown) => Promise<unknown>>(async () => ({})),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
+  isTrustedDevice: vi.fn<(email: string) => boolean>(() => false),
 }))
 vi.mock('@/features/auth/di', () => ({ authUseCases: useCases }))
 
@@ -32,6 +34,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks()
   useCases.hasRememberedSecretKey.mockReturnValue(false)
+  useCases.isTrustedDevice.mockReturnValue(false)
+  localStorage.clear()
   route.query = {}
 })
 
@@ -187,6 +191,46 @@ describe('LoginPage', () => {
 
     expect(useCases.signOut).toHaveBeenCalled()
     expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('')
+  })
+
+  it('asks to trust the device in offline mode, also when its key was saved before', async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    const wrapper = await goToUnlockStep()
+
+    expect(wrapper.get('label:has(input[type="checkbox"])').text()).toBe('Trust this device')
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await signIn(wrapper, '')
+
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: null, remember: true }),
+    )
+  })
+
+  it('does not ask again on a trusted device, and keeps the tick for another key', async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    useCases.isTrustedDevice.mockReturnValue(true)
+    const wrapper = await goToUnlockStep()
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+
+    const another = wrapper.findAll('button').find((button) => button.text() === 'Use another')!
+    await another.trigger('click')
+
+    expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true)
+  })
+
+  it('says when it unlocks without a connection', () => {
+    useSessionStore().lock({
+      id: 'u1',
+      name: 'Budi',
+      email: 'budi@uangku.id',
+      avatar: null,
+      isPinEnabled: false,
+      family: null,
+    })
+
+    expect(mountLogin().text()).toContain('unlock Orata on this device without a connection')
   })
 
   it('shows why the last session ended', () => {

@@ -28,6 +28,9 @@ const {
   showPassword,
   busy,
   isLocked,
+  isOffline,
+  asksTrust,
+  offlineMode,
   usesRememberedKey,
   emailError,
   passwordError,
@@ -102,7 +105,10 @@ const {
         Unlock your data
       </h1>
       <p class="text-body-large text-on-surface-variant">
-        <template v-if="isLocked">
+        <template v-if="isOffline">
+          You can unlock Orata on this device without a connection.
+        </template>
+        <template v-else-if="isLocked">
           You're still signed in, but your data stays locked after the page reloads.
         </template>
         Enter your password and secret key. Both stay on this device and are never sent to us.
@@ -165,26 +171,38 @@ const {
         <span class="flex-1">Secret Key saved on this device</span>
         <OraButton variant="text" @click="useAnotherKey = true">Use another</OraButton>
       </div>
-      <template v-else>
-        <OraTextField
-          id="secret-key"
-          v-model="secretKey"
-          label="Secret Key"
-          type="text"
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-          placeholder="UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
-          required
-          :error="secretKeyError"
-        >
-          <template #icon><IconKey /></template>
-        </OraTextField>
-        <label class="-my-2 -ml-2.5 flex items-center gap-1 text-body-medium">
-          <OraCheckbox v-model="remember" />
-          Remember Secret Key on this device
+      <OraTextField
+        v-else
+        id="secret-key"
+        v-model="secretKey"
+        label="Secret Key"
+        type="text"
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        placeholder="UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
+        required
+        :error="secretKeyError"
+      >
+        <template #icon><IconKey /></template>
+      </OraTextField>
+      <div v-if="asksTrust" class="-my-2 flex flex-col">
+        <label class="-ml-2.5 flex items-center gap-1 text-body-medium">
+          <OraCheckbox
+            v-model="remember"
+            :aria-describedby="offlineMode ? 'trust-note' : undefined"
+          />
+          {{ offlineMode ? 'Trust this device' : 'Remember Secret Key on this device' }}
         </label>
-      </template>
+        <span
+          v-if="offlineMode"
+          id="trust-note"
+          class="pl-7.5 text-body-small text-on-surface-variant"
+        >
+          Only on a device you own. It remembers your Secret Key, and your password then unlocks
+          Orata even without a connection.
+        </span>
+      </div>
 
       <OraBusyStatus v-if="busy">Unlocking your data…</OraBusyStatus>
       <OraButton v-else type="submit" size="m">Sign in</OraButton>

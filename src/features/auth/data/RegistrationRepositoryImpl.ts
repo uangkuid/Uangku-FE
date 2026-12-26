@@ -12,6 +12,7 @@ import type {
   NewAccount,
   RegistrationRepository,
 } from '../domain/RegistrationRepository'
+import { OfflineVault, type VaultKeys } from './local/OfflineVault'
 import { authApi } from './remote/authApi'
 import type { RegisterDto, RegisterRequestDto } from './remote/dto'
 import { EMAIL_TAKEN, SIGN_UP_EXPIRED, toAuthError, toRegistrationError } from './remote/mappers'
@@ -19,10 +20,14 @@ import { EMAIL_TAKEN, SIGN_UP_EXPIRED, toAuthError, toRegistrationError } from '
 export class RegistrationRepositoryImpl implements RegistrationRepository {
   /** The keys of the account being created. They hold secrets, so they never leave this object. */
   private keys: RegistrationResult | null = null
+  /** The account just made, for `trustDevice`. Nothing in it is secret. */
+  private made: { user: User; keys: VaultKeys } | null = null
   /** A create request got no answer, so the account may exist already. */
   private unanswered = false
   /** Bumped by `discard`, so that a key generation it overtook is thrown away. */
   private generation = 0
+
+  constructor(private readonly offline = new OfflineVault()) {}
 
   async reserveEmail(email: string): Promise<CodeTicket | null> {
     try {
@@ -116,6 +121,17 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       }
       const session = useSessionStore()
       keyring.set(keys.session, user.id)
+      this.made = {
+        user,
+        keys: {
+          salt: keys.saltBase64,
+          iterations: keys.iterations,
+          publicKey: keys.publicKeyBase64,
+          wrappedPrivateKey: keys.wrappedPrivateKeyBase64,
+          signPublicKey: keys.signPublicKeyBase64,
+          wrappedSignPrivateKey: keys.wrappedSignPrivateKeyBase64,
+        },
+      }
       // The keyring owns the session now.
       this.keys = null
       session.setAccessToken(created.token)
@@ -123,6 +139,15 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       broadcastAuth({ type: 'login', userId: user.id })
       return user
     })
+  }
+
+  trustDevice(trusted: boolean): void {
+    const made = this.made
+    this.made = null
+    // Another account may have signed in since, from another tab.
+    if (!made || useSessionStore().user?.id !== made.user.id) return
+    if (trusted) this.offline.trust(made.user, made.keys)
+    else this.offline.distrust(made.user)
   }
 
   discard(): void {

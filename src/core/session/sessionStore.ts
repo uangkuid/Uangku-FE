@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { keyring } from '@/core/crypto/keyring'
 import type { User } from '@/core/model'
@@ -7,7 +7,8 @@ import type { User } from '@/core/model'
  * - `unknown`: the app has not asked the server yet (first navigation after a load).
  * - `signedOut`: no session; show the login screen.
  * - `locked`: the server session is alive (refresh worked) but the keys are not in memory, as after
- *   a reload: the user must enter their password again to read their data.
+ *   a reload: the user must enter their password again to read their data. Or the server did not
+ *   answer and this device may unlock without it (`offline`).
  * - `unlocked`: signed in with the keys in memory.
  */
 export type SessionStatus = 'unknown' | 'signedOut' | 'locked' | 'unlocked'
@@ -24,18 +25,25 @@ export const useSessionStore = defineStore('session', () => {
   /** Why the session ended, shown on the login screen. */
   const notice = ref<string | null>(null)
 
+  /** The server ended the session (expired, revoked, blocked), rather than the user or this tab. */
+  const refused = ref(false)
+  /** There is a user but no access token: the server has not confirmed the session since the load. */
+  const offline = computed(() => user.value !== null && accessToken.value === null)
+
   function setAccessToken(token: string) {
     accessToken.value = token
   }
 
   function lock(profile: User) {
     user.value = profile
+    refused.value = false
     status.value = 'locked'
   }
 
   function unlock(profile: User) {
     user.value = profile
     notice.value = null
+    refused.value = false
     status.value = 'unlocked'
   }
 
@@ -61,11 +69,12 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /** Ends the session in this tab: drops the token, the profile and the keys. */
-  function clear(reason: string | null = null) {
+  function clear(reason: string | null = null, byServer = false) {
     keyring.clear()
     accessToken.value = null
     user.value = null
     notice.value = reason
+    refused.value = byServer
     status.value = 'signedOut'
   }
 
@@ -80,6 +89,8 @@ export const useSessionStore = defineStore('session', () => {
     accessToken,
     user,
     notice,
+    refused,
+    offline,
     setAccessToken,
     lock,
     unlock,
