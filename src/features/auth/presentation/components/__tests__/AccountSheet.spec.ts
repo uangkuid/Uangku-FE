@@ -87,6 +87,20 @@ const logoutButton = (wrapper: VueWrapper) =>
   wrapper.findAll('button').find((button) => button.text() === 'Logout')!
 
 describe('AccountSheet', () => {
+  it('switches this device to the dark theme', async () => {
+    const wrapper = mountSheet()
+    const label = wrapper.findAll('span[id]').find((span) => span.text() === 'Dark Mode')!
+    const toggle = wrapper.get(`[role="switch"][aria-labelledby="${label.attributes('id')}"]`)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('uangku.theme')).toBe('dark')
+    localStorage.clear()
+  })
+
   it('shows who is signed in', () => {
     const wrapper = mountSheet()
 
@@ -113,6 +127,7 @@ describe('AccountSheet', () => {
       'Secret Key',
       'Personal Settings',
       'Date Settings',
+      'Dark Mode',
       'Require PIN',
       'Change Password',
       'Change Secret Key',
@@ -120,7 +135,8 @@ describe('AccountSheet', () => {
     ]) {
       expect(wrapper.text()).toContain(label)
     }
-    expect(wrapper.get('[role="switch"]').attributes('disabled')).toBeDefined()
+    // Dark Mode, then Require PIN, which cannot be changed yet.
+    expect(wrapper.findAll('[role="switch"]')[1]!.attributes('disabled')).toBeDefined()
 
     await wrapper.get('a[href="#"]').trigger('click')
     expect(signOut).not.toHaveBeenCalled()
