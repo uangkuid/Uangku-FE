@@ -17,6 +17,12 @@ export interface SavedTransaction {
 /** A transfer's outcome in each of its wallets. */
 export type SavedTransfer = Record<TransferDirection, SavedTransaction>
 
+/**
+ * Awaited right before a request that can store something is sent, each time; when it rejects, nothing
+ * is sent.
+ */
+export type BeforeSend = () => Promise<void>
+
 /** Writes seal to the family's key when the wallet is a family's. They fail with `TransactionError` or the request's own error. */
 export interface TransactionRepository {
   /** What the user recorded in personal wallets from `from` to `to`, both days included, the latest first. */
@@ -27,7 +33,7 @@ export interface TransactionRepository {
    */
   getFamilyTransactions(familyId: string, from: string, to: string): Promise<UserTransaction[]>
 
-  record(draft: TransactionDraft): Promise<SavedTransaction>
+  record(draft: TransactionDraft, beforeSend?: BeforeSend): Promise<SavedTransaction>
 
   update(stored: UserTransaction, changes: TransactionChanges): Promise<SavedTransaction>
 
@@ -35,7 +41,7 @@ export interface TransactionRepository {
   remove(stored: UserTransaction): Promise<number>
 
   /** Both wallets change, or neither does. The same goes for a change and a deletion. */
-  recordTransfer(draft: TransferDraft): Promise<SavedTransfer>
+  recordTransfer(draft: TransferDraft, beforeSend?: BeforeSend): Promise<SavedTransfer>
 
   updateTransfer(stored: Transfer, changes: TransferChanges): Promise<SavedTransfer>
 

@@ -1,0 +1,354 @@
+import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { defineStore } from 'pinia'
+import { offlineCache } from '@/core/cache/OfflineCache'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
+import { ApiError } from '@/core/network/ApiError'
+import { withOutboxLock } from '@/core/platform/outboxLock'
+import { useSessionStore } from '@/core/session/sessionStore'
+import type {
+  QueuedDraft,
+  QueuedTransaction,
+  QueueFailure,
+} from '../../domain/model/QueuedTransaction'
+import { TransactionError } from '../../domain/TransactionError'
+import type { BeforeSend } from '../../domain/TransactionRepository'
+import { outboxRepository } from '../../outboxDi'
+
+/** How long the form waits for the backend before it leaves the rest to the queue. */
+export const SEND_WAIT_MS = 5_000
+/** The wait after a try that got nowhere; it doubles up to the longest one. */
+export const RETRY_MS = 5_000
+const LONGEST_RETRY_MS = 5 * 60_000
+
+/** What sends the queue: the `transactions` store, whose lists and balances follow what was sent. */
+export interface OutboxSender {
+  /** Stores one, and shows it as stored. `beforeSend` as in `TransactionRepository`. */
+  send(content: QueuedDraft, beforeSend: BeforeSend): Promise<void>
+  /** Asks the backend whether it has one. */
+  isStored(content: QueuedDraft): Promise<boolean>
+  /** Reads again what changed in these wallets without an answer here. Never rejects. */
+  reread(walletIds: string[]): Promise<void>
+}
+
+type Outcome =
+  | { state: 'sent' | 'failed' | 'changed' }
+  /** Nothing is decided; `stop` when the others need not be tried now either. */
+  | { state: 'later'; stop: boolean; wait?: number }
+
+/** It is not what was about to be sent any more: another version, or gone. */
+class VersionChanged extends Error {}
+
+/**
+ * What the user recorded on this device and the backend has not confirmed, and the one place that sends
+ * it (`docs/offline-mode-plan.md` §5.4). It is kept first and sent then, one after the other and by one
+ * tab at a time: when the user is unlocked and the backend can be reached. Only while this tab is open:
+ * the keys are nowhere else.
+ */
+export const useOutboxStore = defineStore('outbox', () => {
+  const session = useSessionStore()
+  const copies = useSavedCopiesStore()
+
+  /** All of them, the oldest first. */
+  const rows = shallowRef<QueuedTransaction[]>([])
+  /** The form is still open for these: they become `entries` only when it stops waiting. */
+  const inForm = reactive(new Set<string>())
+  const entries = computed(() => rows.value.filter(({ id }) => !inForm.has(id)))
+  const syncing = ref(false)
+  let sender: OutboxSender | null = null
+  let running: Promise<void> | null = null
+  let again = false
+  let reads = 0
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let retryWait = RETRY_MS
+  /** The form is waiting for these. */
+  const waiting = new Map<
+    string,
+    { resolve: (state: 'sent' | 'queued') => void; reject: (error: unknown) => void }
+  >()
+
+  const userId = computed(() => (session.status === 'unlocked' ? session.user?.id : undefined))
+  const failed = computed(() => entries.value.filter(({ state }) => state === 'failed'))
+  const isPending = ({ state, content }: QueuedTransaction) => state === 'pending' && !!content
+  const pending = computed(() => entries.value.filter(isPending))
+  /** Those that no longer open: the keys they were sealed with are gone. */
+  const unreadable = computed(() => entries.value.filter(({ content }) => !content))
+
+  // They were opened with one user's keys: another account, or none, starts empty.
+  watch(
+    userId,
+    (now) => {
+      reads++
+      rows.value = []
+      clearTimeout(retryTimer)
+      retryWait = RETRY_MS
+      for (const { resolve } of waiting.values()) resolve('queued')
+      waiting.clear()
+      if (now) void refresh().then(sync)
+      else outboxRepository.forget()
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  watch(
+    () => copies.reachable,
+    (now) => {
+      retryWait = RETRY_MS
+      if (now) void sync()
+    },
+  )
+  onScopeDispose(outboxRepository.onChange(() => void followOtherTab()))
+
+  function connect(next: OutboxSender) {
+    sender = next
+  }
+
+  /** Whether this device may keep what the current user records: they trust it. */
+  function canKeep(): boolean {
+    return session.status === 'unlocked' && offlineCache.available
+  }
+
+  function find(id: string) {
+    return rows.value.find((entry) => entry.id === id)
+  }
+
+  /** Reads the queue again. What is shown stays when that fails. */
+  async function refresh(): Promise<void> {
+    if (!userId.value) return
+    const turn = ++reads
+    try {
+      const found = await outboxRepository.list()
+      if (turn === reads) rows.value = found
+    } catch {
+      // The device refuses, or the keys went.
+    }
+  }
+
+  /** Another tab may have sent some: those are the backend's now, and not yet in this tab's lists. */
+  async function followOtherTab(): Promise<void> {
+    const before = rows.value
+    await refresh()
+    const gone = before.filter(({ id }) => !find(id))
+    const wallets = [...new Set(gone.flatMap(({ content }) => walletsOf(content)))]
+    if (wallets.length && copies.reachable) await sender?.reread(wallets)
+  }
+
+  /**
+   * Keeps what the user recorded, then sends it when it can. `queued`: the backend has not confirmed it
+   * yet, which also goes for a slow answer. Rejects when nothing was recorded: this device could not
+   * keep it (`notKept`), or the backend refused it at once.
+   */
+  async function add(content: QueuedDraft): Promise<'sent' | 'queued'> {
+    const { id } = content.draft
+    let timer: ReturnType<typeof setTimeout> | undefined
+    inForm.add(id)
+    try {
+      await outboxRepository.add(content).catch(() => {
+        throw new TransactionError('notKept')
+      })
+      await refresh()
+      if (!copies.reachable) return 'queued'
+      return await new Promise<'sent' | 'queued'>((resolve, reject) => {
+        waiting.set(id, { resolve, reject })
+        timer = setTimeout(() => resolve('queued'), SEND_WAIT_MS)
+        void sync()
+      })
+    } finally {
+      clearTimeout(timer)
+      waiting.delete(id)
+      inForm.delete(id)
+    }
+  }
+
+  /** Changes one that has not been sent. */
+  async function edit(id: string, content: QueuedDraft): Promise<void> {
+    const changed = await outboxRepository.edit(id, content)
+    await refresh()
+    if (!changed) throw new TransactionError('syncing')
+    void sync()
+  }
+
+  /** Drops one that has not been sent. */
+  async function remove(id: string): Promise<void> {
+    const removed = await outboxRepository.remove(id)
+    await refresh()
+    if (!removed) throw new TransactionError('syncing')
+  }
+
+  /** Sends failed ones as they are: the one named, or all of them. */
+  async function retry(id?: string): Promise<void> {
+    const wanted = id
+      ? [id]
+      : failed.value.filter(({ content }) => content).map((entry) => entry.id)
+    await Promise.all(wanted.map((each) => outboxRepository.retry(each).catch(() => undefined)))
+    await refresh()
+    retryWait = RETRY_MS
+    await sync()
+  }
+
+  /** Drops everything of a user who signs out and chose to lose it. */
+  async function clear(of: string): Promise<void> {
+    await outboxRepository.clear(of)
+    if (userId.value === of) await refresh()
+  }
+
+  /** Sends what there is to send. One run at a time; what comes in meanwhile gets another. */
+  function sync(): Promise<void> {
+    if (running) {
+      again = true
+      return running
+    }
+    if (!userId.value || !sender || !copies.reachable || !rows.value.some(isPending)) {
+      return Promise.resolve()
+    }
+    clearTimeout(retryTimer)
+    syncing.value = true
+    running = (async () => {
+      let wait: number | null
+      do {
+        again = false
+        wait = await run(userId.value).catch(() => 0)
+      } while (again && wait === null && userId.value)
+      if (wait !== null) retryLater(wait)
+    })().finally(() => {
+      running = null
+      syncing.value = false
+      for (const { resolve } of waiting.values()) resolve('queued')
+    })
+    return running
+  }
+
+  function retryLater(seconds: number) {
+    if (!userId.value) return
+    retryTimer = setTimeout(() => void sync(), Math.max(seconds * 1000, retryWait))
+    retryWait = Math.min(retryWait * 2, LONGEST_RETRY_MS)
+  }
+
+  /** Returns null when all of them are decided, or else how many seconds the backend asked to wait. */
+  async function run(user: string | undefined): Promise<number | null> {
+    if (!user) return null
+    return withOutboxLock(user, async () => {
+      await refresh()
+      let wait: number | null = null
+      for (const { id } of rows.value.filter(isPending)) {
+        if (userId.value !== user) return null
+        const entry = find(id)
+        if (entry?.state !== 'pending' || !entry.content) continue
+        const outcome = await attempt(entry, entry.content, user)
+        await refresh()
+        if (outcome.state === 'sent') {
+          retryWait = RETRY_MS
+          waiting.get(id)?.resolve('sent')
+        } else if (outcome.state === 'changed') {
+          again = true
+        } else if (outcome.state === 'later') {
+          waiting.get(id)?.resolve('queued')
+          wait = Math.max(wait ?? 0, outcome.wait ?? 0)
+          if (outcome.stop) break
+        }
+      }
+      return wait
+    })
+  }
+
+  async function attempt(
+    entry: QueuedTransaction,
+    content: QueuedDraft,
+    user: string,
+  ): Promise<Outcome> {
+    let sent = false
+    try {
+      await sender!.send(content, async () => {
+        if (!(await outboxRepository.claim(entry))) throw new VersionChanged()
+        sent = true
+      })
+    } catch (error) {
+      if (error instanceof VersionChanged) return { state: 'changed' }
+      // The session ended, or the keys changed: whatever failed, it is no answer to this.
+      if (userId.value !== user) return { state: 'later', stop: true }
+      if (error instanceof TransactionError && error.reason === 'alreadySaved') {
+        return confirmed(entry.id, content)
+      }
+      const later = laterOf(error)
+      if (later) {
+        // The backend said no to the balance it was built on, so it certainly has nothing of it.
+        const refused = error instanceof TransactionError
+        if (sent && refused && !entry.attempted) await outboxRepository.release(entry.id)
+        return later
+      }
+      // Not an answer of the backend, which may well have it: the next try finds out.
+      if (sent && !(error instanceof ApiError || error instanceof TransactionError)) {
+        return { state: 'later', stop: false }
+      }
+      // An earlier try may have got through all the same, and then it is no failure.
+      if (entry.attempted) {
+        try {
+          if (await sender!.isStored(content)) return await confirmed(entry.id, content)
+        } catch (unanswered) {
+          return laterOf(unanswered) ?? { state: 'later', stop: false }
+        }
+      }
+      return refuse(entry.id, error)
+    }
+    // Outside the `try`: the backend has it, so failing here is no refusal. The next try finds it there.
+    await outboxRepository.settle(entry.id)
+    return { state: 'sent' }
+  }
+
+  /** The backend has it, although this device missed the answer. */
+  async function confirmed(id: string, content: QueuedDraft): Promise<Outcome> {
+    await sender!.reread(walletsOf(content))
+    await outboxRepository.settle(id)
+    return { state: 'sent' }
+  }
+
+  async function refuse(id: string, error: unknown): Promise<Outcome> {
+    await outboxRepository.release(id, failureOf(error))
+    // The form is still open and says why; the draft is there, so nothing is to be kept here.
+    const form = waiting.get(id)
+    if (form && (await outboxRepository.remove(id))) form.reject(error)
+    return { state: 'failed' }
+  }
+
+  return {
+    entries,
+    failed,
+    pending,
+    unreadable,
+    syncing,
+    connect,
+    canKeep,
+    find,
+    refresh,
+    add,
+    edit,
+    remove,
+    retry,
+    clear,
+    sync,
+  }
+})
+
+/** The wallets that something in the queue changes. */
+export function walletsOf(content: QueuedDraft | null): string[] {
+  if (!content) return []
+  const { draft } = content
+  return 'walletId' in draft ? [draft.walletId] : [draft.out.walletId, draft.in.walletId]
+}
+
+/** Null for an answer that trying again will not change. */
+function laterOf(error: unknown): Extract<Outcome, { state: 'later' }> | null {
+  if (error instanceof TransactionError) {
+    return error.reason === 'busy' ? { state: 'later', stop: false } : null
+  }
+  if (!(error instanceof ApiError)) return null
+  const { status, retryAfter } = error
+  // No connection, no session, or too many requests: the others would fare no better.
+  if ([0, 401, 429].includes(status)) {
+    return { state: 'later', stop: true, wait: retryAfter ?? undefined }
+  }
+  return status >= 500 || status === 408 ? { state: 'later', stop: false } : null
+}
+
+function failureOf(error: unknown): QueueFailure {
+  if (error instanceof TransactionError && error.reason === 'tooLarge') return 'tooLarge'
+  return error instanceof ApiError ? 'refused' : 'unknown'
+}

@@ -29,6 +29,7 @@ import {
 } from '../domain/model/UserTransaction'
 import { TransactionError } from '../domain/TransactionError'
 import type {
+  BeforeSend,
   SavedTransaction,
   SavedTransfer,
   TransactionRepository,
@@ -150,7 +151,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     }
   }
 
-  async record(draft: TransactionDraft): Promise<SavedTransaction> {
+  async record(draft: TransactionDraft, beforeSend?: BeforeSend): Promise<SavedTransaction> {
     const owner = this.owner()
     const { id, walletId } = draft
     const delta = signed(draft.type, draft.amount)
@@ -160,6 +161,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
       delta,
       async (body, to) => {
         const envelopes = await this.sealFields(owner, to, id, walletId, 1, draft)
+        await beforeSend?.()
         checkOwner(owner)
         try {
           await transactionApi.create({
@@ -254,7 +256,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     return balance
   }
 
-  async recordTransfer(draft: TransferDraft): Promise<SavedTransfer> {
+  async recordTransfer(draft: TransferDraft, beforeSend?: BeforeSend): Promise<SavedTransfer> {
     const owner = this.owner()
     const { id, amount, date } = draft
     const moves = {
@@ -269,6 +271,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         return { transaction_id: transactionId, wallet: walletId, ...envelopes, ...body }
       }
       const sides = await bothSides(side)
+      await beforeSend?.()
       checkOwner(owner)
       try {
         await transactionApi.createTransfer({

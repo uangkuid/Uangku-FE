@@ -19,6 +19,7 @@ import {
   rowNotes,
   type TransactionEntry,
 } from '@/features/transaction/presentation/transactionEntry'
+import UnsyncedTag from '@/features/transaction/presentation/components/UnsyncedTag.vue'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 
 defineProps<{
@@ -97,6 +98,7 @@ const transactionForm = useTransactionFormStore()
           </span>
           <OraTag>{{ transaction.wallet }}</OraTag>
           <FamilyIcon v-if="transaction.family" />
+          <UnsyncedTag v-if="transaction.unsynced" :state="transaction.unsynced" />
         </template>
         <template #trailing>
           <span

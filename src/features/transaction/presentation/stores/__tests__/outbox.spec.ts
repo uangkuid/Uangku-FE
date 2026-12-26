@@ -1,0 +1,419 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
+import { ApiError } from '@/core/network/ApiError'
+import { reportAnswer, reportDevice } from '@/core/network/connection'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { user } from '@/features/category/__tests__/fixtures'
+import { userTransaction } from '@/features/transaction/__tests__/fixtures'
+import {
+  fakeOwnEnvelopes,
+  type MemoryOutboxStore,
+} from '@/features/transaction/__tests__/memoryOutboxStore'
+import {
+  recordedTransfer,
+  type TransactionDraft,
+  type TransferDraft,
+  type UserTransaction,
+} from '@/features/transaction/domain/model/UserTransaction'
+import { TransactionError } from '@/features/transaction/domain/TransactionError'
+import type {
+  BeforeSend,
+  SavedTransaction,
+  SavedTransfer,
+} from '@/features/transaction/domain/TransactionRepository'
+import { WALLETS } from '@/features/wallet/__tests__/fixtures'
+import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
+import { RETRY_MS, SEND_WAIT_MS, useOutboxStore } from '../outbox'
+import { useTransactionsStore } from '../transactions'
+
+const envelopes = vi.hoisted(() => ({}) as ReturnType<typeof fakeOwnEnvelopes>)
+vi.mock('@/core/crypto/ownEnvelopes', () => envelopes)
+vi.mock('@uangku/core-crypto', () => ({
+  EnvelopeContextInput: class {
+    fields: unknown[]
+    constructor(...fields: unknown[]) {
+      this.fields = fields
+    }
+  },
+}))
+vi.mock('@/core/cache/OfflineCache', async () => {
+  const { fakeOfflineCache } = await import('@/core/cache/__tests__/fakeOfflineCache')
+  return { offlineCache: fakeOfflineCache() }
+})
+const device = vi.hoisted(() => ({}) as { store: MemoryOutboxStore })
+vi.mock('@/features/transaction/outboxDi', async () => {
+  const { MemoryOutboxStore: Store } =
+    await import('@/features/transaction/__tests__/memoryOutboxStore')
+  const { OutboxRepositoryImpl } = await import('@/features/transaction/data/OutboxRepositoryImpl')
+  device.store = new Store()
+  return { outboxRepository: new OutboxRepositoryImpl(device.store) }
+})
+
+/** What the backend has: `post` decides what becomes of a request that reaches it. */
+const backend = {
+  cash: 0,
+  stored: new Map<string, UserTransaction>(),
+  post: async () => {},
+  /** Of the read before the request. */
+  readBalance: async () => {},
+}
+const uc = vi.hoisted(() => ({
+  getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
+  record: vi.fn<(draft: TransactionDraft, before?: BeforeSend) => Promise<SavedTransaction>>(),
+  recordTransfer: vi.fn<(draft: TransferDraft, before?: BeforeSend) => Promise<SavedTransfer>>(),
+  remove: vi.fn<() => Promise<number>>(),
+}))
+vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
+vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
+vi.mock('@/features/wallet/di', () => ({
+  walletUseCases: {
+    getWallets: async () =>
+      WALLETS.filter((wallet) => !wallet.family).map((wallet) =>
+        wallet.id === 'w-cash' ? { ...wallet, balance: backend.cash } : { ...wallet },
+      ),
+    readBalance: async () => backend.cash,
+  },
+}))
+vi.mock('@/features/family/di', () => ({}))
+
+const draft = (id: string, amount = 10_000): TransactionDraft => ({
+  id,
+  walletId: 'w-cash',
+  type: 'expense',
+  typeId: 'type-expense',
+  categoryId: 'expense-food',
+  categoryName: 'Food',
+  subCategory: null,
+  amount,
+  notes: ' Warteg ',
+  date: '2025-01-05',
+})
+const transferDraft: TransferDraft = {
+  id: 'move',
+  out: { transactionId: 'move-out', walletId: 'w-cash' },
+  in: { transactionId: 'move-in', walletId: 'w-permata' },
+  amount: 100_000,
+  notes: '',
+  date: '2025-01-05',
+}
+const START = 1_000_000
+const cash = () => useWalletsStore().find('w-cash')!.balance
+const shown = () => useTransactionsStore().entries.map(({ id, unsynced }) => [id, unsynced])
+const row = (id = 't1') => device.store.rows.get(`u1/${id}`)
+
+let pinia: Pinia
+/** The app opens again on this device: only what was kept is left. */
+async function open() {
+  if (pinia) disposePinia(pinia)
+  pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().unlock({ ...user('orata'), id: 'u1' })
+  useSessionStore().setAccessToken('token')
+  envelopes.state.userId = useSessionStore().user!.id
+  useTransactionsStore()
+  await useWalletsStore().load()
+  await flushPromises()
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout'],
+    now: new Date(2025, 0, 5, 12),
+  })
+  localStorage.clear()
+  Object.assign(envelopes, fakeOwnEnvelopes())
+  device.store?.rows.clear()
+  if (device.store) device.store.full = false
+  Object.assign(backend, {
+    cash: START,
+    stored: new Map(),
+    post: async () => {},
+    readBalance: async () => {},
+  })
+  uc.getTransactions.mockReset().mockImplementation(async () => [...backend.stored.values()])
+  uc.record.mockReset().mockImplementation(async ({ typeId: _typeId, ...fields }, before) => {
+    if (backend.stored.has(fields.id)) throw new TransactionError('alreadySaved')
+    await backend.readBalance()
+    await before?.()
+    const transaction = { ...userTransaction(fields.id), ...fields }
+    const save = () => {
+      backend.stored.set(fields.id, transaction)
+      backend.cash -= fields.amount
+    }
+    try {
+      await backend.post()
+    } catch (error) {
+      // The answer was lost, not the request.
+      if (error instanceof Error && error.message === 'lost') {
+        save()
+        throw new ApiError(0, 'offline')
+      }
+      throw error
+    }
+    save()
+    return { transaction, balance: backend.cash }
+  })
+  uc.recordTransfer.mockReset().mockImplementation(async (moved, before) => {
+    await before?.()
+    backend.cash -= moved.amount
+    const sides = recordedTransfer(moved, { out: false, in: false }, 'u1')
+    return {
+      out: { transaction: sides.out, balance: backend.cash },
+      in: { transaction: sides.in, balance: moved.amount },
+    }
+  })
+  uc.remove.mockReset().mockImplementation(async () => backend.cash)
+  reportAnswer()
+  await open()
+})
+afterEach(() => {
+  reportAnswer()
+  vi.useRealTimers()
+})
+
+describe('what is recorded without a connection', () => {
+  it('shows with its label, counts in the balance, survives a reload and is stored once', async () => {
+    reportDevice(false)
+    const recorded = await useTransactionsStore().record(draft('t1'))
+    expect(recorded).toMatchObject({ id: 't1', unsynced: 'pending', notes: 'Warteg' })
+    expect(uc.record).not.toHaveBeenCalled()
+    expect(shown()).toEqual([['t1', 'pending']])
+    expect([cash(), useWalletsStore().unsyncedCount]).toEqual([START - 10_000, 1])
+
+    await open()
+    expect(shown()).toEqual([['t1', 'pending']])
+    expect(cash()).toBe(START - 10_000)
+
+    reportAnswer()
+    await flushPromises()
+    expect(uc.record).toHaveBeenCalledOnce()
+    expect(shown()).toEqual([['t1', undefined]])
+    expect([cash(), backend.cash]).toEqual([START - 10_000, START - 10_000])
+    expect(useWalletsStore().unsyncedCount).toBe(0)
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  it('goes in the order it was recorded, transfers too', async () => {
+    reportDevice(false)
+    const store = useTransactionsStore()
+    await store.record(draft('t1'))
+    vi.setSystemTime(new Date(2025, 0, 5, 13))
+    await store.recordTransfer(transferDraft)
+    expect(cash()).toBe(START - 110_000)
+    expect(store.getTransfer('move-in')?.out).toMatchObject({ id: 'move-out' })
+    expect(useOutboxStore().entries).toHaveLength(2)
+
+    reportAnswer()
+    await flushPromises()
+    expect(uc.record.mock.invocationCallOrder[0]).toBeLessThan(
+      uc.recordTransfer.mock.invocationCallOrder[0]!,
+    )
+    expect(cash()).toBe(backend.cash)
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  it('can be changed, moved to another wallet, or dropped', async () => {
+    reportDevice(false)
+    const store = useTransactionsStore()
+    await store.record(draft('t1'))
+    const { amount: _amount, ...same } = draft('t1')
+    await store.editQueued('t1', { ...same, amount: 25_000, walletId: 'w-permata' })
+    expect(store.get('t1')).toMatchObject({ amount: 25_000, walletId: 'w-permata' })
+    expect(cash()).toBe(START)
+
+    await store.remove(store.get('t1')!)
+    expect(shown()).toEqual([])
+    expect(uc.remove).not.toHaveBeenCalled()
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  it('is not recorded at all when the device refuses, unless the backend can be asked', async () => {
+    device.store.full = true
+    reportDevice(false)
+    const store = useTransactionsStore()
+    await expect(store.record(draft('t1'))).rejects.toMatchObject({ reason: 'notKept' })
+    expect(shown()).toEqual([])
+
+    reportAnswer()
+    expect((await store.record(draft('t1'))).unsynced).toBeUndefined()
+    expect(backend.stored.size).toBe(1)
+  })
+
+  it('stays with its own account', async () => {
+    reportDevice(false)
+    await useTransactionsStore().record(draft('t1'))
+    envelopes.state.userId = 'u2'
+    useSessionStore().unlock({ ...user('other'), id: 'u2' })
+    await flushPromises()
+    reportAnswer()
+    await flushPromises()
+    expect(useOutboxStore().entries).toEqual([])
+    expect(uc.record).not.toHaveBeenCalled()
+    expect(row()).toBeDefined()
+  })
+})
+
+describe('what is recorded with a connection', () => {
+  it('is kept first, and stored before the form closes', async () => {
+    let kept = false
+    backend.post = async () => {
+      kept = !!row()?.attempted
+      // The form still waits: nothing says "not synced" meanwhile.
+      expect(shown()).toEqual([])
+    }
+    const recorded = await useTransactionsStore().record(draft('t1'))
+    expect(kept).toBe(true)
+    expect(recorded.unsynced).toBeUndefined()
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  it('goes on in the queue when the answer is slow', async () => {
+    let answer = () => {}
+    backend.post = () => new Promise<void>((resolve) => (answer = resolve))
+    const recording = useTransactionsStore().record(draft('t1'))
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
+    expect((await recording).unsynced).toBe('pending')
+    expect(shown()).toEqual([['t1', 'pending']])
+
+    answer()
+    await flushPromises()
+    expect(shown()).toEqual([['t1', undefined]])
+    expect(cash()).toBe(START - 10_000)
+  })
+
+  it('leaves nothing here when it is refused at once: the form says why', async () => {
+    backend.post = async () => {
+      throw new ApiError(422, 'No such category')
+    }
+    await expect(useTransactionsStore().record(draft('t1'))).rejects.toMatchObject({ status: 422 })
+    expect(device.store.rows.size).toBe(0)
+    expect(shown()).toEqual([])
+    expect(useTransactionsStore().outOfDate).toBe(false)
+  })
+})
+
+describe('sending the queue', () => {
+  /** Records `ids` offline, then connects. */
+  async function reconnectWith(...ids: string[]) {
+    reportDevice(false)
+    for (const [index, id] of ids.entries()) {
+      vi.setSystemTime(new Date(2025, 0, 5, 12, index))
+      await useTransactionsStore().record(draft(id))
+    }
+    reportAnswer()
+    await flushPromises()
+  }
+
+  it('does not store twice what only lost its answer', async () => {
+    backend.post = async () => {
+      throw new Error('lost')
+    }
+    await reconnectWith('t1')
+    expect(row()).toMatchObject({ state: 'pending', attempted: true })
+    // Nobody knows whether it is stored, so it stays as it is.
+    const store = useTransactionsStore()
+    await expect(store.remove(store.get('t1')!)).rejects.toMatchObject({ reason: 'syncing' })
+
+    backend.post = async () => {}
+    await open()
+    expect([backend.stored.size, backend.cash]).toEqual([1, START - 10_000])
+    expect([cash(), device.store.rows.size]).toEqual([START - 10_000, 0])
+  })
+
+  it('leaves one that was never sent open to changes', async () => {
+    backend.readBalance = async () => {
+      throw new ApiError(0, 'offline')
+    }
+    await reconnectWith('t1')
+    expect(row()).toMatchObject({ state: 'pending', attempted: false })
+  })
+
+  it('keeps a refused one for the user, and sends the others', async () => {
+    let posts = 0
+    backend.post = async () => {
+      if (++posts === 1) throw new ApiError(422, 'No such category')
+    }
+    await reconnectWith('t1', 't2')
+    expect(row()).toMatchObject({ state: 'failed', reason: 'refused', attempted: false })
+    expect(new Map(shown() as [string, unknown][])).toEqual(
+      new Map([
+        ['t1', 'failed'],
+        ['t2', undefined],
+      ]),
+    )
+    expect(cash()).toBe(START - 20_000)
+    expect(backend.stored.size).toBe(1)
+
+    await useOutboxStore().retry('t1')
+    expect([backend.stored.size, device.store.rows.size]).toEqual([2, 0])
+  })
+
+  it('asks for one that may be stored before it calls it refused', async () => {
+    backend.post = async () => {
+      throw new Error('lost')
+    }
+    await useTransactionsStore().load([2025])
+    await reconnectWith('t1')
+    uc.record.mockRejectedValueOnce(new ApiError(404, 'The wallet is gone'))
+    await useOutboxStore().sync()
+    expect(device.store.rows.size).toBe(0)
+    expect(shown()).toEqual([['t1', undefined]])
+  })
+
+  it('tries again by itself, less and less often', async () => {
+    backend.post = async () => {
+      throw new ApiError(503, 'Down')
+    }
+    await reconnectWith('t1')
+    expect(uc.record).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(uc.record).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(uc.record).toHaveBeenCalledTimes(2)
+    backend.post = async () => {}
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(backend.stored.size).toBe(1)
+  })
+
+  it('waits as long as the backend asks, and spares it the others', async () => {
+    backend.post = async () => {
+      throw new ApiError(429, 'Too many', null, 60)
+    }
+    await reconnectWith('t1', 't2')
+    expect(uc.record).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(uc.record).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(uc.record).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops when the session ends, and goes on after the next sign-in', async () => {
+    backend.post = async () => {
+      useSessionStore().clear()
+      throw new ApiError(401, 'Unauthenticated')
+    }
+    await reconnectWith('t1', 't2')
+    expect(uc.record).toHaveBeenCalledTimes(1)
+    expect(device.store.rows.size).toBe(2)
+
+    backend.post = async () => {}
+    await open()
+    expect([backend.stored.size, device.store.rows.size]).toEqual([2, 0])
+    expect(cash()).toBe(backend.cash)
+  })
+
+  it('sends the version that was edited while the balance was read', async () => {
+    let edited = false
+    backend.readBalance = async () => {
+      if (edited) return
+      edited = true
+      const { amount: _amount, ...same } = draft('t1')
+      await useTransactionsStore().editQueued('t1', { ...same, amount: 25_000 })
+    }
+    await reconnectWith('t1')
+    expect([...backend.stored.values()].map(({ amount }) => amount)).toEqual([25_000])
+    expect(cash()).toBe(START - 25_000)
+  })
+})

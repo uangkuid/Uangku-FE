@@ -11,7 +11,16 @@ import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '@/features/auth/domain/model/AuthError'
 import type { IncomeDay } from '@/features/auth/domain/model/IncomeDay'
+import { queuedExpense, queuedTransaction } from '@/features/transaction/__tests__/fakeOutbox'
+import type { QueuedTransaction } from '@/features/transaction/domain/model/QueuedTransaction'
+import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import AccountSheet from '../AccountSheet.vue'
+
+const queue = vi.hoisted(() => ({}) as { rows: QueuedTransaction[] })
+vi.mock('@/features/transaction/outboxDi', async () => {
+  const { fakeOutbox } = await import('@/features/transaction/__tests__/fakeOutbox')
+  return Object.assign(queue, fakeOutbox())
+})
 
 const { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay } = vi.hoisted(() => ({
   readIncomeDay: vi.fn<() => Promise<IncomeDay>>(),
@@ -48,6 +57,7 @@ enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  queue.rows.length = 0
   signOut.mockReset()
   signOut.mockResolvedValue(undefined)
   updateAvatar.mockReset()
@@ -135,6 +145,50 @@ describe('AccountSheet', () => {
 
     expect(signOut).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('asks before a sign-out that would lose what is not synced', async () => {
+    queue.rows.push(queuedTransaction(queuedExpense('q1')))
+    const wrapper = mountSheet()
+    await flushPromises()
+    expect(wrapper.text()).toContain('1 transaction not synced')
+
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    const press = async (label: string) => {
+      const buttons = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      buttons.find((button) => button.textContent?.trim() === label)!.click()
+      await flushPromises()
+    }
+    // Signed in without a token yet: there is nothing to sync with.
+    await press('Stay signed in')
+    expect(signOut).not.toHaveBeenCalled()
+    expect(queue.rows).toHaveLength(1)
+
+    signOut.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    await press('Sign out and delete')
+    expect(signOut).toHaveBeenCalledTimes(1)
+    expect(queue.rows).toHaveLength(1)
+
+    await logoutButton(wrapper).trigger('click')
+    await flushPromises()
+    await press('Sign out and delete')
+    expect(signOut).toHaveBeenCalledTimes(2)
+    expect(queue.rows).toHaveLength(0)
+  })
+
+  it('lets go of what can no longer be opened', async () => {
+    queue.rows.push(queuedTransaction(null))
+    const wrapper = mountSheet()
+    await flushPromises()
+    expect(wrapper.text()).toContain('can’t be opened with your current keys')
+    const drop = wrapper.findAll('button').find((item) => item.text() === 'Delete the unopened')!
+    await drop.trigger('click')
+    await flushPromises()
+    expect(useOutboxStore().entries).toEqual([])
+    expect(wrapper.text()).not.toContain('not synced')
   })
 
   it('ignores a second press while the sign-out is on its way', async () => {

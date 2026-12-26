@@ -99,7 +99,7 @@ function showWallet(id: string) {
         </div>
 
         <template v-else>
-          <WalletTotalCard :wallets="wallets.list" />
+          <WalletTotalCard :wallets="wallets.list" :unsynced="wallets.unsyncedCount" />
 
           <div
             v-if="wallets.familyStatus === 'locked' || wallets.familyStatus === 'error'"

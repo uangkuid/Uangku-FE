@@ -8,6 +8,7 @@ import OraListItem from '@/core/designsystem/list/OraListItem.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { formatShortDate } from '@/core/common/date'
 import { formatSignedRupiah } from '@/core/common/rupiah'
+import UnsyncedTag from '@/features/transaction/presentation/components/UnsyncedTag.vue'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
 import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 
@@ -65,7 +66,10 @@ defineEmits<{ open: [id: string]; retry: []; seeAll: [] }>()
         <template #headline>
           <span class="block truncate max-sm:text-[14px]">{{ transaction.categoryName }}</span>
         </template>
-        <template v-if="transaction.notes" #supporting>{{ transaction.notes }}</template>
+        <template v-if="transaction.notes || transaction.unsynced" #supporting>
+          {{ transaction.notes }}
+          <UnsyncedTag v-if="transaction.unsynced" :state="transaction.unsynced" />
+        </template>
         <template #trailing>
           <span class="flex flex-col gap-0.5">
             <span

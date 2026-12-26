@@ -156,3 +156,68 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
 })
+
+test('records without a connection, and saves it once when there is one', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // eslint-disable-next-line playwright/no-skipped-test
+  test.skip(browserName !== 'chromium', 'Playwright only emulates offline reloads in Chromium.')
+  await page.addInitScript(() => localStorage.setItem('uangku.offline-preview', 'true'))
+  await mockBackend(page)
+  await page.goto('/design-system')
+  await installed(page)
+  await page.goto('/login')
+  await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await unlock(page, { remember: true })
+  const total = page.getByTestId('total-balance')
+  await expect(total).toHaveText('Rp 1.750.000')
+  await expect(page.getByText('Warteg')).toBeVisible()
+  await expect.poll(() => savedCopies(page)).toEqual(expect.arrayContaining(['wallets']))
+
+  await page.unroute('**/api/**')
+  await context.setOffline(true)
+  await expect(page.getByText("You're offline.")).toBeVisible()
+  await page.getByRole('button', { name: 'New transaction' }).click()
+  const sheet = page.getByRole('dialog', { name: 'New transaction' })
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('45000')
+  await sheet.getByRole('radio', { name: 'Food' }).click()
+  await sheet.getByRole('textbox', { name: 'Notes' }).fill('Bakso without signal')
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  const row = page.getByRole('button', { name: /Bakso without signal/ })
+  await expect(row).toContainText('Not synced')
+  await expect(total).toHaveText('Rp 1.705.000')
+  await expect(page.getByText('Includes 1 not synced')).toBeVisible()
+
+  // It is kept on the device, sealed, and still there after a reload.
+  await page.reload()
+  await unlock(page, { secretKey: false })
+  await expect(row).toContainText('Not synced')
+  await expect(total).toHaveText('Rp 1.705.000')
+
+  // The backend stores it, but the first answer is lost: it is not stored twice.
+  const backend = await mockBackend(page)
+  backend.hasSession = true
+  backend.losesNextAnswer = true
+  await context.setOffline(false)
+  await expect.poll(() => backend.createdTransactions.length).toBe(1)
+  await expect(row).toContainText('Not synced')
+  // It asks again on its own once the backend answers.
+  await expect.poll(() => backend.createdTransactions.length, { timeout: 20_000 }).toBe(2)
+  await expect(row).not.toContainText('Not synced')
+  await expect(row).toHaveCount(1)
+  await expect(total).toHaveText('Rp 1.705.000')
+  await expect(page.getByText(/not synced/i)).toHaveCount(0)
+  expect(new Set(backend.createdTransactions.map((sent) => sent.transaction_id)).size).toBe(1)
+  expect(JSON.stringify(backend.createdTransactions)).not.toContain('Bakso')
+
+  // What the backend holds says the same.
+  await page.reload()
+  await unlock(page, { secretKey: false })
+  await expect(total).toHaveText('Rp 1.705.000')
+  await expect(row).toHaveCount(1)
+})

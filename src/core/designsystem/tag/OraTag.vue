@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type Color = 'secondary' | 'primary'
+type Color = 'secondary' | 'primary' | 'warning' | 'error'
 type Size = 's' | 'm'
 
 const { color = 'secondary', size = 's' } = defineProps<{
@@ -10,6 +10,8 @@ const { color = 'secondary', size = 's' } = defineProps<{
 const colorClasses: Record<Color, string> = {
   secondary: 'bg-secondary-container text-on-secondary-container',
   primary: 'bg-primary-container text-on-primary-container',
+  warning: 'bg-warning-container text-on-warning-container',
+  error: 'bg-error-container text-on-error-container',
 }
 
 const sizeClasses: Record<Size, string> = {

@@ -8,17 +8,22 @@ import { useCategoriesStore } from '@/features/category/presentation/stores/cate
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { transactionUseCases } from '../../di'
-import type {
-  TransactionChanges,
-  TransactionDraft,
-  Transfer,
-  TransferChanges,
-  TransferDirection,
-  TransferDraft,
-  UserTransaction,
+import {
+  recordedTransfer,
+  type TransactionChanges,
+  type TransactionDraft,
+  type Transfer,
+  type TransferChanges,
+  type TransferDirection,
+  type TransferDraft,
+  type UserTransaction,
 } from '../../domain/model/UserTransaction'
-import type { SavedTransfer } from '../../domain/TransactionRepository'
+import { TransactionError } from '../../domain/TransactionError'
+import type { BeforeSend, SavedTransfer } from '../../domain/TransactionRepository'
+import type { QueuedDraft, QueuedTransaction } from '../../domain/model/QueuedTransaction'
+import { rowsOf } from '../queuedRows'
 import { toTransactionEntry } from '../transactionEntry'
+import { useOutboxStore } from './outbox'
 
 /** What is read at once: a calendar year, or everything. */
 export type Scope = number | 'all'
@@ -79,7 +84,8 @@ const copyName = (year: number) => `${COPY_PREFIX}${year}`
  * device. They are read a year at a time as the screens ask for them. A change reaches the backend
  * first, and then this list and the wallet's balance, so both stay right without a second read; a
  * family's are read again all the same, since other members write there too. Until a year is
- * answered, a trusted device shows its copy.
+ * answered, a trusted device shows its copy. There, what goes into personal wallets is kept by the
+ * `outbox` before it is sent: the lists and the wallets' balances count it from then on.
  */
 export const useTransactionsStore = defineStore('transactions', () => {
   const session = useSessionStore()
@@ -87,6 +93,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const wallets = useWalletsStore()
   const categories = useCategoriesStore()
   const copies = useSavedCopiesStore()
+  const outbox = useOutboxStore()
 
   const stored = shallowRef<UserTransaction[]>([])
   const statuses = reactive(new Map<Part, PartStatus>())
@@ -164,9 +171,36 @@ export const useTransactionsStore = defineStore('transactions', () => {
     },
   )
 
+  /** What only this device has. One that just arrived in the list is the backend's already. */
+  const queue = computed(() => {
+    const ids = new Set(stored.value.map(({ id }) => id))
+    return outbox.entries.filter((entry) => {
+      const { content } = entry
+      return content && !ids.has(rowId(content))
+    })
+  })
+  const queued = computed(() =>
+    queue.value.flatMap((entry) => rowsOf(entry, session.user?.id ?? '')),
+  )
+  const all = computed(() => [...queued.value, ...stored.value])
+  watch(
+    queued,
+    (rows) => {
+      const changes = new Map<string, { amount: number; count: number }>()
+      for (const { walletId, type, transfer, amount } of rows) {
+        const before = changes.get(walletId) ?? { amount: 0, count: 0 }
+        const incoming = transfer ? transfer.direction === 'in' : type === 'income'
+        const delta = incoming ? amount! : -amount!
+        changes.set(walletId, { amount: before.amount + delta, count: before.count + 1 })
+      }
+      wallets.setUnsynced(changes, queue.value.length)
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
   /** The latest day first, and within a day the last recorded. */
   const entries = computed(() =>
-    [...stored.value]
+    [...all.value]
       .sort(
         (a, b) =>
           b.date.localeCompare(a.date) ||
@@ -189,7 +223,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** The years to choose from: those around today, and any with a transaction. */
   const years = computed(() => {
     const now = dateParts(today()).year
-    const known = stored.value.map((transaction) => dateParts(transaction.date).year)
+    const known = all.value.map((transaction) => dateParts(transaction.date).year)
     const first = Math.min(now - 3, ...known)
     const last = Math.max(now + 1, ...known)
     return Array.from({ length: last - first + 1 }, (_, index) => first + index)
@@ -201,7 +235,12 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   /** The transaction behind an entry, for a change to build on. */
   function get(id: string) {
-    return stored.value.find((transaction) => transaction.id === id)
+    return all.value.find((transaction) => transaction.id === id)
+  }
+
+  /** What the outbox holds of a transaction, or of the transfer it is a side of. */
+  function queuedOf(id: string): QueuedTransaction | undefined {
+    return queue.value.find(({ content }) => content && rowIds(content).includes(id))
   }
 
   /**
@@ -237,7 +276,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** Null while the day's year has not been read. */
   function activityOn(date: IsoDate): DayActivity | null {
     if (statusOf([dateParts(date).year]) !== 'ready') return null
-    const found = stored.value.filter((transaction) => transaction.date === date)
+    const found = all.value.filter((transaction) => transaction.date === date)
     return {
       income: found.some(({ type }) => type === 'income'),
       expense: found.some(({ type }) => type === 'expense'),
@@ -512,11 +551,13 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /**
    * Sends one change to all the wallets of `sides`, then applies its outcome to each, except to those
    * of an account or a family that is no longer the one here: a transfer can outlive the family that
-   * one of its wallets belongs to, and still counts in the other.
+   * one of its wallets belongs to, and still counts in the other. A failure of what is `queued` leaves
+   * nothing in doubt here: the outbox keeps it, and settles it.
    */
   async function write<Result>(
     sides: Side<Result>[],
     send: () => Promise<Result>,
+    queued = false,
   ): Promise<Result> {
     const asked = { ...generations }
     const before = new Map(sides.map(({ walletId }) => [walletId, answered.get(walletId) ?? 0]))
@@ -538,10 +579,11 @@ export const useTransactionsStore = defineStore('transactions', () => {
       const doubted = stillHere()
       for (const { walletId, source } of doubted) {
         answer(walletId)
+        if (queued) continue
         staleWallets.set(walletId, { source })
         doubtLists(source)
       }
-      if (doubted.length) void reconcile()
+      if (doubted.length && !queued) void reconcile()
       throw error
     }
     writes++
@@ -585,7 +627,67 @@ export const useTransactionsStore = defineStore('transactions', () => {
     stored.value = stored.value.filter((transaction) => transaction.id !== id)
   }
 
+  /** Whether it goes through the outbox: this device keeps it, and no family key is needed. */
+  const isQueued = (...walletIds: string[]) =>
+    outbox.canKeep() && walletIds.every((id) => sourceOfWallet(id) === 'personal')
+
+  /** Keeps it on this device and sends it. False when the device cannot, but the backend can be asked. */
+  async function enqueue(content: QueuedDraft): Promise<boolean> {
+    try {
+      await outbox.add(content)
+      return true
+    } catch (error) {
+      const notKept = error instanceof TransactionError && error.reason === 'notKept'
+      if (notKept && copies.reachable) return false
+      throw error
+    }
+  }
+
+  outbox.connect({
+    async send(content, beforeSend) {
+      if (content.kind === 'transfer') await sendTransfer(content.draft, beforeSend)
+      else await sendTransaction(content.draft, beforeSend)
+    },
+    async isStored(content) {
+      const { date } = content.draft
+      const found = await transactionUseCases.getTransactions(date, date)
+      return found.some(({ id }) => id === rowId(content))
+    },
+    async reread(walletIds) {
+      for (const id of walletIds) staleWallets.set(id, { source: 'personal' })
+      doubtLists('personal')
+      await reconcile()
+    },
+  })
+
+  /** Its `unsynced` tells whether the backend has it yet. */
   async function record(draft: TransactionDraft): Promise<UserTransaction> {
+    if (isQueued(draft.walletId)) {
+      const clean = { ...draft, notes: draft.notes.trim() }
+      if (await enqueue({ kind: 'transaction', draft: clean })) {
+        const now = { id: draft.id, createdAt: new Date().toISOString(), state: 'pending' as const }
+        return (
+          get(draft.id) ??
+          rowsOf(
+            {
+              ...now,
+              reason: null,
+              attempted: true,
+              content: { kind: 'transaction', draft: clean },
+              version: '',
+            },
+            session.user?.id ?? '',
+          )[0]!
+        )
+      }
+    }
+    return sendTransaction(draft)
+  }
+
+  async function sendTransaction(
+    draft: TransactionDraft,
+    beforeSend?: BeforeSend,
+  ): Promise<UserTransaction> {
     const { walletId } = draft
     const { transaction } = await write(
       [
@@ -598,7 +700,11 @@ export const useTransactionsStore = defineStore('transactions', () => {
           },
         },
       ],
-      () => transactionUseCases.record(draft),
+      () =>
+        beforeSend
+          ? transactionUseCases.record(draft, beforeSend)
+          : transactionUseCases.record(draft),
+      !!beforeSend,
     )
     return transaction
   }
@@ -620,6 +726,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   async function remove(original: UserTransaction): Promise<void> {
+    const waiting = queuedOf(original.id)
+    if (waiting) return outbox.remove(waiting.id)
     await write(
       [
         {
@@ -636,6 +744,22 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   async function recordTransfer(draft: TransferDraft): Promise<Transfer> {
+    if (isQueued(draft.out.walletId, draft.in.walletId)) {
+      const clean = { ...draft, notes: draft.notes.trim() }
+      if (await enqueue({ kind: 'transfer', draft: clean })) {
+        const both = getTransfer(draft.out.transactionId)
+        if (both) return both
+        const sides = recordedTransfer(clean, { out: false, in: false }, session.user?.id ?? '')
+        return {
+          out: { ...sides.out, unsynced: 'pending' },
+          in: { ...sides.in, unsynced: 'pending' },
+        }
+      }
+    }
+    return sendTransfer(draft)
+  }
+
+  async function sendTransfer(draft: TransferDraft, beforeSend?: BeforeSend): Promise<Transfer> {
     const side = (direction: TransferDirection): Side<SavedTransfer> => {
       const { walletId } = draft[direction]
       return {
@@ -647,8 +771,13 @@ export const useTransactionsStore = defineStore('transactions', () => {
         },
       }
     }
-    const saved = await write([side('out'), side('in')], () =>
-      transactionUseCases.recordTransfer(draft),
+    const saved = await write(
+      [side('out'), side('in')],
+      () =>
+        beforeSend
+          ? transactionUseCases.recordTransfer(draft, beforeSend)
+          : transactionUseCases.recordTransfer(draft),
+      !!beforeSend,
     )
     return { out: saved.out.transaction, in: saved.in.transaction }
   }
@@ -669,6 +798,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   async function removeTransfer(original: Transfer): Promise<void> {
+    const waiting = queuedOf(original.out.id)
+    if (waiting) return outbox.remove(waiting.id)
     const side = (direction: TransferDirection): Side<Record<TransferDirection, number>> => ({
       walletId: original[direction].walletId,
       source: sourceOf(original[direction]),
@@ -680,6 +811,31 @@ export const useTransactionsStore = defineStore('transactions', () => {
     await write([side('out'), side('in')], () => transactionUseCases.removeTransfer(original))
   }
 
+  /** Changes one that only this device has: unlike a stored one, also its wallets. */
+  async function editQueued(id: string, changes: QueuedChanges): Promise<void> {
+    const content = queuedOf(id)?.content
+    if (!content) throw new TransactionError('syncing')
+    const { walletId, toWalletId, ...fields } = changes
+    const { draft } = content
+    const notes = changes.notes.trim()
+    if (content.kind === 'transaction') {
+      await outbox.edit(draft.id, {
+        kind: 'transaction',
+        draft: { ...content.draft, ...fields, notes, walletId },
+      })
+    } else {
+      const { amount, date } = fields
+      const sides = {
+        out: { ...content.draft.out, walletId },
+        in: { ...content.draft.in, walletId: toWalletId ?? content.draft.in.walletId },
+      }
+      await outbox.edit(draft.id, {
+        kind: 'transfer',
+        draft: { ...content.draft, ...sides, amount, date, notes },
+      })
+    }
+  }
+
   return {
     entries,
     years,
@@ -687,6 +843,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     find,
     get,
     getTransfer,
+    queuedOf,
     statusOf,
     activityOn,
     load,
@@ -698,5 +855,23 @@ export const useTransactionsStore = defineStore('transactions', () => {
     recordTransfer,
     updateTransfer,
     removeTransfer,
+    editQueued,
   }
 })
+
+/** What the form can change of one that only this device has. */
+export interface QueuedChanges
+  extends
+    Pick<TransactionDraft, 'amount' | 'notes' | 'date'>,
+    Partial<Pick<TransactionDraft, 'categoryId' | 'categoryName' | 'subCategory' | 'typeId'>> {
+  /** Of a transfer, the one it leaves. */
+  walletId: string
+  /** The one a transfer reaches. */
+  toWalletId?: string
+}
+
+/** The transactions that one in the outbox becomes. */
+function rowIds({ kind, draft }: QueuedDraft): string[] {
+  return kind === 'transfer' ? [draft.out.transactionId, draft.in.transactionId] : [draft.id]
+}
+const rowId = (content: QueuedDraft) => rowIds(content)[0]!

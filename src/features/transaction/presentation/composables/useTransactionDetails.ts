@@ -1,6 +1,9 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
+import { QUEUE_FAILURE_COPY } from '../queuedRows'
+import { useOutboxStore } from '../stores/outbox'
 import { useTransactionsStore } from '../stores/transactions'
 import { transactionErrorCopy } from '../transactionErrorCopy'
 
@@ -11,6 +14,8 @@ import { transactionErrorCopy } from '../transactionErrorCopy'
 export function useTransactionDetails() {
   const transactions = useTransactionsStore()
   const transactionForm = useTransactionFormStore()
+  const outbox = useOutboxStore()
+  const copies = useSavedCopiesStore()
   /** The id of the transaction whose details are open. */
   const overlay = useOverlay<string>()
   const entry = computed(() =>
@@ -22,8 +27,30 @@ export function useTransactionDetails() {
     (gone) => gone && overlay.close(),
   )
 
-  /** Why a transfer can be neither changed nor deleted here: both of its sides have to. */
+  /** What the outbox has of it, while only this device does. */
+  const queued = computed(() =>
+    entry.value?.unsynced ? transactions.queuedOf(entry.value.id) : undefined,
+  )
+  /** Where it stands on its way to the backend; empty once that has it. */
+  const syncText = computed(() => {
+    if (!queued.value) return ''
+    const { state, reason } = queued.value
+    if (state === 'failed') return QUEUE_FAILURE_COPY[reason ?? 'unknown']
+    return copies.reachable
+      ? 'It’s saved on this device and will sync shortly.'
+      : 'It’s saved on this device. It syncs when you’re back online.'
+  })
+
+  /** Why it can be neither changed nor deleted here; of a transfer, both sides have to be. */
   const locked = computed(() => {
+    if (queued.value) {
+      return queued.value.attempted
+        ? "It was sent, and the answer is still to come. You can change it once it's synced."
+        : ''
+    }
+    if (entry.value && !copies.reachable && outbox.canKeep()) {
+      return 'Reconnect to change or delete this transaction.'
+    }
     const transfer = entry.value?.transfer
     if (!transfer || transactions.getTransfer(entry.value!.id)) return ''
     return transfer.counterpart
@@ -47,6 +74,11 @@ export function useTransactionDetails() {
     const id = overlay.payload
     overlay.close()
     transactionForm.open(id)
+  }
+
+  /** Sends one that could not be synced again. */
+  function retry() {
+    if (queued.value) void outbox.retry(queued.value.id)
   }
 
   async function remove() {
@@ -73,11 +105,13 @@ export function useTransactionDetails() {
   return reactive({
     entry,
     locked,
+    syncText,
     removing,
     failure,
     open,
     close: () => overlay.close(),
     edit,
+    retry,
     remove,
   })
 }

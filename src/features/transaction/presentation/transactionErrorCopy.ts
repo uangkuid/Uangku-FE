@@ -9,6 +9,8 @@ const COPY: Record<TransactionFailure, string> = {
   tooLarge: 'This would make the wallet’s balance too large.',
   unverified:
     'Someone you haven’t verified changed this wallet last. Verify them on the Family page, then try again.',
+  notKept: 'This device couldn’t save it, so nothing was recorded. Reconnect and try again.',
+  syncing: 'This is being synced, or just was. Close it and look again in a moment.',
 }
 
 /** The same for a transfer, which any of its two wallets can hold up. */
@@ -19,6 +21,8 @@ const TRANSFER_COPY: Record<TransactionFailure, string> = {
   tooLarge: 'This would make a wallet’s balance too large.',
   unverified:
     'Someone you haven’t verified changed one of these wallets last. Verify them on the Family page, then try again.',
+  notKept: COPY.notKept,
+  syncing: COPY.syncing,
 }
 
 /** What the user reads when a transaction fails: our own words, never the server's message. */

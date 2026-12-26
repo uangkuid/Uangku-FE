@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { offlineCache } from '@/core/cache/OfflineCache'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
@@ -39,6 +39,22 @@ export const useWalletsStore = defineStore('wallets', () => {
   const status = ref<WalletsStatus>('idle')
   const familyStatus = ref<FamilyWalletsStatus>('idle')
   const local = walletLookup(list)
+  /** What this device recorded and the backend's balances do not have yet, by wallet. */
+  const unsynced = shallowRef<ReadonlyMap<string, { amount: number; count: number }>>(new Map())
+  const unsyncedCount = ref(0)
+  /** The wallets as the screens show them: with what is not synced yet. */
+  const shown = computed({
+    get: () =>
+      unsynced.value.size
+        ? list.value.map((wallet) => {
+            const change = unsynced.value.get(wallet.id)
+            if (!change || wallet.unreadable) return wallet
+            const balance = wallet.balance + change.amount
+            return { ...wallet, balance, unsynced: change.count }
+          })
+        : list.value,
+    set: (wallets) => (list.value = wallets),
+  })
   let familyPending: Promise<void> | null = null
   /** Like `generation`, for the user's family. */
   let familyGeneration = 0
@@ -325,6 +341,15 @@ export const useWalletsStore = defineStore('wallets', () => {
     if (current) Object.assign(current, deletion)
   }
 
+  /** What waits on this device to be sent: per wallet, and how many there are in all. */
+  function setUnsynced(
+    changes: ReadonlyMap<string, { amount: number; count: number }>,
+    count: number,
+  ) {
+    unsynced.value = changes
+    unsyncedCount.value = count
+  }
+
   /** A transaction left the wallet with this balance. */
   function setBalance(id: string, balance: number) {
     writes++
@@ -346,7 +371,9 @@ export const useWalletsStore = defineStore('wallets', () => {
   }
 
   return {
-    list,
+    list: shown,
+    unsyncedCount,
+    setUnsynced,
     status,
     familyStatus,
     complete,
@@ -360,6 +387,6 @@ export const useWalletsStore = defineStore('wallets', () => {
     refreshDeletion,
     setBalance,
     refreshBalance,
-    ...local,
+    ...walletLookup(shown),
   }
 })

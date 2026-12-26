@@ -4,6 +4,7 @@ import CategoryIcon from '@/core/designsystem/category-icon/CategoryIcon.vue'
 import FamilyIcon from '@/core/designsystem/family-icon/FamilyIcon.vue'
 import OraListItem from '@/core/designsystem/list/OraListItem.vue'
 import type { CategoryKey } from '@/core/model'
+import UnsyncedTag from './UnsyncedTag.vue'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
 
 // Listeners and attributes such as `to` belong on the row's action.
@@ -26,6 +27,8 @@ const { as = 'button' } = defineProps<{
   transfer?: boolean
   /** It did not open, so there is no amount to show. */
   unreadable?: boolean
+  /** Only this device has it: see `UserTransaction`. */
+  unsynced?: 'pending' | 'failed'
   /** Its details are on screen. */
   selected?: boolean
   as?: string | Component
@@ -61,7 +64,10 @@ const { as = 'button' } = defineProps<{
         }}
       </span>
     </template>
-    <template #supporting>{{ notes }}</template>
+    <template #supporting>
+      {{ notes }}
+      <UnsyncedTag v-if="unsynced" :state="unsynced" />
+    </template>
     <template #trailing>
       <span class="flex flex-col items-end gap-2.5">
         <span class="text-label-small font-semibold text-on-surface-variant">{{ date }}</span>
