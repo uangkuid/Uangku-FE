@@ -18,11 +18,13 @@ export function contentSecurityPolicy({ apiBaseUrl, storageUrl }: CspSources = {
     'default-src': ["'none'"],
     // Only the app's own files: no inline script, no eval.
     'script-src': ["'self'"],
-    'style-src': ["'self'", 'https://fonts.googleapis.com'],
-    'font-src': ["'self'", 'https://fonts.gstatic.com'],
+    'style-src': ["'self'"],
+    'font-src': ["'self'"],
     // `data:` for the small assets Vite inlines.
     'img-src': ["'self'", 'data:', ...originOf('VITE_STORAGE_ORIGIN', storageUrl)],
     'connect-src': ["'self'", ...originOf('VITE_API_BASE_URL', apiBaseUrl)],
+    // The service worker, which opens the app without a connection.
+    'worker-src': ["'self'"],
     // The web app manifest, read when the app is installed to a home screen.
     'manifest-src': ["'self'"],
     // The Emergency Kit opens for printing from a `blob:` URL, which inherits this policy, and

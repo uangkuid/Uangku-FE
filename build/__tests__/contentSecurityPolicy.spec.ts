@@ -21,6 +21,14 @@ describe('contentSecurityPolicy', () => {
     expect(policy).not.toContain('*')
   })
 
+  it('takes styles, fonts and the service worker from the app origin alone', () => {
+    const policy = parse(contentSecurityPolicy())
+
+    expect(policy['style-src']).toEqual(["'self'"])
+    expect(policy['font-src']).toEqual(["'self'"])
+    expect(policy['worker-src']).toEqual(["'self'"])
+  })
+
   it('keeps connections on the app origin when the API is there', () => {
     expect(parse(contentSecurityPolicy())['connect-src']).toEqual(["'self'"])
     expect(parse(contentSecurityPolicy({ apiBaseUrl: '/api' }))['connect-src']).toEqual(["'self'"])

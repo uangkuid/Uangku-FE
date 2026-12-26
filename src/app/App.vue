@@ -8,8 +8,10 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useAccountSheetStore } from '@/core/layout/accountSheet'
 import { useTransactionFormStore } from '@/core/layout/transactionForm'
+import { watchConnection } from '@/core/network/watchConnection'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { usePendingFamilyKit } from '@/features/family/presentation/composables/usePendingFamilyKit'
+import AppNotices from './AppNotices.vue'
 import { wireSession } from './sessionWiring'
 
 const overlays = useOverlayStore()
@@ -18,6 +20,7 @@ const accountSheet = useAccountSheetStore()
 const session = useSessionStore()
 
 onUnmounted(wireSession(useRouter()))
+onUnmounted(watchConnection())
 usePendingFamilyKit()
 </script>
 
@@ -31,6 +34,7 @@ usePendingFamilyKit()
   </div>
   <!-- While an overlay is open, the page behind it takes no focus or clicks. -->
   <div v-else :inert="overlays.isOpen || undefined">
+    <AppNotices />
     <RouterView />
   </div>
   <OraOverlay>

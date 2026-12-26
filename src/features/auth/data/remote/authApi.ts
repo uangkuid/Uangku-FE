@@ -25,6 +25,7 @@ export const authApi = {
       method: 'POST',
       body,
       headers: WEB_CLIENT_HEADERS,
+      timeout: null,
     })
   },
 
@@ -37,6 +38,7 @@ export const authApi = {
       method: 'POST',
       body: { email, auth_key: authKey },
       headers: WEB_CLIENT_HEADERS,
+      timeout: null,
     })
   },
 
@@ -45,6 +47,7 @@ export const authApi = {
     return sendRequest<null>('/auth/logout', {
       method: 'POST',
       headers: { ...WEB_CLIENT_HEADERS, Authorization: `Bearer ${token}` },
+      timeout: null,
     })
   },
 }
