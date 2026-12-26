@@ -180,7 +180,7 @@ const {
         autocomplete="off"
         autocapitalize="characters"
         spellcheck="false"
-        placeholder="UANGKU-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
+        placeholder="ORATA-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
         required
         :error="secretKeyError"
       >
