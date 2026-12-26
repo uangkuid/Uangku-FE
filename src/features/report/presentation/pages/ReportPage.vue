@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import IconChevronLeft from '@/core/designsystem/icons/IconChevronLeft.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import OraHeaderActions from '@/core/layout/OraHeaderActions.vue'
@@ -97,6 +98,7 @@ const scopes = computed(() => {
   return scopesOf(from, to)
 })
 watch(scopes, (wanted) => void transactions.load(wanted), { immediate: true })
+const copies = useSavedCopiesStore()
 const status = computed(() => transactions.statusOf(scopes.value))
 /** Only the family's are missing: what is personal shows without them. */
 const familyFailed = computed(
@@ -271,7 +273,7 @@ function filterByRow({ key }: NamedRow) {
         >
           <template v-if="status === 'error'">
             <span role="alert" class="text-body-medium text-on-surface-variant">
-              Couldn't load your transactions
+              {{ copies.missingText("Couldn't load your transactions") }}
             </span>
             <OraButton variant="tonal" @click="transactions.load(scopes)">Retry</OraButton>
           </template>

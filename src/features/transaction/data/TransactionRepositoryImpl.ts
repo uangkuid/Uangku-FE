@@ -5,6 +5,7 @@ import {
   type Opened,
 } from '@/core/crypto/familyEnvelopes'
 import { checkOwner, currentOwner, open, seal, type Owner } from '@/core/crypto/ownEnvelopes'
+import { HighestRevisions } from '@/core/cache/HighestRevisions'
 import { parseRupiah } from '@/core/common/rupiah'
 import type { CategoryType } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
@@ -91,7 +92,7 @@ const signed = (type: CategoryType, amount: number) => (type === 'income' ? amou
 
 export class TransactionRepositoryImpl implements TransactionRepository {
   /** The highest revision seen per transaction: a lower one later on is a rollback. */
-  private readonly highest = new Map<string, number>()
+  private readonly highest = new HighestRevisions('revisions:transactions')
   /** The family of each wallet whose family transactions were read. */
   private readonly families = new Map<string, string>()
   private mapsOwner: string | null = null
@@ -103,6 +104,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
 
   async getTransactions(from: string, to: string): Promise<UserTransaction[]> {
     const owner = this.owner()
+    await this.highest.restore()
     const openOwn: Open = async (envelope, context) => ({
       text: await open(owner, envelope, context),
     })
@@ -120,6 +122,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     to: string,
   ): Promise<UserTransaction[]> {
     const owner = this.owner()
+    await this.highest.restore()
     for (let attempt = 1; ; attempt++) {
       // The list must not hold another family's, whatever the server answers.
       const dtos = (await this.list(owner, { from, to, familyId })).filter(
@@ -172,7 +175,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         }
       },
     )
-    this.raise(id, 1)
+    this.highest.raise(id, 1)
     const { categoryId, categoryName, subCategory, amount, notes, date, type } = draft
     return {
       transaction: {
@@ -223,7 +226,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         }),
       )
     })
-    this.raise(id, revision)
+    this.highest.raise(id, revision)
     return { transaction: { ...stored, ...changes, revision }, balance }
   }
 
@@ -276,8 +279,8 @@ export class TransactionRepositoryImpl implements TransactionRepository {
         throw error
       }
     })
-    this.raise(draft.out.transactionId, 1)
-    this.raise(draft.in.transactionId, 1)
+    this.highest.raise(draft.out.transactionId, 1)
+    this.highest.raise(draft.in.transactionId, 1)
     const family = { out: saved.out.familyId !== null, in: saved.in.familyId !== null }
     const recorded = recordedTransfer(draft, family, owner.userId)
     return {
@@ -314,7 +317,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     })
     const outcome = (direction: TransferDirection): SavedTransaction => {
       const revision = stored[direction].revision + 1
-      this.raise(stored[direction].id, revision)
+      this.highest.raise(stored[direction].id, revision)
       return {
         transaction: { ...stored[direction], amount, notes, date, revision },
         balance: saved[direction].balance,
@@ -464,7 +467,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
    */
   private async openAll(dtos: TransactionDto[], openEnvelope: Open) {
     const opened = await Promise.all(dtos.map((dto) => this.openFields(dto, openEnvelope)))
-    const current = dtos.map((dto) => this.isCurrent(dto.id, dto.revision))
+    const current = dtos.map((dto) => this.highest.isCurrent(dto.id, dto.revision))
     return {
       found: dtos.map((dto, index) =>
         toUserTransaction(dto, current[index] ? opened[index]! : UNOPENED),
@@ -474,7 +477,7 @@ export class TransactionRepositoryImpl implements TransactionRepository {
   }
 
   private async openFields(dto: TransactionDto, openEnvelope: Open): Promise<OpenedFields> {
-    if (!this.raise(dto.id, dto.revision)) return UNOPENED
+    if (!this.highest.raise(dto.id, dto.revision)) return UNOPENED
     const context = (field: 'amount' | 'note') =>
       transactionContext(dto.id, field, dto.wallet.id, dto.revision)
     const [amount, note]: Opened[] = await Promise.all([
@@ -495,17 +498,6 @@ export class TransactionRepositoryImpl implements TransactionRepository {
     }, TRANSACTION_PAGE_SIZE)
     checkOwner(owner)
     return dtos
-  }
-
-  /** Records `revision` for `id` and tells whether it is at least the highest seen so far. */
-  private raise(id: string, revision: number): boolean {
-    if (!this.isCurrent(id, revision)) return false
-    this.highest.set(id, revision)
-    return true
-  }
-
-  private isCurrent(id: string, revision: number): boolean {
-    return revision >= (this.highest.get(id) ?? 0)
   }
 
   /** The signed-in user's keys; the maps start over when the account changes. */

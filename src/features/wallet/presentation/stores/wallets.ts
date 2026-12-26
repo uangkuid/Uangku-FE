@@ -1,5 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { offlineCache } from '@/core/cache/OfflineCache'
+import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { sealedNameText } from '@/features/family/presentation/memberName'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
@@ -17,16 +19,20 @@ export type WalletsStatus = 'idle' | 'loading' | 'ready' | 'error'
 /** `idle` also without a family; `locked` while the member holds no family key. */
 export type FamilyWalletsStatus = WalletsStatus | 'locked'
 
+/** The personal wallets, as this device keeps them (`offlineCache`). */
+const COPY = 'wallets'
+
 /**
  * The user's wallets from the backend, opened on this device, for every screen that shows wallets
  * (each calls `load`): the personal ones, and the family's that the user was added to. They are read
  * once per page load; a new wallet, a rename and sleep reach the backend first and then change this
  * list, so it stays right without a second read. Only the family's, which others change too, are read
- * again (`refreshFamily`).
+ * again (`refreshFamily`). Until the personal ones are answered, a trusted device shows its copy.
  */
 export const useWalletsStore = defineStore('wallets', () => {
   const session = useSessionStore()
   const family = useFamilyStore()
+  const copies = useSavedCopiesStore()
 
   const list = ref<WalletAccount[]>([])
   /** Of the personal wallets. */
@@ -41,6 +47,8 @@ export const useWalletsStore = defineStore('wallets', () => {
   let writes = 0
   /** Counts the accounts seen, so that an answer for the previous one is dropped. */
   let generation = 0
+  /** When the backend last answered with the personal wallets. */
+  let readAt = 0
   /** Per wallet, the sleeps and wakes made here: a deletion request answered after one is stale. */
   const turns = new Map<string, number>()
   /** Per wallet, the deletion lookups asked for: only the latest one is applied. */
@@ -88,10 +96,29 @@ export const useWalletsStore = defineStore('wallets', () => {
     },
   )
 
+  // Whatever changed them, a change made here included.
+  watch(
+    list,
+    (all) => {
+      if (!offlineCache.available || status.value !== 'ready' || copies.has(COPY)) return
+      void offlineCache.write(
+        COPY,
+        all.filter((wallet) => !wallet.family),
+        readAt,
+      )
+    },
+    { deep: true },
+  )
+
+  copies.onRefresh(() => {
+    if (copies.has(COPY) || [status.value, familyStatus.value].includes('error')) void load()
+  })
+
   /** Whether every wallet there is to show has been asked for and answered. */
   const complete = computed(
     () =>
       status.value === 'ready' &&
+      !copies.has(COPY) &&
       (!session.user?.family || ['ready', 'locked'].includes(familyStatus.value)),
   )
 
@@ -146,6 +173,18 @@ export const useWalletsStore = defineStore('wallets', () => {
     return familyStatus.value === 'ready' ? loadFamily(true) : Promise.resolve()
   }
 
+  /** Shows this device's copy, unless there is an answer or a change by the time it is open. */
+  async function showCopy(): Promise<void> {
+    if (!offlineCache.available) return
+    const asked = generation
+    const before = writes
+    const saved = await offlineCache.read<WalletAccount[]>(COPY)
+    if (!saved || asked !== generation || before !== writes || status.value !== 'loading') return
+    list.value = [...saved.value, ...list.value.filter((wallet) => wallet.family)]
+    copies.show(COPY, saved.savedAt)
+    status.value = 'ready'
+  }
+
   /**
    * Reads the wallets unless they are here or on their way. After an error it tries again. The promise
    * is the personal ones'; the family's follow on their own (`familyStatus`).
@@ -153,9 +192,11 @@ export const useWalletsStore = defineStore('wallets', () => {
   function load(): Promise<void> {
     void loadFamily()
     if (pending) return pending
-    if (status.value === 'ready') return Promise.resolve()
-    status.value = 'loading'
+    const copied = copies.has(COPY)
+    if (status.value === 'ready' && !copied) return Promise.resolve()
+    if (!copied) status.value = 'loading'
     const asked = generation
+    const copy = copied ? null : showCopy()
     const read = async () => {
       let wallets
       let before
@@ -168,11 +209,16 @@ export const useWalletsStore = defineStore('wallets', () => {
         ...wallets.map(toWalletAccount),
         ...list.value.filter((wallet) => wallet.family),
       ]
+      readAt = Date.now()
       status.value = 'ready'
+      copies.settle(COPY)
     }
     const request: Promise<void> = read()
-      .catch(() => {
-        if (asked === generation) status.value = 'error'
+      .catch(async () => {
+        await copy
+        if (asked !== generation) return
+        if (copies.has(COPY)) copies.fail(COPY)
+        else status.value = 'error'
       })
       .finally(() => {
         if (pending === request) pending = null

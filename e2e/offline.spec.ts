@@ -13,6 +13,25 @@ async function installed(page: Page) {
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
 }
 
+/** The names of what the device keeps of the user's data; the empty one is its key. */
+function savedCopies(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const opening = indexedDB.open('uangku-offline')
+        opening.onerror = () => reject(opening.error)
+        opening.onsuccess = () => {
+          const database = opening.result
+          const keys = database.transaction('copies').objectStore('copies').getAllKeys()
+          keys.onsuccess = () => {
+            database.close()
+            resolve((keys.result as [string, string][]).map(([, name]) => name))
+          }
+        }
+      }),
+  )
+}
+
 test('opens without a connection once it was opened with one', async ({
   page,
   context,
@@ -79,6 +98,13 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await unlock(page, { remember: true })
   const greeting = page.getByRole('heading', { name: /^Good (morning|afternoon|evening)/ })
   await expect(greeting).toBeVisible()
+  await expect(page.getByText('Warteg')).toBeVisible()
+  const year = new Date().getFullYear()
+  await expect
+    .poll(() => savedCopies(page))
+    .toEqual(
+      expect.arrayContaining(['wallets', `transactions:${year}`, 'categories', 'income-day']),
+    )
 
   await page.unroute('**/api/**')
   await context.setOffline(true)
@@ -94,6 +120,21 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await expect(greeting).toBeVisible()
   await expect(page.getByLabel(`Account, ${ACCOUNT.name}`)).toBeVisible()
 
+  // What it showed last time is still there, and says from when it is.
+  await expect(page.getByText(/Showing what this device saved today at \d\d:\d\d/)).toBeVisible()
+  await expect(page.getByText('Rp 1.750.000').first()).toBeVisible()
+  await expect(page.getByText('Warteg')).toBeVisible()
+  await page.getByRole('link', { name: 'Transactions', exact: true }).click()
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByText(/ · 3 transactions$/)).toBeVisible()
+  await expect(page.getByText('December salary')).toBeVisible()
+  await page.getByRole('link', { name: 'Wallet', exact: true }).click()
+  await page.getByText('Bank Jago').first().click()
+  await expect(page).toHaveURL(/\/wallets\/2222/)
+  await expect(page.getByText('Rp 500.000').first()).toBeVisible()
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  await expect(greeting).toBeVisible()
+
   // Back online with the session still alive: the app stays unlocked.
   const backend = await mockBackend(page)
   backend.hasSession = true
@@ -102,11 +143,14 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await refreshed
   await expect(page.getByText("You're offline.")).toBeHidden()
   await expect(greeting).toBeVisible()
+  await expect(page.getByText('Showing what this device saved')).toBeHidden()
 
   // Once the server says the session is over, a password is not enough without it.
   backend.hasSession = false
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
+  // Nor does this device keep anything of theirs.
+  await expect.poll(() => savedCopies(page)).toEqual([])
   await page.unroute('**/api/**')
   await context.setOffline(true)
   await page.reload()

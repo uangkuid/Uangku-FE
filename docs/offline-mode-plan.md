@@ -1,6 +1,6 @@
 # Plan: offline mode (PWA)
 
-Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 dan 2 selesai** (fase 2 di balik flag, mati). Dasar:
+Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 sampai 3 selesai** (fase 2 dan 3 di balik flag, mati). Dasar:
 `docs/api-contract.md` §2, §3.5, §4.10, §4.11, §5.5; kode `features/auth`, `transaction`, `wallet`;
 backend `UserSessionServiceImplement`; core lib `docs/handover-core-database-cache.md`.
 
@@ -251,10 +251,29 @@ Catatan hasil (selesai):
 - Sign out tetap butuh koneksi, karena cookie sesi hanya bisa dihapus server.
 - `navigator.storage.persist()` ditunda ke fase 4: belum ada data yang hilangnya merugikan, dan Firefox
   menampilkan izin ke user.
-- Layar setelah unlock offline masih menampilkan gagal memuat, sampai cache di fase 3.
 
 **Fase 3: cache baca.** `uangku-offline`, cache untuk wallet, transaksi, kategori, dan tanggal gajian.
 _Selesai bila:_ Home, Transactions, dan halaman wallet tampil benar setelah reload tanpa jaringan.
+
+Catatan hasil (selesai):
+
+- `OfflineCache` (`src/core/cache/`) menyimpan tiap daftar sebagai satu isi tersegel di IndexedDB
+  `uangku-offline`. Hanya aktif kalau flag menyala, kunci terbuka, dan vault perangkat ini milik user itu.
+  Isi yang gagal disimpan atau dibuka dianggap tidak ada, tidak pernah menjadi error.
+- Yang disimpan: wallet **personal** dengan saldonya, transaksi personal tahun ini dan tahun lalu, kategori,
+  subkategori yang pernah dibuka, tanggal gajian, dan revisi tertinggi. Data family menunggu fase 5: saat
+  offline layar mengatakan data family tidak termuat, dan yang personal tetap tampil.
+- Salinan tampil lebih dulu selama server belum menjawab. Begitu dijawab, isinya diganti. Waktunya disebut di
+  banner global ("Showing what this device saved today at 14:05"), bukan di tiap layar.
+- Saat server terjangkau lagi, yang masih berupa salinan atau gagal dimuat dibaca ulang sendiri. Kalau server
+  menjawab error, banner menawarkan Refresh.
+- Filter tanpa tanggal dan tahun di luar dua tahun itu mengatakan "This isn't saved on this device".
+- Awal tahun baru saat offline: tahun baru tampil kosong per jawaban terakhir, bukan gagal.
+- **Cache dihapus setiap kali vault hilang**: sign out, sesi diakhiri server, akun lain, atau flag mati. Ini
+  lebih ketat dari §5.6. Perlindungan rollback ikut mulai dari awal sesudahnya. Ganti password membuat kunci
+  cache baru dan membuang isi lama.
+- Data baru tersimpan setelah layar yang memuatnya pernah dibuka saat online.
+- Diuji di Chromium dengan library asli. IndexedDB di Firefox, Safari, dan HP fisik belum diuji.
 
 **Fase 4: outbox dan label.** Antrean, sync, tag, saldo gabungan, ubah dan hapus yang belum sync, peringatan
 sign out.

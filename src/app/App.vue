@@ -12,6 +12,7 @@ import { watchConnection } from '@/core/network/watchConnection'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { usePendingFamilyKit } from '@/features/family/presentation/composables/usePendingFamilyKit'
 import AppNotices from './AppNotices.vue'
+import { wireOfflineCache } from './offlineCacheWiring'
 import { wireSession } from './sessionWiring'
 
 const overlays = useOverlayStore()
@@ -19,6 +20,7 @@ const transactionForm = useTransactionFormStore()
 const accountSheet = useAccountSheetStore()
 const session = useSessionStore()
 
+onUnmounted(wireOfflineCache())
 onUnmounted(wireSession(useRouter()))
 onUnmounted(watchConnection())
 usePendingFamilyKit()
