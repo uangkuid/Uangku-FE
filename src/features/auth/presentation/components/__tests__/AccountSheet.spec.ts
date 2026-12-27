@@ -34,8 +34,13 @@ const { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay } = vi
 }))
 const ownSafetyNumber = vi.hoisted(() => vi.fn<() => Promise<{ safetyNumber: string }>>())
 vi.mock('@/features/family/di', () => ({ familyKeyUseCases: { ownSafetyNumber } }))
+const { requestCode, enable } = vi.hoisted(() => ({
+  requestCode: vi.fn<() => Promise<{ email: string; uuid: string }>>(),
+  enable: vi.fn<() => Promise<'enabled' | 'alreadyEnabled'>>(),
+}))
 vi.mock('@/features/auth/di', () => ({
   authUseCases: { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay },
+  pinUseCases: { requestCode, enable },
 }))
 
 const { decodePhoto } = vi.hoisted(() => ({
@@ -154,8 +159,8 @@ describe('AccountSheet', () => {
     ]) {
       expect(wrapper.text()).toContain(label)
     }
-    // Dark Mode, then Require PIN, which cannot be changed yet.
-    expect(wrapper.findAll('[role="switch"]')[1]!.attributes('disabled')).toBeDefined()
+    // Dark Mode, then Require PIN.
+    expect(wrapper.findAll('[role="switch"]')[1]!.attributes('disabled')).toBeUndefined()
 
     await wrapper.get('a[href="#"]').trigger('click')
     expect(signOut).not.toHaveBeenCalled()
@@ -485,6 +490,54 @@ describe('AccountSheet', () => {
 
       finish()
       await flushPromises()
+    })
+  })
+
+  describe('require PIN', () => {
+    const pinSwitch = (wrapper: VueWrapper) => wrapper.findAll('[role="switch"]')[1]!
+    const sheet = () => document.querySelector<HTMLFormElement>('[role="dialog"] form')
+
+    async function enter(digits: string) {
+      const input = sheet()!.querySelector('input')!
+      input.value = digits
+      input.dispatchEvent(new Event('input'))
+      await flushPromises()
+      sheet()!.dispatchEvent(new Event('submit', { cancelable: true }))
+      await flushPromises()
+    }
+
+    async function setPin() {
+      requestCode.mockResolvedValue({ email: USER.email, uuid: 'code-1' })
+      const wrapper = mountSheet()
+      await pinSwitch(wrapper).trigger('click')
+      expect(pinSwitch(wrapper).attributes('aria-checked')).toBe('false')
+      await enter('123456')
+      await enter('123456')
+      await enter('654321')
+      return wrapper
+    }
+
+    it('opens Set PIN and is on, and locked, once that is done', async () => {
+      // The real repository records it in the session.
+      enable.mockImplementation(async () => {
+        useSessionStore().setPinEnabled(USER.id, true)
+        return 'enabled'
+      })
+
+      const wrapper = await setPin()
+
+      expect(sheet()).toBeNull()
+      expect(pinSwitch(wrapper).attributes('aria-checked')).toBe('true')
+      expect(pinSwitch(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).not.toContain('A PIN was already on')
+    })
+
+    it('says so when a PIN was on already', async () => {
+      enable.mockResolvedValue('alreadyEnabled')
+
+      const wrapper = await setPin()
+
+      expect(wrapper.text()).toContain('A PIN was already on')
     })
   })
 

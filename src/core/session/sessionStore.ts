@@ -59,6 +59,12 @@ export const useSessionStore = defineStore('session', () => {
     user.value = { ...user.value, name }
   }
 
+  /** Shows whether the PIN is on; ignored when the session belongs to another user by now. */
+  function setPinEnabled(userId: string, isPinEnabled: boolean) {
+    if (user.value?.id !== userId) return
+    user.value = { ...user.value, isPinEnabled }
+  }
+
   /**
    * Records that the user made, joined or left a family, so every screen sees it without another
    * `GET /user`. Ignored when the session belongs to another user by now.
@@ -96,6 +102,7 @@ export const useSessionStore = defineStore('session', () => {
     unlock,
     setAvatar,
     setName,
+    setPinEnabled,
     setFamily,
     clear,
     reset,

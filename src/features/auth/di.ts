@@ -1,8 +1,10 @@
 import { walletUseCases } from '@/features/wallet/di'
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
 import { OfflineVault } from './data/local/OfflineVault'
+import { PinRepositoryImpl } from './data/PinRepositoryImpl'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
 import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
+import { enablePinUseCase, requestPinCodeUseCase } from './domain/usecase/pin'
 import {
   createAccountUseCase,
   discardRegistrationUseCase,
@@ -32,8 +34,14 @@ import { signInUseCase } from './domain/usecase/signIn'
  */
 const offlineVault = new OfflineVault()
 const authRepository = new AuthRepositoryImpl(offlineVault)
+const pinRepository = new PinRepositoryImpl()
 const secretKeyStorage = new SecretKeyStorage()
 const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
+
+export const pinUseCases = {
+  requestCode: requestPinCodeUseCase(pinRepository),
+  enable: enablePinUseCase(pinRepository),
+}
 
 export const registrationUseCases = {
   reserveEmail: reserveEmailUseCase(registrationRepository),

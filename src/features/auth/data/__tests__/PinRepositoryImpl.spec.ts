@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import type { User } from '@/core/model'
+import { envelope, stubFetch, type FakeResponse } from '@/core/network/__tests__/fakeFetch'
+import { useSessionStore } from '@/core/session/sessionStore'
+import { PinRepositoryImpl } from '../PinRepositoryImpl'
+
+const USER: User = {
+  id: 'u1',
+  name: 'Orata Kashi',
+  email: 'orata@uangku.com',
+  avatar: null,
+  isPinEnabled: false,
+  family: null,
+}
+const NEW_PIN = { pin: '123456', code: '654321', uuid: 'code-1' }
+
+const ok: FakeResponse = { body: envelope(null) }
+const refused = (message: string, status = 400): FakeResponse => ({
+  status,
+  body: envelope(null, status, message),
+})
+const sent: FakeResponse = { body: envelope({ email: USER.email, uuid: 'code-1' }) }
+
+function server(answers: Partial<Record<'init' | 'send' | 'create', FakeResponse>>) {
+  return stubFetch((path) => {
+    if (path === '/api/auth/pin/init') return answers.init ?? ok
+    if (path === '/api/otp/send/pin') return answers.send ?? sent
+    return answers.create ?? ok
+  })
+}
+
+const pins = new PinRepositoryImpl()
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  useSessionStore().unlock(USER)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('PinRepositoryImpl', () => {
+  it('opens a PIN session and has the code sent', async () => {
+    const fetchMock = server({})
+
+    await expect(pins.requestCode()).resolves.toEqual({ email: USER.email, uuid: 'code-1' })
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/auth/pin/init',
+      '/api/otp/send/pin',
+    ])
+  })
+
+  it('has a code sent for the session that still stands', async () => {
+    server({ init: refused('PIN session already exist') })
+
+    await expect(pins.requestCode()).resolves.toMatchObject({ uuid: 'code-1' })
+  })
+
+  it('sends no code when the session cannot be opened', async () => {
+    const fetchMock = server({ init: refused('Failed init PIN', 500) })
+
+    await expect(pins.requestCode()).rejects.toMatchObject({ error: { kind: 'unreachable' } })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns the PIN on and shows it in the session', async () => {
+    const fetchMock = server({})
+
+    await expect(pins.enable(NEW_PIN)).resolves.toBe('enabled')
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({
+      pin: '123456',
+      pin_confirmation: '123456',
+      uuid: 'code-1',
+      otp: '654321',
+    })
+    expect(useSessionStore().user?.isPinEnabled).toBe(true)
+  })
+
+  it('says that a PIN was on already, and shows it', async () => {
+    server({ create: refused('PIN is already enabled') })
+
+    await expect(pins.enable(NEW_PIN)).resolves.toBe('alreadyEnabled')
+    expect(useSessionStore().user?.isPinEnabled).toBe(true)
+  })
+
+  it.each([
+    ['Invalid OTP', 'wrongCode'],
+    ['Illegal OTP access!', 'wrongCode'],
+    ['PIN session expired please try again!', 'codeExpired'],
+    ['Too many invalid OTP attempts, please request a new OTP!', 'codeExpired'],
+    ['OTP session expired, please request a new OTP!', 'codeExpired'],
+    ['Failed create PIN', 'unexpected'],
+  ])('reads "%s" as %s and leaves the PIN off', async (message, kind) => {
+    server({ create: refused(message) })
+
+    await expect(pins.enable(NEW_PIN)).rejects.toMatchObject({ error: { kind } })
+    expect(useSessionStore().user?.isPinEnabled).toBe(false)
+  })
+
+  it("does not show another account's PIN as this one's", async () => {
+    stubFetch(() => {
+      useSessionStore().unlock({ ...USER, id: 'u2' })
+      return ok
+    })
+
+    await pins.enable(NEW_PIN)
+
+    expect(useSessionStore().user?.isPinEnabled).toBe(false)
+  })
+})

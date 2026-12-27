@@ -1,4 +1,4 @@
-import { ACCOUNT, signIn } from './support/mockApi'
+import { ACCOUNT, SIGN_UP_CODE, signIn } from './support/mockApi'
 import { test, expect } from './support/test'
 
 test('opens My Account over the screen and closes it with Escape', async ({ page }) => {
@@ -155,4 +155,34 @@ test('keeps the income date picked in Date Settings', async ({ page }) => {
 
   await account.getByRole('button', { name: 'Date Settings' }).click()
   await expect(settings.getByRole('radio', { name: '25', exact: true })).toBeChecked()
+})
+
+test('turns on the PIN from the Require PIN switch', async ({ page }) => {
+  const backend = await signIn(page, '/')
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  const toggle = page.getByRole('switch', { name: 'Require PIN' })
+  await toggle.click()
+
+  const sheet = page.getByRole('dialog', { name: 'Set PIN' })
+  await sheet.getByRole('textbox', { name: 'New PIN' }).fill('246810')
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+  await sheet.getByRole('textbox', { name: 'Confirm PIN' }).fill('246810')
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+
+  const code = sheet.getByRole('textbox', { name: 'Verification code' })
+  await code.fill('000000')
+  await sheet.getByRole('button', { name: 'Turn on PIN' }).click()
+  await expect(sheet.getByRole('alert')).toContainText("That code isn't right.")
+  await code.fill(SIGN_UP_CODE)
+  await sheet.getByRole('button', { name: 'Turn on PIN' }).click()
+
+  await expect(sheet).toHaveCount(0)
+  await expect(toggle).toBeChecked()
+  await expect(toggle).toBeDisabled()
+  expect(backend.createdPins.at(-1)).toEqual({
+    pin: '246810',
+    pin_confirmation: '246810',
+    uuid: 'pin-code',
+    otp: SIGN_UP_CODE,
+  })
 })
