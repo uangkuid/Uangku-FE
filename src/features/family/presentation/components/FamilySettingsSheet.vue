@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
+import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import IconLogout from '@/core/designsystem/icons/IconLogout.vue'
 import IconPencil from '@/core/designsystem/icons/IconPencil.vue'
 import IconRefresh from '@/core/designsystem/icons/IconRefresh.vue'
+import IconShieldCheck from '@/core/designsystem/icons/IconShieldCheck.vue'
 import OraList from '@/core/designsystem/list/OraList.vue'
 import OraListItem from '@/core/designsystem/list/OraListItem.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
@@ -20,10 +22,12 @@ const emit = defineEmits<{
   close: []
   /** The admin asked to rotate the family key. */
   rotate: []
+  /** The list of members was asked for. */
+  members: []
 }>()
 
 const family = useFamilyStore()
-/** Renaming and the keys need the family open; leaving does not. */
+/** Renaming, the keys and the members need the family open; leaving does not. */
 const manageable = computed(() => family.isAdmin && family.status === 'ready')
 const currentName = computed(() => {
   const current = family.details?.name
@@ -73,7 +77,10 @@ function leave() {
 }
 </script>
 
-<!-- The family's settings (no design yet, a plain sheet). -->
+<!--
+  `Popup — Edit Family` (admins) and `Popup — Family Settings`. Both lead to the member list: members
+  go there to verify, since that is what lets them read what someone wrote.
+-->
 <template>
   <OraModalSheet
     :title="family.isAdmin ? 'Edit family' : 'Family settings'"
@@ -83,11 +90,28 @@ function leave() {
     @close="emit('close')"
   >
     <div class="flex flex-col gap-4 px-7 pt-2 pb-6">
-      <OraList v-if="manageable">
-        <OraListItem as="button" class="w-full" :disabled="busy" @click="openRename">
+      <OraList v-if="family.status === 'ready'">
+        <OraListItem
+          v-if="manageable"
+          as="button"
+          class="w-full"
+          :disabled="busy"
+          @click="openRename"
+        >
           <template #leading><IconPencil class="size-6 text-on-surface-variant" /></template>
           <template #headline>Family name</template>
           <template v-if="currentName" #supporting>{{ currentName }}</template>
+          <template #trailing><IconChevronRight class="size-6" /></template>
+        </OraListItem>
+        <OraListItem as="button" class="w-full" :disabled="busy" @click="emit('members')">
+          <template #leading>
+            <component
+              :is="family.isAdmin ? IconFamily : IconShieldCheck"
+              class="size-6 text-on-surface-variant"
+            />
+          </template>
+          <template #headline>{{ family.isAdmin ? 'Manage members' : 'Verify members' }}</template>
+          <template v-if="!family.isAdmin" #supporting>To read what others wrote</template>
           <template #trailing><IconChevronRight class="size-6" /></template>
         </OraListItem>
       </OraList>

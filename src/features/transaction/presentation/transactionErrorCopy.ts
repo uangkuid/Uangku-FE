@@ -8,7 +8,7 @@ const COPY: Record<TransactionFailure, string> = {
   busy: 'This wallet is being changed somewhere else. Try again in a moment.',
   tooLarge: 'This would make the wallet’s balance too large.',
   unverified:
-    'Someone you haven’t verified changed this wallet last. Verify them on the Family page, then try again.',
+    'Someone you haven’t verified changed this wallet last. Verify them in the Family page’s settings, then try again.',
   notKept: 'This device couldn’t save it, so nothing was recorded. Reconnect and try again.',
   syncing: 'This is being synced, or just was. Close it and look again in a moment.',
 }
@@ -20,7 +20,7 @@ const TRANSFER_COPY: Record<TransactionFailure, string> = {
   busy: 'One of these wallets is being changed somewhere else. Try again in a moment.',
   tooLarge: 'This would make a wallet’s balance too large.',
   unverified:
-    'Someone you haven’t verified changed one of these wallets last. Verify them on the Family page, then try again.',
+    'Someone you haven’t verified changed one of these wallets last. Verify them in the Family page’s settings, then try again.',
   notKept: COPY.notKept,
   syncing: COPY.syncing,
 }

@@ -23,15 +23,15 @@ onMounted(async () => {
 </script>
 
 <!--
-  The user's own safety number, made from their own keys on this device, for an admin to compare
-  before giving them the family key. It needs no family key, so it opens while the family is locked.
+  The user's own safety number, made from their own keys on this device, for whoever verifies them
+  to compare. It needs no family key, so it opens while the family is locked.
 -->
 <template>
-  <OraModalSheet title="My safety number" overline="Family" @close="emit('close')">
+  <OraModalSheet title="My safety number" overline="My Account" @close="emit('close')">
     <div class="flex flex-col gap-5 px-7 pt-2 pb-6">
       <p class="text-body-large text-on-surface-variant">
-        Show this to the admin who is about to give you the family key, in person or on a call you
-        trust. They compare it with the number on their screen: if they differ, do not continue.
+        Show this to the family member who is verifying you, in person or on a call you trust. They
+        compare it with the number on their screen: if they differ, do not continue.
       </p>
       <p v-if="loading" role="status" class="text-body-medium text-on-surface-variant">
         Reading your keys…

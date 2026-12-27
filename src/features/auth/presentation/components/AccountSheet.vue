@@ -12,6 +12,7 @@ import IconLogout from '@/core/designsystem/icons/IconLogout.vue'
 import IconMoon from '@/core/designsystem/icons/IconMoon.vue'
 import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
 import IconShield from '@/core/designsystem/icons/IconShield.vue'
+import IconShieldCheck from '@/core/designsystem/icons/IconShieldCheck.vue'
 import IconSliders from '@/core/designsystem/icons/IconSliders.vue'
 import IconUser from '@/core/designsystem/icons/IconUser.vue'
 import IconWallet from '@/core/designsystem/icons/IconWallet.vue'
@@ -30,6 +31,7 @@ import { useChangeName } from '@/features/auth/presentation/composables/useChang
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
+import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnSafetyNumberSheet.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
@@ -54,23 +56,30 @@ interface Row {
 
 const editName = useOverlay()
 const dateSettings = useOverlay()
+const safetyNumber = useOverlay()
+const session = useSessionStore()
+const user = computed(() => session.user)
 // Told here too when the change fails after its sheet was closed.
 const { failure: nameFailure } = useChangeName()
 const { failure: dateFailure } = useIncomeDay()
 
 // A row with neither `to` nor `open` is a placeholder until its screen exists.
-const cards: Row[][] = [
+const cards = computed<Row[][]>(() => [
   [
     { label: 'Family', icon: IconFamily, to: { name: 'family' } },
     { label: 'Wallet', icon: IconWallet, to: { name: 'wallets' } },
     { label: 'Category', icon: IconSliders },
     { label: 'Secret Key', icon: IconKey },
+    // The number is compared with a member of the same family, so only they have a use for it.
+    ...(user.value?.family
+      ? [{ label: 'My Safety Number', icon: IconShieldCheck, open: () => safetyNumber.open() }]
+      : []),
   ],
   [
     { label: 'Personal Settings', icon: IconUser, open: () => editName.open() },
     { label: 'Date Settings', icon: IconCalendar, open: () => dateSettings.open() },
   ],
-]
+])
 const securityRows: Row[] = [
   { label: 'Change Password', icon: IconPassword },
   { label: 'Change Secret Key', icon: IconKey },
@@ -85,8 +94,6 @@ function rowAttrs({ to, open }: Row) {
   return { as: ComingSoonLink }
 }
 
-const session = useSessionStore()
-const user = computed(() => session.user)
 const pinLabelId = useId()
 const themeLabelId = useId()
 const theme = useThemeStore()
@@ -163,8 +170,14 @@ async function onPhotoPicked(event: Event) {
   <OraModalSheet
     title="My Account"
     overline=""
-    :covered="crop.isOpen || editName.isOpen || dateSettings.isOpen || askLogout.isOpen"
-    :receded="crop.isOpen || editName.isOpen || dateSettings.isOpen"
+    :covered="
+      crop.isOpen ||
+      editName.isOpen ||
+      dateSettings.isOpen ||
+      safetyNumber.isOpen ||
+      askLogout.isOpen
+    "
+    :receded="crop.isOpen || editName.isOpen || dateSettings.isOpen || safetyNumber.isOpen"
     @close="emit('close')"
   >
     <div class="flex flex-col gap-4 px-7 pt-2 pb-6">
@@ -358,6 +371,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <DateSettingsSheet v-if="dateSettings.isOpen" @close="dateSettings.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <OwnSafetyNumberSheet v-if="safetyNumber.isOpen" @close="safetyNumber.close()" />
     </OraOverlay>
   </OraModalSheet>
 </template>

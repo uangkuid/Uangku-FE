@@ -32,6 +32,8 @@ const { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay } = vi
   updateAvatar: vi.fn<(photo: Blob) => Promise<string>>(async () => 'https://files/new.jpg'),
   updateName: vi.fn<(name: string) => Promise<void>>(async () => {}),
 }))
+const ownSafetyNumber = vi.hoisted(() => vi.fn<() => Promise<{ safetyNumber: string }>>())
+vi.mock('@/features/family/di', () => ({ familyKeyUseCases: { ownSafetyNumber } }))
 vi.mock('@/features/auth/di', () => ({
   authUseCases: { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay },
 }))
@@ -109,6 +111,23 @@ describe('AccountSheet', () => {
     expect(wrapper.text()).toContain('Orata Kashi')
     expect(wrapper.text()).toContain('orata@uangku.com')
     expect(wrapper.text()).not.toContain('Family owner')
+  })
+
+  it('shows the safety number of a user who belongs to a family', async () => {
+    ownSafetyNumber.mockResolvedValue({ safetyNumber: '1'.repeat(60) })
+    const wrapper = mountSheet({ ...USER, family: { id: 'f1', role: 'Member' } })
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'My Safety Number')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(ownSafetyNumber).toHaveBeenCalled()
+  })
+
+  it('has no safety number to show without a family', () => {
+    expect(mountSheet().text()).not.toContain('My Safety Number')
   })
 
   it('names the role of a user who belongs to a family', () => {

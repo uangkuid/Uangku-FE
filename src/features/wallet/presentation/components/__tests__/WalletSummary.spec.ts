@@ -194,7 +194,7 @@ describe('WalletSummary', () => {
     }
     await rows[3]!.trigger('click')
     await flushPromises()
-    expect(dialog()).toContain('Verify the member who wrote this on the Family page')
+    expect(dialog()).toContain('Verify the member who wrote this in the Family page’s settings')
   })
 
   it('reads a family wallet again when it is opened again', async () => {

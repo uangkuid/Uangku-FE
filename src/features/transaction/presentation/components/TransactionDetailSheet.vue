@@ -195,7 +195,7 @@ const rowClasses =
         >
           {{
             unverified
-              ? 'Verify the member who wrote this on the Family page to read and change it.'
+              ? 'Verify the member who wrote this in the Family page’s settings to read and change it.'
               : locked && !unreadable
                 ? locked
                 : "This transaction can't be changed here, because it didn't open with your keys."
