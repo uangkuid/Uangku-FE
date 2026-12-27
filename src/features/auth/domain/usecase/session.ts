@@ -2,6 +2,7 @@ import type { User } from '@/core/model'
 import type { AuthRepository, SecretKeyRepository } from '../AuthRepository'
 import type { IncomeDay } from '../model/IncomeDay'
 import type { OfflineAccess, OfflineAccessRepository } from '../OfflineAccessRepository'
+import type { PinUnlockRepository } from '../PinUnlockRepository'
 
 /** After a load: the user of a session that is still alive (locked), or null. */
 export function restoreSessionUseCase(auth: AuthRepository) {
@@ -10,10 +11,19 @@ export function restoreSessionUseCase(auth: AuthRepository) {
 
 /**
  * Ends the session. A remembered Secret Key stays: the device is still trusted, and the key alone
- * opens nothing without the password. Unlocking without a connection takes a new sign-in.
+ * opens nothing without the password. Unlocking with the PIN or without a connection takes a new
+ * sign-in.
  */
-export function signOutUseCase(auth: AuthRepository) {
-  return (): Promise<void> => auth.signOut()
+export function signOutUseCase(
+  auth: AuthRepository,
+  pinUnlock: Pick<PinUnlockRepository, 'revoke'>,
+) {
+  return async (): Promise<void> => {
+    // The server only takes it while the session lives.
+    const forget = await pinUnlock.revoke()
+    await auth.signOut()
+    await forget()
+  }
 }
 
 /** The signed-in user's Secret Key, held in memory while unlocked. */

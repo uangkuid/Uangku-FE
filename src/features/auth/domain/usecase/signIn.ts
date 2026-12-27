@@ -1,6 +1,7 @@
 import type { User } from '@/core/model'
 import type { AuthRepository, SecretKeyRepository } from '../AuthRepository'
 import type { OfflineAccessRepository } from '../OfflineAccessRepository'
+import type { PinUnlockRepository } from '../PinUnlockRepository'
 import { AuthFailure } from '../model/AuthError'
 import { isSecretKey, normalizeSecretKey } from '../secretKey'
 
@@ -19,12 +20,13 @@ export interface SignInInput {
 /**
  * Signs in, or unlocks a restored session, then keeps or forgets the Secret Key on this device.
  * Typing a key without ticking "remember" forgets any key stored for that email, and stops trusting
- * the device.
+ * the device. Unlocking with the PIN goes with the saved key.
  */
 export function signInUseCase(
   auth: AuthRepository,
   secretKeys: SecretKeyRepository,
   offline: Pick<OfflineAccessRepository, 'isTrusted'>,
+  pinUnlock: Pick<PinUnlockRepository, 'dropUntrusted'>,
 ) {
   return async ({ email, password, secretKey, remember }: SignInInput): Promise<User> => {
     const address = email.trim()
@@ -40,6 +42,7 @@ export function signInUseCase(
     if (secretKey !== null) {
       if (remember) await secretKeys.remember(address, key)
       else await secretKeys.forget(address)
+      await pinUnlock.dropUntrusted()
     }
     return user
   }

@@ -452,7 +452,7 @@ dengan mobile.
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.
   `LoginPreparation` bisa langsung di-destroy setelah `completeLogin`.
 - Setelah reload, sesi bisa pulih lewat refresh (§2.2), tapi data tetap terkunci sampai user
-  memasukkan password + Secret Key lagi. UI perlu state "terkunci" yang terpisah dari "belum login".
+  memasukkan password + Secret Key lagi, atau PIN di perangkat yang terdaftar (§4.7). UI perlu state "terkunci" yang terpisah dari "belum login".
 - Untuk cache terenkripsi di IndexedDB, pakai `createCacheKey` dan simpan hanya
   `wrappedCacheKeyBase64`. Setelah ganti kredensial, panggil `rewrapCacheKey` dengan sesi baru.
   FE memakainya untuk salinan baca offline (`OfflineCache`, di balik flag; `docs/offline-mode-plan.md` fase 3):
@@ -648,8 +648,8 @@ ditimpa.
 
 Urutan: `pre-change-password` → `otp/send/change-password` → `change-password`.
 
-| Endpoint                            | Body        | Sukses                                                       |
-| ----------------------------------- | ----------- | ------------------------------------------------------------ |
+| Endpoint                         | Body        | Sukses                                                  |
+| -------------------------------- | ----------- | ------------------------------------------------------- |
 | `POST /auth/pre-change-password` 🔒 | —           | `200`, `data: null` (`423` kalau pemeriksaan keamanan gagal) |
 | `POST /otp/send/change-password` 🔒 | —           | `200 { "data": { "email", "uuid" } }`                        |
 | `POST /auth/change-password` 🔒     | lihat bawah | `200`, `data: null`, **semua sesi dicabut**, cookie dihapus  |
@@ -699,7 +699,8 @@ langkah ini.
 
 ### 4.7 PIN transaksi
 
-PIN 6 digit untuk mengunci aksi tertentu. PIN tidak dipakai sebagai kunci enkripsi. Status PIN ada di
+PIN 6 digit untuk mengunci aksi tertentu dan membuka data yang terkunci di perangkat yang terdaftar. PIN sendiri
+bukan kunci enkripsi: tanpa `secret` dari server, segel di perangkat tidak terbuka. Status PIN ada di
 `GET /user` → `data.config.is_pin_enabled` (`0`/`1`).
 
 | Alur        | Urutan                                                                         |
@@ -722,6 +723,27 @@ PIN 6 digit untuk mengunci aksi tertentu. PIN tidak dipakai sebagai kunci enkrip
 
 OTP/uuid salah, sesi expired, atau field kosong → `400` dan PIN tidak berubah. `DELETE /auth/pin` dan
 `verify` berbagi kuota rate limit.
+
+**Unlock dengan PIN** (kontrak lengkap: `docs/encryption.md` §11.1 di Uangku-BE). Menggantikan password saat sesi
+terkunci (§3.5), hanya di perangkat yang mengingat Secret Key, dan hanya dengan koneksi.
+
+| Endpoint 🔒                 | Body                                                          | Sukses                                                                   |
+| --------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `POST /auth/pin/devices`             | `{ pin }` | `{ id, secret, expires_at }` (30 hari)                                                   |
+| `POST /auth/pin/devices/{id}/unlock` | `{ pin }` | `{ secret, public_key, wrapped_private_key, sign_public_key, wrapped_sign_private_key }` |
+| `DELETE /auth/pin/devices/{id}`      | —         | `200`, juga bila perangkat sudah tidak ada                                               |
+
+- PIN salah: `400` dengan `data: { reason: "invalid_pin", attempts_left }`. Setelah lima kali salah berturut-turut
+  (dihitung per akun, di semua endpoint PIN) `reason` menjadi `pin_blocked` (`400` saat mendaftar, `410` saat unlock)
+  sampai login dengan password. `410 device_gone`: perangkat kedaluwarsa atau dicabut. Setelah `410`, FE menghapus
+  segelnya dan meminta password.
+- **Mendaftar hanya setelah login dengan password atau setelah memasang PIN**, tidak pernah setelah unlock dengan PIN:
+  server tidak bisa membedakannya, dan batas 30 hari ada supaya user tidak lupa password.
+- `secret` dipakai sekali lalu dibuang (`sealPinUnlock` / `openPinUnlock`). `localStorage` `uangku.pin-unlock` hanya
+  berisi user id, email, id perangkat, `expiresAt`, dan segel itu yang dienkripsi lagi dengan `CryptoKey` non-extractable
+  (seperti Secret Key, §3.5), terikat pada user dan id perangkat.
+- PIN dikirim ke server, jadi UI tidak boleh bilang PIN tetap di perangkat.
+- Sign out memanggil `DELETE` sebelum `logout`, lalu menghapus segelnya.
 
 ### 4.8 User
 
@@ -1256,6 +1278,7 @@ Lebih dari batas → `429` dengan header `Retry-After`. Body-nya bukan amplop Ua
 | `POST /auth/register`, `/auth/reset-password`, `/otp/send/register`, `/otp/send/forgot-password`   | 10/menit per IP **dan** 5/menit per email                  |
 | `POST /auth/change-password`, `/otp/send/change-password`, `/otp/send/pin`, `/otp/send/forgot-pin` | 5/menit per user, kuota per route                          |
 | `POST /auth/pin`, `POST /auth/pin/reset`                                                           | 5/menit, kuota terpisah                                    |
+| `POST /auth/pin/devices`, `POST /auth/pin/devices/{id}/unlock`                                     | 10/menit, kuota terpisah                                   |
 | `POST /auth/pin/verify` + `DELETE /auth/pin`                                                       | 5/menit, **berbagi** kuota                                 |
 | `GET /family/{id}/secret-wrap`                                                                     | 5/menit dan 30/jam per user                                |
 | `POST /family/{id}/invite`, `POST /family/join`                                                    | 10/menit dan 60/jam per user, kuota per route              |

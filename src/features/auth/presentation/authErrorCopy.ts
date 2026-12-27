@@ -25,6 +25,15 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
         : 'Email, password or Secret Key is incorrect.'
     case 'wrongOffline':
       return 'Password or Secret Key is incorrect. If you changed them on another device, use the old ones or go online first.'
+    case 'wrongPin':
+      if (error.attemptsLeft === null) return "That PIN isn't right. Try again."
+      return error.attemptsLeft === 1
+        ? "That PIN isn't right. You have 1 try left."
+        : `That PIN isn't right. You have ${error.attemptsLeft} tries left.`
+    case 'pinBlocked':
+      return 'Too many wrong PINs. Sign in with your password to use your PIN again.'
+    case 'pinUnlockGone':
+      return "Your PIN can't unlock this device anymore. Enter your password instead."
     case 'accountDisabled':
       return error.message
     case 'rateLimited':

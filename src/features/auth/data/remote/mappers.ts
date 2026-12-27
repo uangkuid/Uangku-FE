@@ -66,6 +66,29 @@ export function toPinError(error: unknown): AuthError {
   return toAuthError(error)
 }
 
+/**
+ * Maps a failed request or crypto call of unlocking with the PIN (§4.7). The server has checked the
+ * PIN before the sealed key is opened, so one that does not open can never be used again.
+ */
+export function toPinUnlockError(error: unknown): AuthError {
+  if (error instanceof ApiError && (error.status === 400 || error.status === 410)) {
+    const { reason, attempts_left: left } = (error.data ?? {}) as Record<string, unknown>
+    if (reason === 'pin_blocked') return { kind: 'pinBlocked' }
+    if (error.status === 410) return { kind: 'pinUnlockGone' }
+    if (reason === 'invalid_pin') {
+      return { kind: 'wrongPin', attemptsLeft: typeof left === 'number' ? left : null }
+    }
+    return { kind: 'unexpected' }
+  }
+  if (
+    error instanceof UangkuCryptoError &&
+    ['INTEGRITY_CHECK_FAILURE', 'INVALID_CIPHERTEXT_FORMAT'].includes(error.code)
+  ) {
+    return { kind: 'pinUnlockGone' }
+  }
+  return toAuthError(error)
+}
+
 export function toUser(dto: UserDto): User {
   return {
     id: dto.id,

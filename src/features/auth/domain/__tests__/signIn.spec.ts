@@ -32,7 +32,9 @@ function fakes(remembered: string | null = null, trusted = false) {
     remember: vi.fn<SecretKeyRepository['remember']>(async () => {}),
     forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
   }
-  return { auth, secretKeys, signIn: signInUseCase(auth, secretKeys, { isTrusted: () => trusted }) }
+  const dropUntrusted = vi.fn<() => Promise<void>>(async () => {})
+  const signIn = signInUseCase(auth, secretKeys, { isTrusted: () => trusted }, { dropUntrusted })
+  return { auth, secretKeys, dropUntrusted, signIn }
 }
 
 describe('secret key', () => {
@@ -67,6 +69,17 @@ describe('signInUseCase', () => {
       trusted: true,
     })
     expect(secretKeys.remember).toHaveBeenCalledWith('budi@uangku.id', KEY)
+  })
+
+  it('checks the PIN unlock once the remembered key has changed', async () => {
+    const { secretKeys, dropUntrusted, signIn } = fakes(KEY)
+
+    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: false })
+
+    expect(dropUntrusted).toHaveBeenCalledOnce()
+    expect(dropUntrusted.mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(secretKeys.forget).mock.invocationCallOrder[0]!,
+    )
   })
 
   it('forgets a remembered key when the user types one without ticking remember', async () => {

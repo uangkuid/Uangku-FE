@@ -266,6 +266,8 @@ export interface FakeBackend {
   joins: Record<string, unknown>[]
   /** The bodies of `POST /auth/pin`, the ones refused for a wrong code too. */
   createdPins: Record<string, unknown>[]
+  /** The devices that unlock with the PIN: the server's secret of each, by id. */
+  pinDevices: Map<string, string>
   /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
@@ -295,6 +297,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     createdTransactions: [],
     createdTransfers: [],
     createdPins: [],
+    pinDevices: new Map(),
     avatarUploads: [],
     createdFamilies: [],
     joins: [],
@@ -326,6 +329,18 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
   let name = ACCOUNT.name
   let startDate: string | null = null
   let isPinEnabled = false
+  let wrongPins = 0
+  /** Why the PIN of a request is refused, as the backend says it, or null when it is right. */
+  const refusePin = (pin: unknown) => {
+    if (wrongPins < 5 && pin === backend.createdPins.at(-1)?.pin) {
+      wrongPins = 0
+      return null
+    }
+    wrongPins = Math.min(wrongPins + 1, 5)
+    if (wrongPins === 5) backend.pinDevices.clear()
+    const reason = wrongPins === 5 ? 'pin_blocked' : 'invalid_pin'
+    return { reason, attempts_left: 5 - wrongPins }
+  }
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -453,6 +468,26 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       return reply(201, { transfer_id: id })
     }
 
+    const pinDevice = /^\/auth\/pin\/devices\/([^/]+)(\/unlock)?$/.exec(path)
+    if (pinDevice) {
+      const id = pinDevice[1]!
+      if (request.method() === 'DELETE') {
+        backend.pinDevices.delete(id)
+        return reply(200, null, 'Disable PIN unlock success')
+      }
+      const secret = backend.pinDevices.get(id)
+      if (!secret) return reply(410, { reason: 'device_gone' }, 'Use your password')
+      const refusal = refusePin(body.pin)
+      if (refusal) return reply(refusal.attempts_left ? 400 : 410, refusal, 'Invalid PIN')
+      return reply(200, {
+        secret,
+        public_key: publicKey,
+        wrapped_private_key: wrappedPrivateKey,
+        sign_public_key: signPublicKey,
+        wrapped_sign_private_key: wrappedSignPrivateKey,
+      })
+    }
+
     const transactionId = /^\/transaction\/([^/]+)$/.exec(path)?.[1]
     if (transactionId) {
       const known = transactions.find(({ id }) => id === transactionId)
@@ -567,6 +602,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         }
         backend.hasSession = true
         backend.logins += 1
+        wrongPins = 0
         return reply(200, {
           id: ACCOUNT.id,
           name: ACCOUNT.name,
@@ -613,6 +649,15 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         if (body.otp !== SIGN_UP_CODE) return reply(400, null, 'Invalid OTP')
         isPinEnabled = true
         return reply(200, null, 'Create PIN success')
+      case 'POST /auth/pin/devices': {
+        const refusal = refusePin(body.pin)
+        if (refusal) return reply(400, refusal, 'Invalid PIN')
+        const id = crypto.randomUUID()
+        const secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+        backend.pinDevices.set(id, secret)
+        const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+        return reply(200, { id, secret, expires_at: expires.toISOString() })
+      }
       case 'POST /user/avatar':
         backend.avatarUploads.push({
           contentType: request.headers()['content-type'] ?? '',
