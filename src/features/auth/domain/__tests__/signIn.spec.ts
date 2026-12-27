@@ -19,6 +19,7 @@ function fakes(remembered: string | null = null, trusted = false) {
   const auth: AuthRepository = {
     restoreSession: vi.fn<AuthRepository['restoreSession']>(),
     signIn: vi.fn<AuthRepository['signIn']>(async () => USER),
+    secretKey: vi.fn<AuthRepository['secretKey']>(),
     signOut: vi.fn<AuthRepository['signOut']>(),
     updateAvatar: vi.fn<AuthRepository['updateAvatar']>(),
     updateName: vi.fn<AuthRepository['updateName']>(),

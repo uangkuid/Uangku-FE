@@ -92,7 +92,7 @@ export class AuthRepositoryImpl implements AuthRepository {
       unlocked.destroy()
       throw new AuthFailure({ kind: 'unreachable' })
     }
-    keyring.set(unlocked, vault.user.id)
+    keyring.set(unlocked, vault.user.id, secretKey)
     useSessionStore().unlock(vault.user)
     // Trusting it changes nothing: the server was not reached, so the days keep counting.
     if (!trusted) this.offline.distrust(vault.user)
@@ -142,7 +142,7 @@ export class AuthRepositoryImpl implements AuthRepository {
         }
 
         const session = useSessionStore()
-        keyring.set(unlocked, user.id)
+        keyring.set(unlocked, user.id, secretKey)
         session.setAccessToken(login.token)
         session.unlock(user)
         if (trusted) {
@@ -163,6 +163,10 @@ export class AuthRepositoryImpl implements AuthRepository {
         throw new AuthFailure(toAuthError(error))
       }
     })
+  }
+
+  secretKey(): string | null {
+    return keyring.secretKey
   }
 
   /** `docs/api-contract.md` §4.8. */

@@ -179,6 +179,7 @@ describe('createAccount', () => {
     expect(session.accessToken).toBe('access')
     expect(keyring.session).toBe(crypto.session)
     expect(keyring.userId).toBe('u1')
+    expect(keyring.secretKey).toBe(crypto.result.secretKey)
     // The keyring owns the session now.
     repository.discard()
     expect(crypto.session.destroy).not.toHaveBeenCalled()

@@ -4,6 +4,7 @@ import { familyKeyring } from './familyKeyring'
 
 let session: UnlockedSession | null = null
 let userId: string | null = null
+let secretKey: string | null = null
 
 /**
  * Holds the unlocked keys of the signed-in user, in memory only, like a singleton that dies with the
@@ -14,8 +15,11 @@ let userId: string | null = null
  * `completeLogin` proved to match the private keys: use those, never keys from a server response.
  */
 export const keyring = {
-  /** Keeps the unlocked session and the id of the user it belongs to (the `kid` of what they sign). */
-  set(next: UnlockedSession, nextUserId: string) {
+  /**
+   * Keeps the unlocked session, the id of the user it belongs to (the `kid` of what they sign) and
+   * the Secret Key it was unlocked with, which My Account shows.
+   */
+  set(next: UnlockedSession, nextUserId: string, nextSecretKey: string | null = null) {
     if (session && session !== next) session.destroy()
     // Its wrap depends on the password, which may be another one now.
     if (session !== next) cacheKeyring.clear()
@@ -23,6 +27,7 @@ export const keyring = {
     if (userId !== nextUserId) familyKeyring.clear()
     session = next
     userId = nextUserId
+    secretKey = nextSecretKey
   },
 
   get session(): UnlockedSession | null {
@@ -31,6 +36,11 @@ export const keyring = {
 
   get userId(): string | null {
     return userId
+  },
+
+  /** The account's Secret Key, while unlocked. Never written anywhere from here. */
+  get secretKey(): string | null {
+    return secretKey
   },
 
   get isUnlocked() {
@@ -44,5 +54,6 @@ export const keyring = {
     session?.destroy()
     session = null
     userId = null
+    secretKey = null
   },
 }

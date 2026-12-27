@@ -27,6 +27,9 @@ export interface AuthRepository {
   /** Ends the session on the server and in this tab. */
   signOut(): Promise<void>
 
+  /** The Secret Key this tab was unlocked with, or null while locked or signed out. */
+  secretKey(): string | null
+
   /** Sets the signed-in user's profile photo and returns its URL. The photo is not encrypted. */
   updateAvatar(photo: Blob): Promise<string>
 

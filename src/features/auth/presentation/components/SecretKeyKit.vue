@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, useId, type Component } from 'vue'
+import { ref, useId, type Component } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import IconArrowRight from '@/core/designsystem/icons/IconArrowRight.vue'
-import IconCopy from '@/core/designsystem/icons/IconCopy.vue'
 import IconDownload from '@/core/designsystem/icons/IconDownload.vue'
-import IconEye from '@/core/designsystem/icons/IconEye.vue'
-import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import IconLock from '@/core/designsystem/icons/IconLock.vue'
 import IconPrint from '@/core/designsystem/icons/IconPrint.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
@@ -13,6 +10,7 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
+import SecretKeyField from './SecretKeyField.vue'
 
 const props = defineProps<{
   title: string
@@ -47,8 +45,6 @@ const props = defineProps<{
 const confirmed = defineModel<boolean>('confirmed', { default: false })
 
 const id = useId()
-const shown = ref(false)
-const copied = ref(false)
 /** How the kit was last handed over; null until it has been. */
 const handed = ref<'saved' | 'printed' | null>(null)
 const failed = ref(false)
@@ -61,24 +57,6 @@ async function handOver(how: 'saved' | 'printed') {
     handed.value = how === 'printed' && props.print ? 'printed' : 'saved'
   } catch {
     failed.value = true
-  }
-}
-
-/** The first group stays readable; the rest is dotted until the key is shown. */
-const masked = computed(() =>
-  props.secretKey
-    .split('-')
-    .map((group, index) => (index ? '•'.repeat(group.length) : group))
-    .join('-'),
-)
-
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(props.secretKey)
-    copied.value = true
-  } catch {
-    // The clipboard is unavailable or refused; the key can still be shown and typed.
-    copied.value = false
   }
 }
 </script>
@@ -112,37 +90,7 @@ async function copy() {
       <template #icon><component :is="owner.icon" /></template>
     </OraTextField>
 
-    <div class="flex flex-col gap-2">
-      <OraTextField
-        :id="`${id}-key`"
-        :label="`Your ${keyName}`"
-        :model-value="shown ? secretKey : masked"
-        type="text"
-        class="font-semibold tracking-[0.5px] tabular-nums"
-        readonly
-      >
-        <template #icon><IconKey /></template>
-        <template #trailing>
-          <span class="flex">
-            <OraIconButton
-              :label="shown ? `Hide ${keyName}` : `Show ${keyName}`"
-              :selected="shown"
-              @click="shown = !shown"
-            >
-              <IconEye :off="shown" />
-            </OraIconButton>
-            <OraIconButton :label="`Copy ${keyName}`" @click="copy">
-              <IconCopy />
-            </OraIconButton>
-          </span>
-        </template>
-      </OraTextField>
-      <span role="status" class="min-h-4 text-body-small text-on-surface-variant">
-        {{
-          copied ? 'Copied. Paste it into your password manager, then clear your clipboard.' : ''
-        }}
-      </span>
-    </div>
+    <SecretKeyField :key-name="keyName" :secret-key="secretKey" />
 
     <div class="flex gap-2">
       <OraButton size="m" class="flex-1!" @click="handOver('saved')">

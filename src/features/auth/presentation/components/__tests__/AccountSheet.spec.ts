@@ -38,9 +38,23 @@ const { requestCode, enable } = vi.hoisted(() => ({
   requestCode: vi.fn<() => Promise<{ email: string; uuid: string }>>(),
   enable: vi.fn<() => Promise<'enabled' | 'alreadyEnabled'>>(),
 }))
+const { secretKey, writeKit, downloadFile } = vi.hoisted(() => ({
+  secretKey: vi.fn<() => string | null>(),
+  writeKit: vi.fn<(kit: unknown) => Blob>(() => new Blob(['pdf'])),
+  downloadFile: vi.fn<(blob: Blob, name: string) => void>(),
+}))
 vi.mock('@/features/auth/di', () => ({
-  authUseCases: { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay },
+  authUseCases: { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay, secretKey },
   pinUseCases: { requestCode, enable },
+}))
+vi.mock('@/features/auth/presentation/emergencyKitPdf', () => ({
+  EMERGENCY_KIT_FILE: 'Orata-Emergency-Kit.pdf',
+  loadEmergencyKitWriter: async () => writeKit,
+}))
+vi.mock('@/core/platform/files', () => ({ downloadFile }))
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRouter: () => ({ resolve: () => ({ href: '/login' }) }),
 }))
 
 const { decodePhoto } = vi.hoisted(() => ({
@@ -78,6 +92,10 @@ beforeEach(() => {
   readIncomeDay.mockResolvedValue({ state: 'set', day: 25 })
   updateIncomeDay.mockReset()
   updateIncomeDay.mockResolvedValue(undefined)
+  secretKey.mockReset()
+  secretKey.mockReturnValue('ORATA-ABC123-DEF456-GH789-JK012-MN345')
+  writeKit.mockClear()
+  downloadFile.mockClear()
   decodePhoto.mockReset()
   decodePhoto.mockResolvedValue({ width: 800, height: 600 })
 })
@@ -92,6 +110,20 @@ function mountSheet(user: User = USER) {
 
 const logoutButton = (wrapper: VueWrapper) =>
   wrapper.findAll('button').find((button) => button.text() === 'Logout')!
+
+async function openSecretKey(wrapper: VueWrapper) {
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === 'Secret Key')!
+    .trigger('click')
+  await flushPromises()
+}
+
+// The sheet is teleported to the body.
+const downloadButton = () =>
+  [...document.body.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === 'Download Emergency Kit',
+  )!
 
 describe('AccountSheet', () => {
   it('switches this device to the dark theme', async () => {
@@ -116,6 +148,73 @@ describe('AccountSheet', () => {
     expect(wrapper.text()).toContain('Orata Kashi')
     expect(wrapper.text()).toContain('orata@uangku.com')
     expect(wrapper.text()).not.toContain('Family owner')
+  })
+
+  it('shows the Secret Key masked, and reveals it on request', async () => {
+    const wrapper = mountSheet()
+
+    await openSecretKey(wrapper)
+
+    const field = () => document.body.querySelector<HTMLInputElement>('input[readonly]')!
+    expect(field().value).toBe('ORATA-••••••-••••••-•••••-•••••-•••••')
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Show Secret Key"]')!.click()
+    await flushPromises()
+    expect(field().value).toBe('ORATA-ABC123-DEF456-GH789-JK012-MN345')
+  })
+
+  it('downloads the Emergency Kit again', async () => {
+    const wrapper = mountSheet()
+    await openSecretKey(wrapper)
+
+    downloadButton().click()
+    await flushPromises()
+
+    expect(writeKit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: USER.name,
+        email: USER.email,
+        secretKey: 'ORATA-ABC123-DEF456-GH789-JK012-MN345',
+        signInUrl: `${window.location.origin}/login`,
+      }),
+    )
+    expect(downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'Orata-Emergency-Kit.pdf')
+  })
+
+  it('makes no Emergency Kit once the session ended while it was being prepared', async () => {
+    const wrapper = mountSheet()
+    await openSecretKey(wrapper)
+
+    downloadButton().click()
+    secretKey.mockReturnValue(null)
+    await flushPromises()
+
+    expect(writeKit).not.toHaveBeenCalled()
+    expect(downloadFile).not.toHaveBeenCalled()
+  })
+
+  it('makes no Emergency Kit once the sheet was closed while it was being prepared', async () => {
+    const wrapper = mountSheet()
+    await openSecretKey(wrapper)
+
+    downloadButton().click()
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(downloadFile).not.toHaveBeenCalled()
+  })
+
+  it('says so when the Emergency Kit cannot be made', async () => {
+    writeKit.mockImplementationOnce(() => {
+      throw new Error('no library')
+    })
+    const wrapper = mountSheet()
+    await openSecretKey(wrapper)
+
+    downloadButton().click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain("Couldn't make your Emergency Kit")
+    expect(downloadFile).not.toHaveBeenCalled()
   })
 
   it('shows the safety number of a user who belongs to a family', async () => {

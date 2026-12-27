@@ -162,6 +162,9 @@ describe('signIn', () => {
     // response: the session carries its own, proven ones.
     expect(keyring.userId).toBe('u1')
     expect(keyring.session).toBe(crypto.session)
+    expect(keyring.secretKey).toBe(CREDENTIALS.secretKey)
+    keyring.clear()
+    expect(keyring.secretKey).toBeNull()
   })
 
   it('refuses public keys that do not match the account', async () => {
