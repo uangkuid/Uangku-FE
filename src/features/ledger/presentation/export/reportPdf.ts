@@ -220,8 +220,8 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
     shape(SHAPES.logo, [x + 52, y + 20], 104, 'logo-blue', { height: 59 })
 
   let y = 0
-  /** Nothing but the names of the columns is on the page yet. */
-  let fresh = true
+  /** A page after the first with nothing but the names of the columns on it: no other has more room. */
+  let fresh = false
 
   function firstPage() {
     box(LEFT, 40, WIDTH, 164, 'surface-container-low', 32)

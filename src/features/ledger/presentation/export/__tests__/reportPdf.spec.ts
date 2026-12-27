@@ -83,23 +83,31 @@ describe('drawReport', () => {
     expect(Math.max(...tops)).toBeLessThan(1123)
   })
 
-  it.each(['journal', 'general-ledger'] as const)(
-    'breaks a note longer than a page over pages in the %s',
-    async (report) => {
+  it.each([
+    ['journal', 'after others', RECORDED],
+    ['general-ledger', 'after others', RECORDED],
+    // The first page has less room than the ones after it.
+    ['journal', 'first', []],
+    ['general-ledger', 'first', []],
+  ] as const)(
+    'breaks a note longer than a page over pages in the %s, %s',
+    async (report, _place, others) => {
       const words = Array.from({ length: 900 }, (_, index) => `kata${index}`)
       const long = userTransaction('long', {
         date: '2024-12-10',
         notes: words.join(' '),
         amount: 7_654,
       })
-      const source = exportSource({ transactions: [...RECORDED, long] })
+      const source = exportSource({ transactions: [...others, long] })
       const { pages, tops } = await draw(reportFile({ report }, source))
       expect(Math.max(...tops)).toBeLessThan(1123)
       const drawn = pages.flat()
       const read = drawn.join(' ').match(/kata\d+/g)!
       // In the ledger once for each of its two accounts.
       expect(read).toEqual(report === 'journal' ? words : [...words, ...words])
-      expect(drawn.filter((text) => text === '7.654')).toHaveLength(2)
+      // Of each side, and where nothing else is recorded, in the totals too.
+      const amounts = drawn.filter((text) => text === '7.654').length
+      expect(amounts).toBeGreaterThanOrEqual(2)
     },
   )
 
