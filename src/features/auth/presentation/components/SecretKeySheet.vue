@@ -33,6 +33,8 @@ async function download() {
   failed.value = false
   try {
     const write = await loadEmergencyKitWriter()
+    // Signed out while the library loaded, perhaps from another tab: leave no file behind.
+    if (authUseCases.secretKey() !== secretKey) return
     const signIn = router.resolve({ name: 'login' }).href
     downloadFile(
       write({

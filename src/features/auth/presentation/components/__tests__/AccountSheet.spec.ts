@@ -180,6 +180,18 @@ describe('AccountSheet', () => {
     expect(downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'Orata-Emergency-Kit.pdf')
   })
 
+  it('makes no Emergency Kit once the session ended while it was being prepared', async () => {
+    const wrapper = mountSheet()
+    await openSecretKey(wrapper)
+
+    downloadButton().click()
+    secretKey.mockReturnValue(null)
+    await flushPromises()
+
+    expect(writeKit).not.toHaveBeenCalled()
+    expect(downloadFile).not.toHaveBeenCalled()
+  })
+
   it('says so when the Emergency Kit cannot be made', async () => {
     writeKit.mockImplementationOnce(() => {
       throw new Error('no library')
