@@ -15,6 +15,8 @@ import { trialBalance } from '../../domain/balances'
 import type { Book } from '../../domain/buildLedger'
 import { balanceSheet, profitAndLoss, yearStart } from '../../domain/statements'
 import BalanceSides from '../components/BalanceSides.vue'
+import ExportButton from '../components/export/ExportButton.vue'
+import ExportSheet from '../components/export/ExportSheet.vue'
 import LedgerDifference from '../components/LedgerDifference.vue'
 import LedgerMatch from '../components/LedgerMatch.vue'
 import LedgerStatus from '../components/LedgerStatus.vue'
@@ -73,6 +75,7 @@ const sides = computed(() =>
     ? balanceSheetView(balanceSheet(ledger.value, period.range), screen.book, period.range)
     : null,
 )
+const exportable = computed(() => !!table.value || !!sides.value)
 const nothing = computed(() => {
   // Without a wallet nothing can have been recorded either: a family says why there is none.
   if (props.report === 'balance-sheet' || (screen.book === 'family' && !hasWallets.value)) {
@@ -138,6 +141,7 @@ async function chooseBook(next: Book) {
         <div ref="heading" tabindex="-1" class="outline-none">
           <OraPageHeader :overline="isPhone ? period.title : 'Report'" :title="about.title">
             <template #leading><OraNavPanelButton /></template>
+            <ExportButton v-if="exportable && !isPhone" @click="screen.exporting.open()" />
           </OraPageHeader>
         </div>
         <LedgerToolbar
@@ -213,6 +217,7 @@ async function chooseBook(next: Book) {
               <template #icon><IconTransactions /></template>
             </OraEmptyState>
           </section>
+          <ExportButton v-if="exportable && isPhone" size="m" @click="screen.exporting.open()" />
         </template>
       </div>
     </main>
@@ -223,6 +228,16 @@ async function chooseBook(next: Book) {
       v-if="screen.familyKey.isOpen"
       :return-focus="heading"
       @close="screen.familyKey.close()"
+    />
+  </OraOverlay>
+  <OraOverlay>
+    <ExportSheet
+      v-if="screen.exporting.isOpen && screen.exportSource"
+      :report="report"
+      :title="about.title"
+      :source="screen.exportSource"
+      :return-focus="heading"
+      @close="screen.exporting.close()"
     />
   </OraOverlay>
 </template>

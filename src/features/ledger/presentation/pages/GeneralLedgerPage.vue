@@ -23,10 +23,13 @@ import { walletAccountId } from '../../domain/model/Account'
 import type { JournalEntry } from '../../domain/model/JournalEntry'
 import AccountLedger from '../components/AccountLedger.vue'
 import AccountList from '../components/AccountList.vue'
+import ExportButton from '../components/export/ExportButton.vue'
+import ExportSheet from '../components/export/ExportSheet.vue'
 import LedgerJournal from '../components/LedgerJournal.vue'
 import LedgerStatus from '../components/LedgerStatus.vue'
 import LedgerToolbar from '../components/LedgerToolbar.vue'
 import { useLedgerScreen } from '../composables/useLedgerScreen'
+import { ledgerChoices } from '../export/exportChoices'
 import { accountGroups, accountName, findAccount, noWallets, unpostedText } from '../ledgerView'
 
 type View = 'accounts' | 'journal'
@@ -79,6 +82,13 @@ const shown = computed(
 )
 /** With room for one pane, an account is a screen of its own. */
 const alone = computed(() => props.view === 'accounts' && !twoPanes.value && !!chosen.value)
+
+const exportable = computed(() => groups.value.length > 0)
+const choices = computed(() =>
+  ledgerChoices(
+    props.view === 'accounts' && (twoPanes.value || alone.value) ? shown.value : undefined,
+  ),
+)
 
 const title = computed(() =>
   alone.value && shown.value ? accountName(shown.value) : 'General ledger',
@@ -150,6 +160,7 @@ watch(alone, async () => {
               </OraIconButton>
               <OraNavPanelButton v-else />
             </template>
+            <ExportButton v-if="exportable && !isPhone" @click="screen.exporting.open()" />
           </OraPageHeader>
         </div>
 
@@ -221,6 +232,7 @@ watch(alone, async () => {
               @open="open"
             />
           </div>
+          <ExportButton v-if="exportable && isPhone" size="m" @click="screen.exporting.open()" />
         </template>
       </div>
     </main>
@@ -232,6 +244,18 @@ watch(alone, async () => {
       v-if="screen.familyKey.isOpen"
       :return-focus="heading"
       @close="screen.familyKey.close()"
+    />
+  </OraOverlay>
+  <OraOverlay>
+    <ExportSheet
+      v-if="screen.exporting.isOpen && screen.exportSource"
+      report="general-ledger"
+      title="General ledger"
+      :choices="choices"
+      :initial="view === 'journal' ? 'journal' : undefined"
+      :source="screen.exportSource"
+      :return-focus="heading"
+      @close="screen.exporting.close()"
     />
   </OraOverlay>
 </template>

@@ -32,6 +32,10 @@ const transactionUseCases = vi.hoisted(() => ({
   getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
+vi.mock('../../export/reportPdf', async (original) => ({
+  ...(await original<object>()),
+  loadReportPdf: async () => () => new Blob(),
+}))
 
 const moved = transfer('move', { date: '2025-01-03', notes: 'Top up' })
 const RECORDED = [
@@ -343,5 +347,43 @@ describe('GeneralLedgerPage', () => {
 
     await press('Back to accounts')
     expect(wrapper.get('h1').text()).toBe('General ledger')
+  })
+})
+
+describe('the export', () => {
+  const choices = () =>
+    [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')]
+      .map((input) => [input.closest('label')!.querySelector('.truncate')?.textContent, input])
+      .filter((choice): choice is [string, HTMLInputElement] => !!choice[0])
+      .map(([label, { checked }]) => (checked ? `${label} *` : label))
+
+  it('starts with the account on show', async () => {
+    const { press } = await open('/report/ledger/wallet:w-permata')
+    await press('Export')
+    expect(choices()).toEqual(['Bank Permata *', 'All accounts', 'Journal'])
+  })
+
+  it('starts with the journal when that is on show', async () => {
+    const { press } = await open('/report/ledger?view=journal')
+    await press('Export')
+    expect(choices()).toEqual(['All accounts', 'Journal *'])
+  })
+
+  it('has no account to offer from the list of a phone', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('< 40rem'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const { press } = await open()
+    await press('Export')
+    expect(choices()).toEqual(['All accounts *', 'Journal'])
+  })
+
+  it('is left out while the family has no wallet for the user', async () => {
+    walletUseCases.getFamilyWallets.mockResolvedValue([])
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([])
+    const { wrapper } = await open('/report/ledger?book=family', IN_FAMILY)
+    expect(wrapper.findAll('button').some((item) => item.text() === 'Export')).toBe(false)
   })
 })

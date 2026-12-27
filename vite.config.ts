@@ -41,7 +41,7 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{html,js,css,svg,png,woff2,webmanifest}'],
-        // Making a PDF kit follows a request to the backend anyway.
+        // Making a PDF kit follows a request to the backend anyway, and a report has its CSV.
         globIgnores: ['**/{jspdf,html2canvas,index.es,purify}*.js'],
         // Never answers for the API: what the backend sends is not kept here.
         navigateFallback: '/index.html',
@@ -53,7 +53,7 @@ export default defineConfig({
   ],
   build: {
     // As a `data:` URL the Content-Security-Policy would block a font.
-    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+    assetsInlineLimit: (file) => (/\.(woff2|ttf)$/.test(file) ? false : undefined),
     rolldownOptions: {
       output: {
         codeSplitting: {
