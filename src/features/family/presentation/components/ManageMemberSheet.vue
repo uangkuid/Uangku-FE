@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import OraButton from '@/core/designsystem/button/OraButton.vue'
-import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import IconCloseCircle from '@/core/designsystem/icons/IconCloseCircle.vue'
 import IconShield from '@/core/designsystem/icons/IconShield.vue'
@@ -11,6 +9,7 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import type { FamilyMember } from '@/features/family/domain/model/familyMembers'
+import RemoveMemberDialog from '@/features/family/presentation/components/RemoveMemberDialog.vue'
 import { familyErrorCopy } from '@/features/family/presentation/familyErrorCopy'
 import { sealedNameText } from '@/features/family/presentation/memberName'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
@@ -103,14 +102,12 @@ function remove() {
     </div>
 
     <OraOverlay>
-      <OraDialog v-if="removing.isOpen" title="Remove from family?" @close="removing.close()">
-        {{ name }} loses access to the family and its wallets. What they already read stays with
-        them; rotate the family key next to protect what comes after.
-        <template #actions>
-          <OraButton variant="outlined" @click="removing.close()">Cancel</OraButton>
-          <OraButton class="bg-error! text-on-error!" @click="remove">Remove</OraButton>
-        </template>
-      </OraDialog>
+      <RemoveMemberDialog
+        v-if="removing.isOpen"
+        :name="name"
+        @close="removing.close()"
+        @confirm="remove"
+      />
     </OraOverlay>
   </OraModalSheet>
 </template>

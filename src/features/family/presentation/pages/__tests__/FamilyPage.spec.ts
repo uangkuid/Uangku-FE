@@ -74,6 +74,32 @@ async function mountPage(role: FamilyRole = 'Owner') {
   return wrapper
 }
 
+// Sheets are teleported to the end of the body: theirs comes after one of the page's own.
+const button = (text: string) =>
+  [...document.body.querySelectorAll('button')]
+    .reverse()
+    .find((item) => item.textContent?.trim() === text)
+const click = async (text: string) => {
+  button(text)!.click()
+  await flushPromises()
+}
+const openSettings = async (label: string) => {
+  document.body.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
+  await flushPromises()
+}
+
+/** The member list is a sheet, opened from the family's settings. */
+async function openMembers(role: FamilyRole = 'Owner') {
+  const admin = role !== 'Member'
+  await openSettings(admin ? 'Edit family' : 'Family settings')
+  // A member's row also says why they would go there.
+  await click(admin ? 'Manage members' : 'Verify membersTo read what others wrote')
+}
+const sheetText = () => document.body.textContent ?? ''
+const inBody = <T extends Element>(selector: string) => document.body.querySelector<T>(selector)
+const buttonsCalled = (text: string) =>
+  [...document.body.querySelectorAll('button')].filter((item) => item.textContent?.trim() === text)
+
 beforeEach(() => {
   router.push.mockClear()
   router.replace.mockClear()
@@ -92,8 +118,10 @@ describe('FamilyPage, real data', () => {
     expect(wrapper.get('h1').text()).toBe('Oratakashi Family')
     expect(wrapper.text()).toContain('Family · 2 members')
     expect(wrapper.get('[aria-label="Members"]').text()).toContain('Utami')
-    expect(wrapper.text()).toContain('Utami')
-    expect(wrapper.text()).toContain('Orata (you)')
+    // The list itself is a sheet, not a part of the page.
+    expect(wrapper.text()).not.toContain('Orata (you)')
+    await openMembers()
+    expect(inBody('[aria-label="Family members"]')!.textContent).toContain('Orata (you)')
   })
 
   it('opens the family key and reads the family once', async () => {
@@ -158,28 +186,11 @@ describe('FamilyPage, real data', () => {
     expect((await mountPage('Member')).text()).not.toContain('Rotate the family key')
   })
 
-  // Sheets are teleported to the end of the body: theirs comes after one of the page's own.
-  const button = (text: string) =>
-    [...document.body.querySelectorAll('button')]
-      .reverse()
-      .find((item) => item.textContent?.trim() === text)
-  const click = async (text: string) => {
-    button(text)!.click()
-    await flushPromises()
-  }
-  const openSettings = async (label: string) => {
-    document.body.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
-    await flushPromises()
-  }
-
   it('removes a member, then rotates the key without them', async () => {
-    const wrapper = await mountPage()
-    await wrapper
-      .findAll('button')
-      .find((item) => item.text() === 'Manage')!
-      .trigger('click')
+    await mountPage()
+    await openMembers()
+    inBody<HTMLButtonElement>('[aria-label="Remove Utami"]')!.click()
     await flushPromises()
-    await click('Remove from family')
     expect(family.familyMemberUseCases.removeMember).not.toHaveBeenCalled()
     family.familyMemberUseCases.getMembers.mockResolvedValue([MEMBERS[0]!])
     await click('Remove')
@@ -189,6 +200,47 @@ describe('FamilyPage, real data', () => {
     await click('Rotate key')
     expect(family.familyKeyUseCases.rotateFamilyKey.mock.calls[0]!.slice(0, 2)).toEqual(['f1', []])
     expect(document.body.textContent).toContain('The family key was rotated.')
+  })
+
+  it('changes a member’s admin role from their row', async () => {
+    await mountPage()
+    await openMembers()
+    const row = [...document.body.querySelectorAll('li button')].find((item) =>
+      item.textContent?.includes('Utami'),
+    ) as HTMLButtonElement
+    row.click()
+    await flushPromises()
+    await click('Make admin')
+
+    expect(family.familyMemberUseCases.setAdmin).toHaveBeenCalledWith('f1', 'u2', true)
+  })
+
+  it('greys out removing those who cannot be removed', async () => {
+    await mountPage()
+    await openMembers()
+
+    expect(inBody<HTMLButtonElement>('[aria-label="Remove Orata"]')!.disabled).toBe(true)
+    expect(inBody<HTMLButtonElement>('[aria-label="Remove Utami"]')!.disabled).toBe(false)
+  })
+
+  it('lets a plain member verify, but neither remove nor invite', async () => {
+    await mountPage('Member')
+    await openMembers('Member')
+
+    expect(buttonsCalled('Verify')).toHaveLength(1)
+    expect(inBody('[aria-label^="Remove "]')).toBeNull()
+    expect(inBody('[aria-label="Member"]')).toBeNull()
+  })
+
+  it('invites from the member list', async () => {
+    await mountPage()
+    await openMembers()
+    inBody<HTMLButtonElement>('[aria-label="Member"]')!.click()
+    await flushPromises()
+
+    expect(sheetText()).toContain('Invite a New Member')
+    // The list made way for it.
+    expect(inBody('[aria-label="Family members"]')).toBeNull()
   })
 
   it('offers to cancel a rotation that is already running, and asks twice', async () => {
@@ -343,37 +395,34 @@ describe('FamilyPage, members', () => {
   it('lets an admin verify a member who waits, and give the key to those verified', async () => {
     family.familyMemberUseCases.getMembers.mockResolvedValue([...MEMBERS, WAITING])
     family.familyKeyUseCases.grantPendingMembers.mockResolvedValue(['u3'])
-    const wrapper = await mountPage('Owner')
-    expect(wrapper.text()).toContain('Waiting for the family key')
+    await mountPage('Owner')
+    await openMembers()
+    expect(sheetText()).toContain('Waiting for the family key')
     // A name that cannot be trusted is never drawn.
-    expect(wrapper.text()).toContain('Family member')
+    expect(sheetText()).toContain('Family member')
 
-    const grant = wrapper.findAll('button').find((b) => b.text() === 'Give key to 1 waiting')!
-    await grant.trigger('click')
-    await flushPromises()
+    await click('Give key to 1 waiting')
 
     expect(family.familyKeyUseCases.grantPendingMembers).toHaveBeenCalledWith('f1')
-    expect(wrapper.text()).toContain('Gave the family key to 1 member.')
+    expect(sheetText()).toContain('Gave the family key to 1 member.')
   })
 
   it('says so when no one could be given the key yet', async () => {
     family.familyMemberUseCases.getMembers.mockResolvedValue([...MEMBERS, WAITING])
-    const wrapper = await mountPage('Owner')
+    await mountPage('Owner')
+    await openMembers()
 
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Give key to 1 waiting')!
-      .trigger('click')
-    await flushPromises()
+    await click('Give key to 1 waiting')
 
-    expect(wrapper.text()).toContain('No one could be given the key yet')
+    expect(sheetText()).toContain('No one could be given the key yet')
   })
 
   it('does not offer to give the key to a plain member', async () => {
     family.familyMemberUseCases.getMembers.mockResolvedValue([...MEMBERS, WAITING])
-    const wrapper = await mountPage('Member')
+    await mountPage('Member')
+    await openMembers('Member')
 
-    expect(wrapper.text()).not.toContain('Give key to')
+    expect(sheetText()).not.toContain('Give key to')
   })
 
   it('lets the user verify any other member, whatever their name says', async () => {
@@ -381,24 +430,10 @@ describe('FamilyPage, members', () => {
       MEMBERS[0]!,
       { ...MEMBERS[1]!, name: { state: 'none' } },
     ])
-    const wrapper = await mountPage('Member')
+    await mountPage('Member')
+    await openMembers('Member')
 
-    expect(wrapper.findAll('button').filter((b) => b.text() === 'Verify')).toHaveLength(1)
-  })
-
-  it('shows the user’s own safety number even while the family is locked', async () => {
-    family.familyKeyUseCases.openFamilyKey.mockRejectedValue(
-      new FamilyKeyError({ reason: 'pending' }),
-    )
-    const wrapper = await mountPage('Member')
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'My safety number')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(family.familyKeyUseCases.ownSafetyNumber).toHaveBeenCalled()
+    expect(buttonsCalled('Verify')).toHaveLength(1)
   })
 
   it('opens the family again once an admin gave the key', async () => {
@@ -443,14 +478,11 @@ describe('FamilyPage, members', () => {
 
   it('opens the safety number of a member to verify', async () => {
     family.familyMemberUseCases.getMembers.mockResolvedValue([...MEMBERS, WAITING])
-    const wrapper = await mountPage('Owner')
+    await mountPage('Owner')
+    await openMembers()
 
     // Everyone else can be verified; the member who waits is the last row.
-    await wrapper
-      .findAll('button')
-      .filter((b) => b.text() === 'Verify')
-      .reverse()[0]!
-      .trigger('click')
+    buttonsCalled('Verify').reverse()[0]!.click()
     await flushPromises()
 
     expect(family.familyKeyUseCases.memberSafetyNumber).toHaveBeenCalledWith('u3')

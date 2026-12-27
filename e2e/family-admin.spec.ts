@@ -358,9 +358,12 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
   await expect(page.getByText('Family · 2 members')).toBeVisible()
 
   // Compare Utami's safety number, which is what lets their name and keys be trusted.
-  await page.getByRole('button', { name: 'Verify' }).click()
+  await page.getByRole('button', { name: 'Edit family' }).click()
+  await page.getByRole('button', { name: 'Manage members' }).click()
+  await page.getByRole('button', { name: 'Verify', exact: true }).click()
   await page.getByRole('button', { name: 'The numbers match' }).click()
-  await expect(page.getByText('Utami').last()).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Family members' }).getByText('Utami')).toBeVisible()
+  await page.keyboard.press('Escape')
 
   // A family wallet, shared with Utami.
   await page.getByRole('button', { name: 'Add family wallet' }).click()
@@ -422,8 +425,9 @@ test('shares a family wallet, removes a member, rotates the key and leaves', asy
   await expect(page.getByRole('heading', { level: 1, name: 'Keluarga Orata' })).toBeVisible()
 
   // Remove Utami, then rotate; the Secret Key Utami knows is replaced.
-  await page.getByRole('button', { name: 'Manage', exact: true }).click()
-  await page.getByRole('button', { name: 'Remove from family' }).click()
+  await page.getByRole('button', { name: 'Edit family' }).click()
+  await page.getByRole('button', { name: 'Manage members' }).click()
+  await page.getByRole('button', { name: 'Remove Utami' }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByText('Utami was removed.')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()

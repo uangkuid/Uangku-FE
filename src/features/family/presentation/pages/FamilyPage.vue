@@ -24,10 +24,9 @@ import { counted, rowOf } from '@/features/transaction/presentation/transactionE
 import { lastDays } from '@/features/wallet/presentation/walletMonth'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import CumulativeChart from '@/core/designsystem/chart/CumulativeChart.vue'
-import FamilyMemberList from '@/features/family/presentation/components/FamilyMemberList.vue'
+import ManageMembersSheet from '@/features/family/presentation/components/ManageMembersSheet.vue'
 import OwnNameBanner from '@/features/family/presentation/components/OwnNameBanner.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
-import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnSafetyNumberSheet.vue'
 import MemberVerifySheet from '@/features/family/presentation/components/MemberVerifySheet.vue'
 import { FamilyKeyError } from '@/features/family/domain/model/familyKeys'
 import { sealedNameText } from '@/features/family/presentation/memberName'
@@ -36,7 +35,6 @@ import RotationSheet from '@/features/family/presentation/components/RotationShe
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useSessionStore } from '@/core/session/sessionStore'
 import InviteMemberSheet from '@/features/family/presentation/components/InviteMemberSheet.vue'
-import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
 import IconPencil from '@/core/designsystem/icons/IconPencil.vue'
 import IconUserPlus from '@/core/designsystem/icons/IconUserPlus.vue'
@@ -64,7 +62,7 @@ void wallets.load()
 const invite = useOverlay()
 const familyKey = useOverlay()
 const verifyGranter = useOverlay()
-const ownNumber = useOverlay()
+const members = useOverlay()
 const createWallet = useOverlay()
 const router = useRouter()
 
@@ -92,6 +90,20 @@ const settings = useOverlay()
 const rotation = useOverlay()
 /** Who was just removed, for the rotation that follows. */
 const removedMember = ref<string>()
+
+/** The member list replaces the sheet that asked for it, and so do the sheets it leads to. */
+function openMembers() {
+  settings.close()
+  members.open()
+}
+function inviteFromMembers() {
+  members.close()
+  invite.open()
+}
+function rotateWithout(removed: string) {
+  members.close()
+  openRotation(removed)
+}
 
 function openRotation(removed?: string) {
   removedMember.value = removed
@@ -271,12 +283,6 @@ const avatarColors = [
         </div>
       </header>
 
-      <div v-if="!opening" class="-mt-2">
-        <OraButton variant="text" size="s" aria-haspopup="dialog" @click="ownNumber.open()">
-          My safety number
-        </OraButton>
-      </div>
-
       <FamilyLockedPanel v-if="locked" @enter="familyKey.open()" @recheck="family.reload()" />
 
       <p v-else-if="opening" role="status" class="text-body-large text-on-surface-variant">
@@ -308,8 +314,15 @@ const avatarColors = [
           <OraButton variant="tonal" size="s" @click="family.load()">Retry</OraButton>
         </div>
         <OraBanner v-if="nameUnverified" tone="warning" role="status">
-          The family's name was written by someone you haven't verified yet. Verify the members
-          below to read it.
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="flex-1">
+              The family's name was written by someone you haven't verified yet. Verify the members
+              to read it.
+            </span>
+            <OraButton variant="tonal" size="s" aria-haspopup="dialog" @click="members.open()">
+              Verify members
+            </OraButton>
+          </div>
         </OraBanner>
         <OraBanner v-if="showRotation" tone="warning" role="status">
           <div class="flex flex-wrap items-center gap-3">
@@ -360,32 +373,19 @@ const avatarColors = [
               <span>last {{ DAYS }} days</span>
             </span>
           </div>
-          <div class="relative flex flex-col items-end gap-3 max-sm:items-stretch">
-            <ul aria-label="Members" class="flex -space-x-3 max-sm:self-start">
-              <li v-for="(member, index) in avatars" :key="member.id" :title="member.name">
-                <span class="sr-only">{{ member.name }}</span>
-                <OraAvatar
-                  size="md"
-                  :initials="member.name.charAt(0)"
-                  :src="member.src"
-                  class="ring-3 ring-primary-container"
-                  :class="avatarColors[index % avatarColors.length]"
-                />
-              </li>
-            </ul>
-            <OraButton
-              v-if="shared[0]"
-              :as="RouterLink"
-              :to="{ name: 'wallet', params: { id: shared[0].id }, query: { tab: 'member' } }"
-              class="bg-surface! text-primary!"
-            >
-              Manage members
-              <IconChevronRight />
-            </OraButton>
-          </div>
+          <ul aria-label="Members" class="relative flex -space-x-3">
+            <li v-for="(member, index) in avatars" :key="member.id" :title="member.name">
+              <span class="sr-only">{{ member.name }}</span>
+              <OraAvatar
+                size="md"
+                :initials="member.name.charAt(0)"
+                :src="member.src"
+                class="ring-3 ring-primary-container"
+                :class="avatarColors[index % avatarColors.length]"
+              />
+            </li>
+          </ul>
         </section>
-
-        <FamilyMemberList @removed="openRotation" />
 
         <section aria-labelledby="wallets-title" class="flex flex-col gap-3">
           <div class="flex items-center justify-between gap-3">
@@ -398,8 +398,15 @@ const avatarColors = [
             <OraButton :as="RouterLink" :to="{ name: 'wallets' }" variant="text">See all</OraButton>
           </div>
           <OraBanner v-if="unverifiedWallets" tone="warning" role="status">
-            Some wallets were written by someone you haven't verified yet. Verify the members above
-            to read them.
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="flex-1">
+                Some wallets were written by someone you haven't verified yet. Verify the members to
+                read them.
+              </span>
+              <OraButton variant="tonal" size="s" aria-haspopup="dialog" @click="members.open()">
+                Verify members
+              </OraButton>
+            </div>
           </OraBanner>
           <p
             v-if="wallets.familyStatus === 'loading'"
@@ -531,13 +538,15 @@ const avatarColors = [
                 See all
               </OraButton>
             </div>
-            <p
-              v-if="ranked && unverifiedEntries"
-              class="px-2 text-body-medium text-on-surface-variant"
-            >
-              Some were written by someone you haven't verified yet. Verify the members above to
-              read them.
-            </p>
+            <div v-if="ranked && unverifiedEntries" class="flex flex-wrap items-center gap-3 px-2">
+              <p class="flex-1 text-body-medium text-on-surface-variant">
+                Some were written by someone you haven't verified yet. Verify the members to read
+                them.
+              </p>
+              <OraButton variant="tonal" size="s" aria-haspopup="dialog" @click="members.open()">
+                Verify members
+              </OraButton>
+            </div>
             <OraList v-if="ranked && topTransactions.length">
               <TransactionRow
                 v-for="entry in topTransactions"
@@ -577,7 +586,12 @@ const avatarColors = [
     <FamilyKeySheet v-if="familyKey.isOpen" :return-focus="heading" @close="familyKey.close()" />
   </OraOverlay>
   <OraOverlay>
-    <OwnSafetyNumberSheet v-if="ownNumber.isOpen" @close="ownNumber.close()" />
+    <ManageMembersSheet
+      v-if="members.isOpen"
+      @close="members.close()"
+      @invite="inviteFromMembers"
+      @removed="rotateWithout"
+    />
   </OraOverlay>
   <OraOverlay>
     <MemberVerifySheet
@@ -593,6 +607,7 @@ const avatarColors = [
       v-if="settings.isOpen"
       @close="settings.close()"
       @rotate="(settings.close(), openRotation())"
+      @members="openMembers"
     />
   </OraOverlay>
   <OraOverlay>
