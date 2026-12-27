@@ -414,6 +414,9 @@ dengan mobile.
 
 - `UnlockedSession` dan password **hanya di memori**. Jangan pernah menyimpan plaintext di
   `localStorage`, IndexedDB, atau cookie.
+- Secret Key yang dipakai untuk unlock juga ditahan **di memori** (`keyring.secretKey`, dibuang
+  bersama kunci lain), supaya sheet Secret Key di My Account bisa menampilkannya dan membuat ulang
+  Emergency Kit, baik perangkat ini mengingatnya maupun tidak (keputusan produk, 27 Des 2026).
 - **Pengecualian: Secret Key di perangkat tepercaya (keputusan produk, 30 Nov 2026).** Kalau
   "Remember Secret Key on this device" dicentang saat login atau di Emergency Kit setelah register,
   Secret Key disimpan **terenkripsi**,

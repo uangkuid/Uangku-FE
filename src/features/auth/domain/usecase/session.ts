@@ -16,6 +16,11 @@ export function signOutUseCase(auth: AuthRepository) {
   return (): Promise<void> => auth.signOut()
 }
 
+/** The signed-in user's Secret Key, held in memory while unlocked. */
+export function secretKeyUseCase(auth: AuthRepository) {
+  return (): string | null => auth.secretKey()
+}
+
 /** Uploads the user's profile photo (already cropped) and returns the URL it is served from. */
 export function updateAvatarUseCase(auth: AuthRepository) {
   return (photo: Blob): Promise<string> => auth.updateAvatar(photo)

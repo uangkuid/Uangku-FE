@@ -41,6 +41,7 @@ import { useOutboxStore } from '@/features/transaction/presentation/stores/outbo
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
+import SecretKeySheet from './SecretKeySheet.vue'
 import SetPinSheet from './SetPinSheet.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -60,6 +61,7 @@ interface Row {
 const editName = useOverlay()
 const dateSettings = useOverlay()
 const safetyNumber = useOverlay()
+const secretKey = useOverlay()
 const session = useSessionStore()
 const user = computed(() => session.user)
 // Told here too when the change fails after its sheet was closed.
@@ -72,7 +74,7 @@ const cards = computed<Row[][]>(() => [
     { label: 'Family', icon: IconFamily, to: { name: 'family' } },
     { label: 'Wallet', icon: IconWallet, to: { name: 'wallets' } },
     { label: 'Category', icon: IconSliders },
-    { label: 'Secret Key', icon: IconKey },
+    { label: 'Secret Key', icon: IconKey, open: () => secretKey.open() },
     // The number is compared with a member of the same family, so only they have a use for it.
     ...(user.value?.family
       ? [{ label: 'My Safety Number', icon: IconShieldCheck, open: () => safetyNumber.open() }]
@@ -194,10 +196,16 @@ async function onPhotoPicked(event: Event) {
       dateSettings.isOpen ||
       safetyNumber.isOpen ||
       setPin.isOpen ||
+      secretKey.isOpen ||
       askLogout.isOpen
     "
     :receded="
-      crop.isOpen || editName.isOpen || dateSettings.isOpen || safetyNumber.isOpen || setPin.isOpen
+      crop.isOpen ||
+      editName.isOpen ||
+      dateSettings.isOpen ||
+      safetyNumber.isOpen ||
+      setPin.isOpen ||
+      secretKey.isOpen
     "
     @close="emit('close')"
   >
@@ -398,6 +406,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <SetPinSheet v-if="setPin.isOpen" @close="setPin.close()" @done="onPinSet" />
+    </OraOverlay>
+    <OraOverlay>
+      <SecretKeySheet v-if="secretKey.isOpen" @close="secretKey.close()" />
     </OraOverlay>
     <OraOverlay>
       <OwnSafetyNumberSheet v-if="safetyNumber.isOpen" @close="safetyNumber.close()" />

@@ -120,7 +120,7 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
         family: null,
       }
       const session = useSessionStore()
-      keyring.set(keys.session, user.id)
+      keyring.set(keys.session, user.id, keys.secretKey)
       this.made = {
         user,
         contactedAt: Date.now(),
