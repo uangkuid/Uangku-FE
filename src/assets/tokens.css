@@ -51,6 +51,8 @@
   --logo-blue: #2d9cdb;
   /* Brand surfaces that keep the same colors in both themes. */
   --on-logo-blue: #f7f8fa;
+  /* An accent for stickers only: never text, nor on white. */
+  --brand-gold: #f2b705;
   --category-container: #a6d9f5;
   --on-category-container: #242424;
 }

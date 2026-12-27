@@ -1,6 +1,6 @@
 import { dateParts, type DateRange } from '@/core/common/date'
 import { formatRupiah } from '@/core/common/rupiah'
-import type { Reconciliation, TrialBalance } from '../domain/balances'
+import type { AccountActivity, Reconciliation, TrialBalance } from '../domain/balances'
 import type { Book, Ledger } from '../domain/buildLedger'
 import {
   naturalBalance,
@@ -74,40 +74,50 @@ export function sinceText(range: DateRange) {
   return crossesYear(range) ? `Since ${fullDate(yearStart(range))}` : 'Year to date'
 }
 
-export function trialBalanceView(
-  { rows, totals }: TrialBalance,
+/** The trial balance by kind of account, in the order every screen and file has it. */
+export function trialBalanceGroups(
+  { rows }: Pick<TrialBalance, 'rows'>,
   { accounts }: Pick<Ledger, 'accounts'>,
-): Statement {
+): { title: string; rows: AccountActivity[] }[] {
   // The wallets keep the order they have everywhere else.
   const order = [...accounts.keys()]
-  const groups = GROUPS.map(({ type, title }) => ({
+  return GROUPS.map(({ type, title }) => ({
     title,
     rows: rows
       .filter(({ account }) => account.type === type)
       .sort((a, b) =>
         type === 'asset' ? order.indexOf(a.account.id) - order.indexOf(b.account.id) : 0,
-      )
-      .map(({ account, opening, debit, credit, closing }) => {
-        const after = balanceText(naturalBalance(account, closing))
-        const sides = [
-          debit ? `Debit ${formatRupiah(debit)}` : '',
-          credit ? `Credit ${formatRupiah(credit)}` : '',
-        ].filter(Boolean)
-        const line = sides.join(' · ') || 'No entries'
-        return {
-          accountId: account.id,
-          name: accountName(account),
-          cells: [
-            balanceText(naturalBalance(account, opening)),
-            debit ? formatRupiah(debit) : NONE,
-            credit ? formatRupiah(credit) : NONE,
-            after,
-          ],
-          main: after,
-          notes: line.length > ONE_LINE ? sides : [line],
-        }
-      }),
+      ),
   })).filter((group) => group.rows.length)
+}
+
+export function trialBalanceView(
+  { rows, totals }: TrialBalance,
+  ledger: Pick<Ledger, 'accounts'>,
+): Statement {
+  const groups = trialBalanceGroups({ rows }, ledger).map((group) => ({
+    title: group.title,
+    rows: group.rows.map(({ account, opening, debit, credit, closing }) => {
+      const after = balanceText(naturalBalance(account, closing))
+      const sides = [
+        debit ? `Debit ${formatRupiah(debit)}` : '',
+        credit ? `Credit ${formatRupiah(credit)}` : '',
+      ].filter(Boolean)
+      const line = sides.join(' · ') || 'No entries'
+      return {
+        accountId: account.id,
+        name: accountName(account),
+        cells: [
+          balanceText(naturalBalance(account, opening)),
+          debit ? formatRupiah(debit) : NONE,
+          credit ? formatRupiah(credit) : NONE,
+          after,
+        ],
+        main: after,
+        notes: line.length > ONE_LINE ? sides : [line],
+      }
+    }),
+  }))
   const debit = formatRupiah(totals.debit)
   const credit = formatRupiah(totals.credit)
   return {
@@ -183,6 +193,11 @@ export interface BalanceSide {
   rows: BalanceRow[]
 }
 
+/** The one line of the equity that is no account. */
+export function netProfitName(range: DateRange) {
+  return crossesYear(range) ? 'Net profit to date' : 'Net profit this year'
+}
+
 function equityNote({ id }: Account, book: Book, range: DateRange) {
   const notes: Record<string, string> = {
     [OPENING_BALANCES.id]: 'Held at the start',
@@ -221,7 +236,7 @@ export function balanceSheetView(
         })),
         {
           accountId: null,
-          name: crossesYear(range) ? 'Net profit to date' : 'Net profit this year',
+          name: netProfitName(range),
           note: rangeText({ from: yearStart(range), to: range.to }),
           amount: balanceText(netProfit),
         },

@@ -1,8 +1,10 @@
 import { computed, reactive } from 'vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useSessionStore } from '@/core/session/sessionStore'
+import { sealedNameText } from '@/features/family/presentation/memberName'
 import { useFamilyStore } from '@/features/family/presentation/stores/family'
 import type { Book } from '../../domain/buildLedger'
+import type { ExportSource } from '../export/reportFile'
 import { useLedger } from './useLedger'
 import { useLedgerPeriod } from './useLedgerPeriod'
 
@@ -20,6 +22,8 @@ export function useLedgerScreen(asked: () => Book) {
   )
   const accounting = useLedger(() => book.value)
   const { period, query } = useLedgerPeriod(() => accounting.lastDate)
+  const ledger = computed(() => (period.settled ? accounting.ledger : null))
+  const exporting = useOverlay()
 
   return reactive({
     hasFamily,
@@ -28,7 +32,19 @@ export function useLedgerScreen(asked: () => Book) {
     period,
     /** What an address needs to show the same period. */
     periodQuery: query,
-    ledger: computed(() => (period.settled ? accounting.ledger : null)),
+    ledger,
+    exporting,
+    /** The figures on screen, for a file. */
+    exportSource: computed<ExportSource | null>(
+      () =>
+        ledger.value && {
+          ledger: ledger.value,
+          range: period.range,
+          unit: period.unit,
+          familyName: family.details && sealedNameText(family.details.name, 'Family'),
+          checks: [...accounting.checks.values()],
+        },
+    ),
     familyKey,
     /** After the address has the book: an open overlay holds a navigation back. */
     unlock(chosen: Book) {

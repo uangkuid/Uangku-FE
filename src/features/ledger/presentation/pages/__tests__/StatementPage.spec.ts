@@ -37,6 +37,10 @@ const transactionUseCases = vi.hoisted(() => ({
   getFamilyTransactions: vi.fn<() => Promise<UserTransaction[]>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases }))
+vi.mock('../../export/reportPdf', async (original) => ({
+  ...(await original<object>()),
+  loadReportPdf: async () => () => new Blob(),
+}))
 
 const moved = transfer('move', { date: '2025-01-03', notes: 'Top up' })
 const RECORDED = [
@@ -342,4 +346,41 @@ it('shows one amount per account on a phone, with the others under it', async ()
   await router.push('/report/profit-and-loss')
   await flushPromises()
   expect(linesOf('Expense')[0]).toMatch(/^Food ?Rp 300\.000 ?Year to date Rp 300\.000$/)
+})
+
+describe('the export', () => {
+  const button = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) =>
+    wrapper.findAll('button').filter((item) => item.text() === 'Export')
+
+  it.each(['trial-balance', 'profit-and-loss', 'balance-sheet'])(
+    'opens from the %s, with its book and period',
+    async (report) => {
+      const { wrapper, press } = await open(`/report/${report}?book=family`, IN_FAMILY)
+      expect(button(wrapper)).toHaveLength(1)
+      await press('Export')
+      const sheet = document.querySelector('[role="dialog"]')!
+      expect(sheet.textContent).toContain('Oratakashi Family')
+      expect(sheet.textContent).toContain('31 Jan 2025')
+      expect(sheet.textContent).not.toContain('What to export')
+    },
+  )
+
+  it('is there on a phone too, once', async () => {
+    onPhone()
+    expect(button((await open('/report/trial-balance')).wrapper)).toHaveLength(1)
+  })
+
+  it('is left out where there is nothing to export', async () => {
+    walletUseCases.getFamilyWallets.mockResolvedValue([])
+    transactionUseCases.getFamilyTransactions.mockResolvedValue([])
+    const { wrapper, router } = await open('/report/balance-sheet?book=family', IN_FAMILY)
+    expect(button(wrapper)).toHaveLength(0)
+    await router.push('/report/profit-and-loss?day=2023-01-01')
+    await flushPromises()
+    expect(button(wrapper)).toHaveLength(0)
+    unmount()
+
+    transactionUseCases.getTransactions.mockRejectedValue(new Error('offline'))
+    expect(button((await open('/report/trial-balance')).wrapper)).toHaveLength(0)
+  })
 })
