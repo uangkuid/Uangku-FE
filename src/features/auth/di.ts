@@ -34,7 +34,7 @@ import { signInUseCase } from './domain/usecase/signIn'
  */
 const offlineVault = new OfflineVault()
 const authRepository = new AuthRepositoryImpl(offlineVault)
-const pinRepository = new PinRepositoryImpl()
+const pinRepository = new PinRepositoryImpl(offlineVault)
 const secretKeyStorage = new SecretKeyStorage()
 const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
 

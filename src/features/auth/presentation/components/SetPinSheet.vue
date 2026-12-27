@@ -98,8 +98,7 @@ onUnmounted(() => {
 
         <template v-if="step === 1">
           <p class="text-body-medium text-on-surface-variant">
-            Choose a 6-digit PIN. Orata asks for it before certain actions. It is separate from your
-            password and Secret Key.
+            Choose a 6-digit PIN for your account. It is separate from your password and Secret Key.
           </p>
           <OtpField key="pin" v-model="pin" :length="PIN_LENGTH" mask>
             <template #label>New PIN</template>

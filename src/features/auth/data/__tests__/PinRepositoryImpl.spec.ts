@@ -30,11 +30,14 @@ function server(answers: Partial<Record<'init' | 'send' | 'create', FakeResponse
   })
 }
 
-const pins = new PinRepositoryImpl()
+const recordContact = vi.fn<(user: User) => void>()
+let pins: PinRepositoryImpl
 
 beforeEach(() => {
   setActivePinia(createPinia())
   useSessionStore().unlock(USER)
+  recordContact.mockReset()
+  pins = new PinRepositoryImpl({ recordContact })
 })
 
 afterEach(() => {
@@ -65,6 +68,29 @@ describe('PinRepositoryImpl', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('sends one code for requests made while one is on its way', async () => {
+    const fetchMock = server({})
+
+    const [first, second] = await Promise.all([pins.requestCode(), pins.requestCode()])
+
+    expect(second).toBe(first)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await pins.requestCode()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not hand another account a code on its way to this one', async () => {
+    const fetchMock = server({})
+
+    const first = pins.requestCode()
+    useSessionStore().unlock({ ...USER, id: 'u2' })
+    const second = pins.requestCode()
+    await Promise.all([first, second])
+
+    expect(second).not.toBe(first)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
   it('turns the PIN on and shows it in the session', async () => {
     const fetchMock = server({})
 
@@ -77,6 +103,9 @@ describe('PinRepositoryImpl', () => {
       otp: '654321',
     })
     expect(useSessionStore().user?.isPinEnabled).toBe(true)
+    expect(recordContact).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'u1', isPinEnabled: true }),
+    )
   })
 
   it('says that a PIN was on already, and shows it', async () => {
@@ -109,5 +138,6 @@ describe('PinRepositoryImpl', () => {
     await pins.enable(NEW_PIN)
 
     expect(useSessionStore().user?.isPinEnabled).toBe(false)
+    expect(recordContact).not.toHaveBeenCalled()
   })
 })
