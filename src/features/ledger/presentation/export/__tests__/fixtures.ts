@@ -53,7 +53,6 @@ export function exportSource(
     unit: 'month',
     familyName: null,
     checks: reconcile(ledger, wallets).filter(({ difference }) => difference !== null),
-    unreadable: [],
     ...rest,
   }
 }

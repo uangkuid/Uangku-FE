@@ -43,6 +43,8 @@ const WIDTH = 714
 const RIGHT = LEFT + WIDTH
 /** Where the content ends, above the footer. */
 const BOTTOM = 1060
+/** Where a page after the first starts. */
+const TOP = 116
 /** Of the text in a table, from the sides of the page's content. */
 const INSET = 20
 const COLUMN_GAP = 8
@@ -255,7 +257,7 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
       line: 24,
       end: true,
     })
-    y = 116
+    y = TOP
     fresh = true
   }
 
@@ -318,14 +320,14 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
       y += 16 + GAP
     }
 
-    const names = caption ? split(caption.name, WIDTH - 170, 'semibold', 16) : []
+    const captionLines = caption ? split(caption.name, WIDTH - 170, 'semibold', 16) : []
     /** The account a table is of, again where it goes on. */
     function named(kind = '') {
       if (!caption) return
       y += 6
-      for (const [index, name] of names.entries()) {
+      for (const [index, name] of captionLines.entries()) {
         const width = write(name, LEFT + 14, y, { font: 'semibold', size: 16, line: 24 })
-        if (index === names.length - 1) {
+        if (index === captionLines.length - 1) {
           write(kind, LEFT + 14 + width + 8, y + 5, { color: 'on-surface-variant' })
         }
         y += 24
@@ -366,7 +368,7 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
           }
         }
         cells(
-          parts.map(({ lines: texts }, index) => (places[index]!.amount ? texts[0]! : '')),
+          parts.map(({ lines: texts }, index) => (places[index]!.amount ? (texts[0] ?? '') : '')),
           at,
           { last: strong ? 'semibold' : 'regular' },
         )
@@ -374,11 +376,33 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
       }
     }
 
+    /** A row, or as many as it takes when its text is too long for a page. */
+    function pieces(row: ReportLine[], room: number) {
+      const whole = measured(row)
+      if (whole.height <= room) return [whole]
+      const most = Math.max(Math.floor((room - 2 * padding) / 16), 1)
+      return whole.lines.flatMap(({ parts, height }) =>
+        Array.from({ length: Math.ceil(height / 16 / most) }, (_, piece) => {
+          const lines = parts.map((part) => ({
+            ...part,
+            lines: part.lines.slice(piece * most, (piece + 1) * most),
+          }))
+          const deepest = Math.max(...lines.map((part) => part.lines.length))
+          return {
+            lines: [{ parts: lines, height: 16 * deepest }],
+            height: 16 * deepest + 2 * padding,
+          }
+        }),
+      )
+    }
+
     /** Rows on their panel; those that do not fit go on on the next page, under the same names. */
     function group({ title, rows, total: subtotal }: ReportGroup) {
-      let rest = rows.map(measured)
       const above = title ? 38 : 6
       const below = subtotal ? 36 : 6
+      const names = caption ? 16 + captionLines.length * 24 : 0
+      const room = BOTTOM - TOP - names - 16 - GAP - above - below
+      let rest = rows.flatMap((row) => pieces(row, room))
       for (;;) {
         let height = above
         let count = 0
@@ -394,7 +418,7 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
           goOn()
           continue
         }
-        // A row as tall as a page would never fit.
+        // Only under names that fill the page themselves.
         if (!count && rest.length) {
           height += rest[0]!.height
           count = 1
@@ -433,7 +457,7 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
     // Never the names of a table alone at the end of a page.
     const first = groups[0]?.rows[0]
     const start =
-      (caption ? names.length * 24 + 6 + GAP : 0) +
+      (caption ? captionLines.length * 24 + 6 + GAP : 0) +
       (continued ? 0 : 16 + GAP) +
       (first ? measured(first).height : 0) +
       80
@@ -442,7 +466,7 @@ export function drawReport(pdf: jsPDF, file: ReportFile, createdOn: Date) {
     if (!continued) heads()
     groups.forEach(group)
 
-    if (y + 44 > BOTTOM) nextPage()
+    if (y + 44 > BOTTOM) goOn()
     box(LEFT, y, WIDTH, 44, 'primary-container', 20)
     cells(total, y + 12, {
       font: 'semibold',

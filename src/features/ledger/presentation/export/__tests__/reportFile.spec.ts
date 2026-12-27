@@ -156,10 +156,16 @@ describe('what a file says of its figures', () => {
   })
 
   it('names the wallets that could not be checked', () => {
-    const source = exportSource({ unreadable: ['Locked wallet'], checks: [] })
+    const all = exportSource()
+    const source = { ...all, checks: all.checks.filter(({ walletId }) => walletId !== 'w-cash') }
     const { notes, summary } = reportFile({ report: 'balance-sheet' }, source)
     expect(summary).toBe('1 wallet not checked.')
-    expect(notes[0]!.text).toContain("We couldn't check the balance of Locked wallet")
+    expect(notes[0]!.text).toContain("We couldn't check the balance of Cash")
+    const permata = { report: 'general-ledger', accountId: walletAccountId('w-permata') } as const
+    expect(reportFile(permata, source).notes).toEqual([])
+    // As when what was read may be behind: none of them is sure.
+    const { notes: behind } = reportFile({ report: 'balance-sheet' }, { ...all, checks: [] })
+    expect(behind[0]!.text).toContain("We couldn't check the balance of 2 wallets")
     expect(reportFile({ report: 'journal' }, source).notes).toEqual([])
   })
 })

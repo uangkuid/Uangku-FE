@@ -130,6 +130,25 @@ describe('ExportSheet', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('still makes a PDF offline when the library was loaded on a second try', async () => {
+    loadReportPdf.mockRejectedValueOnce(new Error('offline'))
+    const { button, option, save } = await open()
+    await save()
+    reportDevice(false)
+    await button('Export another').trigger('click')
+    expect(option('PDF').get('input').element.disabled).toBe(false)
+  })
+
+  it('keeps the account that was chosen when the page no longer shows it', async () => {
+    const source = exportSource()
+    const cash = source.ledger.accounts.get('wallet:w-cash')
+    const { wrapper, option, save } = await open({ source, choices: ledgerChoices(cash) })
+    await wrapper.setProps({ choices: ledgerChoices(undefined) })
+    expect(option('Cash').get('input').element.checked).toBe(true)
+    await save()
+    expect(downloadFile.mock.calls[0]![1]).toBe('Orata-General-ledger-Cash-2024-12.pdf')
+  })
+
   it('still makes a PDF offline once the library is there', async () => {
     reportDevice(false)
     const { option } = await open()

@@ -31,9 +31,11 @@ const { report, title, source, choices, initial } = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const id = useId()
-const choice = ref(initial ?? choices?.[0]?.id ?? '')
+// As it opened: with a narrower window the page no longer has the account that was chosen here.
+const offered = choices
+const choice = ref(initial ?? offered?.[0]?.id ?? '')
 const target = computed<ExportTarget>(
-  () => choices?.find((item) => item.id === choice.value)?.target ?? ({ report } as ExportTarget),
+  () => offered?.find((item) => item.id === choice.value)?.target ?? ({ report } as ExportTarget),
 )
 const file = computed(() => reportFile(target.value, source))
 
@@ -97,6 +99,7 @@ async function save() {
   const as = type.value
   try {
     const write = as === 'pdf' ? await loadReportPdf() : null
+    if (write) writer.value = write
     // A long ledger takes a moment, in which the page cannot say that it is busy.
     await new Promise((resolve) => setTimeout(resolve, 30))
     if (closed) return
@@ -131,7 +134,7 @@ async function save() {
       class="flex flex-col gap-6 px-7 pt-2 pb-6 max-sm:gap-5"
       @submit.prevent="save"
     >
-      <ExportCover :icon="REPORT_ICONS[report]" :short="!!choices" :calm="failed" />
+      <ExportCover :icon="REPORT_ICONS[report]" :short="!!offered" :calm="failed" />
 
       <dl class="flex flex-col gap-2 text-body-medium">
         <div v-for="fact in facts" :key="fact.label" class="flex gap-4">
@@ -140,11 +143,11 @@ async function save() {
         </div>
       </dl>
 
-      <div v-if="choices" role="radiogroup" :aria-labelledby="`${id}-what`">
+      <div v-if="offered" role="radiogroup" :aria-labelledby="`${id}-what`">
         <h3 :id="`${id}-what`" class="mb-2 text-title-small font-semibold">What to export</h3>
         <div class="flex flex-col gap-0.75">
           <label
-            v-for="item in choices"
+            v-for="item in offered"
             :key="item.id"
             class="group flex items-center gap-3.5 rounded-list-inner bg-surface-container py-3.5 pr-1.5 pl-4 first:rounded-t-list-outer last:rounded-b-list-outer"
             :class="busy ? 'opacity-38' : 'cursor-pointer'"

@@ -43,9 +43,8 @@ export interface ExportSource {
   unit: string
   /** The family's name; the user's own book has none. */
   familyName: string | null
+  /** Of the wallets whose balance is sure; a file says so of the others. */
   checks: Reconciliation[]
-  /** The names of the wallets whose balance did not open. */
-  unreadable: string[]
 }
 
 export interface ReportColumn {
@@ -397,7 +396,7 @@ const forFile = (note: string) =>
 
 /** What the screen says of the same figures. */
 function notesOf(target: ExportTarget, source: ExportSource) {
-  const { ledger, range, unreadable, checks } = source
+  const { ledger, range, checks } = source
   const { report } = target
   const account = report === 'general-ledger' ? findAccount(ledger, target.accountId) : undefined
   const wallet = account?.type === 'asset' ? account : undefined
@@ -433,9 +432,11 @@ function notesOf(target: ExportTarget, source: ExportSource) {
     checks.filter((check) => difference && check.difference).map(({ walletId }) => walletId),
   )
   const missing = left.filter(({ walletId }: UnpostedTransaction) => !differs.has(walletId))
-  const unchecked = compares
-    ? unreadable.filter((name) => !wallet || name === accountName(wallet))
-    : []
+  // Not only those that did not open: a screen says elsewhere that what it shows may be behind.
+  const checked = new Set(checks.map(({ walletId }) => walletAccountId(walletId)))
+  const unchecked = [...(compares ? ledger.accounts.values() : [])]
+    .filter(({ id, type }) => type === 'asset' && !checked.has(id) && (!wallet || id === wallet.id))
+    .map(accountName)
 
   const notes = [
     ...(difference ? [difference] : []),

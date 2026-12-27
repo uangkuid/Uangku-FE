@@ -50,7 +50,8 @@ const many = (count: number, notes = 'Belanja') =>
 
 describe('drawReport', () => {
   it('has the title, the period, the book, the figures and the notes', async () => {
-    const source = exportSource({ unreadable: ['Locked wallet'] })
+    const source = exportSource()
+    source.checks = source.checks.filter(({ walletId }) => walletId !== 'w-cash')
     const { pages } = await draw(reportFile({ report: 'trial-balance' }, source))
     expect(pages).toHaveLength(1)
     for (const text of [
@@ -65,7 +66,7 @@ describe('drawReport', () => {
     ]) {
       expect(pages[0]).toContain(text)
     }
-    expect(pages[0]!.join(' ')).toContain("We couldn't check the balance of Locked wallet")
+    expect(pages[0]!.join(' ')).toContain("We couldn't check the balance of Cash")
   })
 
   it('goes on on other pages without losing a row, naming the account and columns again', async () => {
@@ -80,6 +81,40 @@ describe('drawReport', () => {
     expect(pages[1]).toEqual(expect.arrayContaining(['Cash', 'Continued', 'Date', 'Balance']))
     expect(pages[1]).toContain(`Page 2 of ${pages.length}`)
     expect(Math.max(...tops)).toBeLessThan(1123)
+  })
+
+  it.each(['journal', 'general-ledger'] as const)(
+    'breaks a note longer than a page over pages in the %s',
+    async (report) => {
+      const words = Array.from({ length: 900 }, (_, index) => `kata${index}`)
+      const long = userTransaction('long', {
+        date: '2024-12-10',
+        notes: words.join(' '),
+        amount: 7_654,
+      })
+      const source = exportSource({ transactions: [...RECORDED, long] })
+      const { pages, tops } = await draw(reportFile({ report }, source))
+      expect(Math.max(...tops)).toBeLessThan(1123)
+      const drawn = pages.flat()
+      const read = drawn.join(' ').match(/kata\d+/g)!
+      // In the ledger once for each of its two accounts.
+      expect(read).toEqual(report === 'journal' ? words : [...words, ...words])
+      expect(drawn.filter((text) => text === '7.654')).toHaveLength(2)
+    },
+  )
+
+  it('names the account again when only its total goes on', async () => {
+    let alone = 0
+    for (let count = 15; count < 45; count++) {
+      const source = exportSource({ transactions: many(count) })
+      const target = { report: 'general-ledger', accountId: 'wallet:w-cash' } as const
+      const { pages } = await draw(reportFile(target, source))
+      const last = pages[pages.length - 1]!
+      if (pages.length < 2 || last.some((text) => text.startsWith('Belanja'))) continue
+      alone++
+      expect(last).toEqual(expect.arrayContaining(['Cash', 'Continued', 'Closing balance']))
+    }
+    expect(alone).toBeGreaterThan(0)
   })
 
   it('keeps the whole of a long name', async () => {

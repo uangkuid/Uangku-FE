@@ -43,7 +43,6 @@ export function useLedgerScreen(asked: () => Book) {
           unit: period.unit,
           familyName: family.details && sealedNameText(family.details.name, 'Family'),
           checks: [...accounting.checks.values()],
-          unreadable: accounting.unreadable,
         },
     ),
     familyKey,
