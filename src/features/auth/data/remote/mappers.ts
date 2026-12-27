@@ -45,6 +45,27 @@ export function toSettingError(error: unknown): AuthError {
   return toAuthError(error)
 }
 
+/** PIN messages (§4.7). */
+export const PIN_SESSION_EXISTS = 'PIN session already exist'
+export const PIN_ALREADY_ENABLED = 'PIN is already enabled'
+const WRONG_PIN_CODE = ['Invalid OTP', 'Illegal OTP access!']
+/** The code's session is gone: expired, used, or burned by too many wrong guesses. */
+const PIN_CODE_GONE = [
+  'PIN session expired please try again!',
+  'Too many invalid OTP attempts, please request a new OTP!',
+  'OTP session expired, please request a new OTP!',
+]
+
+/** Maps a failed PIN request (§4.7). Its 400 is about the code, not the credentials. */
+export function toPinError(error: unknown): AuthError {
+  if (error instanceof ApiError) {
+    if (WRONG_PIN_CODE.includes(error.message)) return { kind: 'wrongCode' }
+    if (PIN_CODE_GONE.includes(error.message)) return { kind: 'codeExpired' }
+    if (error.status === 400) return { kind: 'unexpected' }
+  }
+  return toAuthError(error)
+}
+
 export function toUser(dto: UserDto): User {
   return {
     id: dto.id,

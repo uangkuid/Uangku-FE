@@ -4,7 +4,7 @@ import type { User } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { apiRequest } from '../apiClient'
 import { ApiError } from '../ApiError'
-import { envelope, headersOf, stubFetch, tokenFor } from './fakeFetch'
+import { envelope, headersOf, jsonResponse, stubFetch, tokenFor } from './fakeFetch'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -66,13 +66,43 @@ describe('apiRequest', () => {
     expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(1)
   })
 
-  it('never refreshes for /auth endpoints', async () => {
+  it('never refreshes for the /auth endpoints that handle their own 401', async () => {
     const fetchMock = serverWithExpiredToken()
 
-    await expect(apiRequest('/auth/pin/verify', { method: 'POST' })).rejects.toBeInstanceOf(
-      ApiError,
-    )
+    await expect(apiRequest('/auth/login', { method: 'POST' })).rejects.toBeInstanceOf(ApiError)
     expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(0)
+  })
+
+  it.each(['/auth/pin', '/auth/pin/init'])('refreshes for %s', async (path) => {
+    const fetchMock = serverWithExpiredToken()
+
+    await apiRequest(path, { method: 'POST' })
+
+    expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(1)
+    expect(calls(fetchMock, `/api${path}`)).toBe(2)
+  })
+
+  it('gives up on a refresh that takes too long, and never repeats the request', async () => {
+    vi.useFakeTimers()
+    let answer!: (response: Response) => void
+    const fetchMock = vi.fn<typeof fetch>((input) =>
+      String(input) === '/api/auth/refresh-token'
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : Promise.resolve(jsonResponse({ status: 401, body: envelope(null, 401, 'Expired') })),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const request = apiRequest('/auth/pin', { method: 'POST', refreshWait: 30_000 })
+    const failure = request.catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await failure).toMatchObject({ status: 0 })
+    answer(jsonResponse({ body: envelope({ token: 'new' }) }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    // The refresh ran to its end all the same, and its token is kept.
+    expect(useSessionStore().accessToken).toBe('new')
+    expect(calls(fetchMock, '/api/auth/pin')).toBe(1)
+    vi.useRealTimers()
   })
 
   it('neither refreshes nor repeats once the user has signed out', async () => {

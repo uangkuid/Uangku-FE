@@ -264,6 +264,8 @@ export interface FakeBackend {
   createdFamilies: Record<string, unknown>[]
   /** The bodies of `POST /family/join`. */
   joins: Record<string, unknown>[]
+  /** The bodies of `POST /auth/pin`, the ones refused for a wrong code too. */
+  createdPins: Record<string, unknown>[]
   /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
@@ -292,6 +294,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     createdWallets: [],
     createdTransactions: [],
     createdTransfers: [],
+    createdPins: [],
     avatarUploads: [],
     createdFamilies: [],
     joins: [],
@@ -322,6 +325,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
   let avatar: string | null = null
   let name = ACCOUNT.name
   let startDate: string | null = null
+  let isPinEnabled = false
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -600,6 +604,15 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           },
           'Success to join family',
         )
+      case 'POST /auth/pin/init':
+        return reply(200, null, 'Init pin success')
+      case 'POST /otp/send/pin':
+        return reply(200, { email: ACCOUNT.email, uuid: 'pin-code' }, 'OTP sent successfully')
+      case 'POST /auth/pin':
+        backend.createdPins.push(body)
+        if (body.otp !== SIGN_UP_CODE) return reply(400, null, 'Invalid OTP')
+        isPinEnabled = true
+        return reply(200, null, 'Create PIN success')
       case 'POST /user/avatar':
         backend.avatarUploads.push({
           contentType: request.headers()['content-type'] ?? '',
@@ -618,7 +631,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           name,
           email: ACCOUNT.email,
           avatar,
-          config: { is_pin_enabled: 0, start_date_month: startDate },
+          config: { is_pin_enabled: isPinEnabled ? 1 : 0, start_date_month: startDate },
           family: backend.family,
         })
       case `GET /family/${FAMILY.id}/my-key`:

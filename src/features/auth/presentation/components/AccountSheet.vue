@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId, useTemplateRef, type Component } from 'vue'
+import { computed, ref, useId, useTemplateRef, type Component } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
@@ -31,6 +31,8 @@ import { useChangeName } from '@/features/auth/presentation/composables/useChang
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
+import { isTurningOnPin } from '@/features/auth/presentation/composables/useSetPin'
+import type { PinEnableResult } from '@/features/auth/domain/model/Pin'
 import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnSafetyNumberSheet.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
@@ -39,6 +41,7 @@ import { useOutboxStore } from '@/features/transaction/presentation/stores/outbo
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
+import SetPinSheet from './SetPinSheet.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -92,6 +95,21 @@ function rowAttrs({ to, open }: Row) {
   if (to) return { as: RouterLink, to, onClick: () => emit('close') }
   if (open) return { as: 'button', class: 'w-full', 'aria-haspopup': 'dialog', onClick: open }
   return { as: ComingSoonLink }
+}
+
+// The Require PIN switch turns on once the server has the PIN. Turning it off has no screen yet.
+const setPin = useOverlay(isTurningOnPin)
+const pinNotice = ref('')
+function openSetPin() {
+  pinNotice.value = ''
+  setPin.open()
+}
+function onPinSet(result: PinEnableResult) {
+  pinNotice.value =
+    result === 'alreadyEnabled'
+      ? 'A PIN was already on for this account. If you set it somewhere else, that PIN still applies.'
+      : ''
+  setPin.close()
 }
 
 const pinLabelId = useId()
@@ -175,9 +193,12 @@ async function onPhotoPicked(event: Event) {
       editName.isOpen ||
       dateSettings.isOpen ||
       safetyNumber.isOpen ||
+      setPin.isOpen ||
       askLogout.isOpen
     "
-    :receded="crop.isOpen || editName.isOpen || dateSettings.isOpen || safetyNumber.isOpen"
+    :receded="
+      crop.isOpen || editName.isOpen || dateSettings.isOpen || safetyNumber.isOpen || setPin.isOpen
+    "
     @close="emit('close')"
   >
     <div class="flex flex-col gap-4 px-7 pt-2 pb-6">
@@ -283,8 +304,10 @@ async function onPhotoPicked(event: Event) {
           <template #trailing>
             <OraSwitch
               :model-value="user?.isPinEnabled ?? false"
-              disabled
+              :disabled="user?.isPinEnabled"
               :aria-labelledby="pinLabelId"
+              aria-haspopup="dialog"
+              @update:model-value="openSetPin"
             />
           </template>
         </OraListItem>
@@ -332,6 +355,7 @@ async function onPhotoPicked(event: Event) {
       >
         {{ dateFailure }}
       </p>
+      <p v-if="pinNotice" role="alert" class="text-body-medium text-error">{{ pinNotice }}</p>
       <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
 
       <p class="text-center text-body-small text-on-surface-variant">{{ APP_VERSION }}</p>
@@ -371,6 +395,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <DateSettingsSheet v-if="dateSettings.isOpen" @close="dateSettings.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <SetPinSheet v-if="setPin.isOpen" @close="setPin.close()" @done="onPinSet" />
     </OraOverlay>
     <OraOverlay>
       <OwnSafetyNumberSheet v-if="safetyNumber.isOpen" @close="safetyNumber.close()" />
