@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../../domain/model/AuthError'
+import { usePinUnlockOfferStore } from '../../stores/pinUnlockOffer'
 import LoginPage from '../LoginPage.vue'
 
 const KEY = 'UANGKU-ABC123-DEF456-GH789-JK012-MN345'
@@ -25,7 +26,12 @@ const useCases = vi.hoisted(() => ({
   hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
   isTrustedDevice: vi.fn<(email: string) => boolean>(() => false),
 }))
-vi.mock('@/features/auth/di', () => ({ authUseCases: useCases }))
+const pinUseCases = vi.hoisted(() => ({
+  canUnlock: vi.fn<() => boolean>(() => false),
+  unlock: vi.fn<(pin: string) => Promise<unknown>>(async () => ({})),
+  shouldOfferUnlock: vi.fn<() => boolean>(() => false),
+}))
+vi.mock('@/features/auth/di', () => ({ authUseCases: useCases, pinUseCases }))
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -35,6 +41,8 @@ afterEach(() => {
   vi.clearAllMocks()
   useCases.hasRememberedSecretKey.mockReturnValue(false)
   useCases.isTrustedDevice.mockReturnValue(false)
+  pinUseCases.canUnlock.mockReturnValue(false)
+  pinUseCases.shouldOfferUnlock.mockReturnValue(false)
   localStorage.clear()
   route.query = {}
 })
@@ -270,5 +278,107 @@ describe('LoginPage', () => {
 
     expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('')
     expect(wrapper.get<HTMLInputElement>('#secret-key').element.value).toBe('')
+  })
+})
+
+describe('LoginPage with the PIN', () => {
+  function mountLocked() {
+    pinUseCases.canUnlock.mockReturnValue(true)
+    const session = useSessionStore()
+    session.setAccessToken('access')
+    session.lock({
+      id: 'u1',
+      name: 'Budi',
+      email: 'budi@uangku.id',
+      avatar: null,
+      isPinEnabled: true,
+      family: null,
+    })
+    return mountLogin()
+  }
+  const pinInput = (wrapper: ReturnType<typeof mountLogin>) =>
+    wrapper.get<HTMLInputElement>('input[inputmode="numeric"]')
+  const button = (wrapper: ReturnType<typeof mountLogin>, text: string) =>
+    wrapper.findAll('button').find((candidate) => candidate.text() === text)!
+  async function type(wrapper: ReturnType<typeof mountLogin>, digits: string) {
+    await pinInput(wrapper).setValue(digits)
+    await flushPromises()
+  }
+
+  it('unlocks with the last digit and goes back to the page', async () => {
+    route.query = { redirect: '/report' }
+    const wrapper = mountLocked()
+    expect(wrapper.find('#password').exists()).toBe(false)
+    // The PIN does go to the server.
+    expect(wrapper.text()).not.toContain('never sent')
+
+    await type(wrapper, '24681')
+    expect(pinUseCases.unlock).not.toHaveBeenCalled()
+    await type(wrapper, '246810')
+
+    expect(pinUseCases.unlock).toHaveBeenCalledExactlyOnceWith('246810')
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/report')
+    expect(usePinUnlockOfferStore().isOpen).toBe(false)
+  })
+
+  it('clears a wrong PIN and says how many tries are left', async () => {
+    pinUseCases.unlock.mockRejectedValueOnce(new AuthFailure({ kind: 'wrongPin', attemptsLeft: 4 }))
+    const wrapper = mountLocked()
+
+    await type(wrapper, '000000')
+
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      "That PIN isn't right. You have 4 tries left.",
+    )
+    expect(pinInput(wrapper).element.value).toBe('')
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('asks for the password once the PIN cannot be used, and says why', async () => {
+    const wrapper = mountLocked()
+    pinUseCases.unlock.mockImplementationOnce(async () => {
+      pinUseCases.canUnlock.mockReturnValue(false)
+      throw new AuthFailure({ kind: 'pinBlocked' })
+    })
+
+    await type(wrapper, '000000')
+
+    expect(wrapper.find('#password').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Too many wrong PINs')
+    expect(button(wrapper, 'Use PIN instead')).toBeUndefined()
+  })
+
+  it('keeps a PIN that was not checked, to try again', async () => {
+    pinUseCases.unlock.mockRejectedValueOnce(new AuthFailure({ kind: 'unreachable' }))
+    const wrapper = mountLocked()
+    await type(wrapper, '246810')
+    expect(wrapper.get('[role="alert"]').text()).toContain("couldn't reach Orata")
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(pinUseCases.unlock).toHaveBeenCalledTimes(2)
+    expect(replace).toHaveBeenCalledOnce()
+  })
+
+  it('switches to the password and back', async () => {
+    const wrapper = mountLocked()
+
+    await button(wrapper, 'Use password instead').trigger('click')
+    expect(wrapper.find('#password').exists()).toBe(true)
+    await button(wrapper, 'Use PIN instead').trigger('click')
+
+    expect(wrapper.find('#password').exists()).toBe(false)
+  })
+
+  it('offers the PIN after a sign-in with the password, once the page has changed', async () => {
+    pinUseCases.shouldOfferUnlock.mockReturnValue(true)
+    replace.mockImplementationOnce(async () => {
+      expect(usePinUnlockOfferStore().isOpen).toBe(false)
+    })
+
+    await signIn(await goToUnlockStep())
+
+    expect(usePinUnlockOfferStore().isOpen).toBe(true)
   })
 })

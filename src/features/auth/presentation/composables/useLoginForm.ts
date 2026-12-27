@@ -2,23 +2,27 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { authUseCases } from '../../di'
+import { authUseCases, pinUseCases } from '../../di'
 import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
+import { PIN_LENGTH } from '../../domain/model/Pin'
 import { isSecretKey, normalizeSecretKey } from '../../domain/secretKey'
-import { authErrorMessage } from '../authErrorCopy'
+import { authErrorMessage, reasonOf } from '../authErrorCopy'
 import { safeRedirect } from '../guards/authGuard'
+import { usePinUnlockOfferStore } from '../stores/pinUnlockOffer'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 /**
  * The login screen's state and actions, like a screen ViewModel. Two steps: the email, then the
  * password and Secret Key that unlock the data. When the session is `locked` (it survived a reload
- * but the keys did not), the form opens on the second step for the signed-in email.
+ * but the keys did not), the form opens on the second step for the signed-in email, and asks for the
+ * PIN instead on a device that may unlock with it.
  */
 export function useLoginForm() {
   const router = useRouter()
   const route = useRoute()
   const session = useSessionStore()
+  const pinOffer = usePinUnlockOfferStore()
 
   const isLocked = computed(() => session.status === 'locked')
   /** Unlocking without the server, which has not answered. */
@@ -34,6 +38,14 @@ export function useLoginForm() {
   const triedSignIn = ref(false)
   const busy = ref(false)
   const failure = ref('')
+  const pin = ref('')
+  const wrongPin = ref('')
+  const prefersPassword = ref(false)
+  /** Read again when a PIN is refused for good: what is stored is not reactive. */
+  const canUsePin = ref(pinUseCases.canUnlock())
+  const usesPin = computed(
+    () => isLocked.value && !isOffline.value && canUsePin.value && !prefersPassword.value,
+  )
 
   const isEmailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()))
   const hasRememberedKey = computed(
@@ -80,6 +92,14 @@ export function useLoginForm() {
     failure.value = ''
   })
 
+  // Like a phone's lock screen, the last digit submits.
+  watch(pin, (value) => {
+    if (!value) return
+    wrongPin.value = ''
+    failure.value = ''
+    if (value.length === PIN_LENGTH) void onUnlockWithPin()
+  })
+
   function onContinue() {
     triedContinue.value = !isEmailValid.value
     if (!isEmailValid.value) return
@@ -114,6 +134,39 @@ export function useLoginForm() {
     }
   }
 
+  /** Between the PIN and the password, which the user may prefer or have forgotten. */
+  function togglePin() {
+    prefersPassword.value = !prefersPassword.value
+    pin.value = ''
+    wrongPin.value = ''
+    failure.value = ''
+  }
+
+  const goOn = () => router.replace(safeRedirect(route.query.redirect) ?? { name: 'home' })
+
+  async function onUnlockWithPin() {
+    if (busy.value || pin.value.length < PIN_LENGTH) return
+    busy.value = true
+    failure.value = ''
+    try {
+      await pinUseCases.unlock(pin.value)
+      await goOn()
+    } catch (error) {
+      const reason = reasonOf(error)
+      // A PIN that was not checked stays, to try again with the button.
+      if (reason.kind === 'wrongPin') {
+        pin.value = ''
+        wrongPin.value = authErrorMessage(reason)
+      } else {
+        failure.value = authErrorMessage(reason)
+        canUsePin.value = pinUseCases.canUnlock()
+        if (!canUsePin.value) pin.value = ''
+      }
+    } finally {
+      busy.value = false
+    }
+  }
+
   async function onSignIn() {
     triedSignIn.value = true
     if (passwordError.value || secretKeyError.value || busy.value) return
@@ -127,7 +180,8 @@ export function useLoginForm() {
         secretKey: usesRememberedKey.value ? null : secretKey.value,
         remember: remember.value,
       })
-      await router.replace(safeRedirect(route.query.redirect) ?? { name: 'home' })
+      await goOn()
+      if (pinUseCases.shouldOfferUnlock()) pinOffer.open()
     } catch (error) {
       failure.value = messageFor(error)
       // The saved key is gone (and forgotten): ask for it, keeping the message on screen.
@@ -154,6 +208,12 @@ export function useLoginForm() {
     useAnotherKey,
     showPassword,
     busy,
+    pin,
+    wrongPin,
+    usesPin,
+    canUsePin: computed(() => isLocked.value && !isOffline.value && canUsePin.value),
+    togglePin,
+    onUnlockWithPin,
     isLocked,
     isOffline,
     asksTrust,

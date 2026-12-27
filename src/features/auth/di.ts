@@ -2,9 +2,18 @@ import { walletUseCases } from '@/features/wallet/di'
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
 import { OfflineVault } from './data/local/OfflineVault'
 import { PinRepositoryImpl } from './data/PinRepositoryImpl'
+import { PinUnlockRepositoryImpl } from './data/PinUnlockRepositoryImpl'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
 import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
-import { enablePinUseCase, requestPinCodeUseCase } from './domain/usecase/pin'
+import {
+  canUnlockWithPinUseCase,
+  declinePinUnlockUseCase,
+  enablePinUseCase,
+  enrolPinUnlockUseCase,
+  requestPinCodeUseCase,
+  shouldOfferPinUnlockUseCase,
+  unlockWithPinUseCase,
+} from './domain/usecase/pin'
 import {
   createAccountUseCase,
   discardRegistrationUseCase,
@@ -37,11 +46,17 @@ const offlineVault = new OfflineVault()
 const authRepository = new AuthRepositoryImpl(offlineVault)
 const pinRepository = new PinRepositoryImpl(offlineVault)
 const secretKeyStorage = new SecretKeyStorage()
+const pinUnlockRepository = new PinUnlockRepositoryImpl(secretKeyStorage)
 const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
 
 export const pinUseCases = {
   requestCode: requestPinCodeUseCase(pinRepository),
-  enable: enablePinUseCase(pinRepository),
+  enable: enablePinUseCase(pinRepository, pinUnlockRepository),
+  canUnlock: canUnlockWithPinUseCase(pinUnlockRepository),
+  unlock: unlockWithPinUseCase(pinUnlockRepository),
+  shouldOfferUnlock: shouldOfferPinUnlockUseCase(pinUnlockRepository),
+  enrolUnlock: enrolPinUnlockUseCase(pinUnlockRepository),
+  declineUnlock: declinePinUnlockUseCase(pinUnlockRepository),
 }
 
 export const registrationUseCases = {
@@ -57,8 +72,8 @@ export const registrationUseCases = {
 
 export const authUseCases = {
   restoreSession: restoreSessionUseCase(authRepository),
-  signIn: signInUseCase(authRepository, secretKeyStorage, offlineVault),
-  signOut: signOutUseCase(authRepository),
+  signIn: signInUseCase(authRepository, secretKeyStorage, offlineVault, pinUnlockRepository),
+  signOut: signOutUseCase(authRepository, pinUnlockRepository),
   secretKey: secretKeyUseCase(authRepository),
   updateAvatar: updateAvatarUseCase(authRepository),
   updateName: updateNameUseCase(authRepository),

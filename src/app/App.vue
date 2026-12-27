@@ -2,6 +2,8 @@
 import { onUnmounted } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import AccountSheet from '@/features/auth/presentation/components/AccountSheet.vue'
+import PinUnlockOfferSheet from '@/features/auth/presentation/components/PinUnlockOfferSheet.vue'
+import { usePinUnlockOfferStore } from '@/features/auth/presentation/stores/pinUnlockOffer'
 import NewTransactionSheet from '@/features/transaction/presentation/components/NewTransactionSheet.vue'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
@@ -20,6 +22,7 @@ import { wireSession } from './sessionWiring'
 const overlays = useOverlayStore()
 const transactionForm = useTransactionFormStore()
 const accountSheet = useAccountSheetStore()
+const pinUnlockOffer = usePinUnlockOfferStore()
 const session = useSessionStore()
 // Made here so that every screen follows a theme changed in another tab.
 useThemeStore()
@@ -54,5 +57,8 @@ usePendingFamilyKit()
   </OraOverlay>
   <OraOverlay>
     <AccountSheet v-if="accountSheet.isOpen" @close="accountSheet.close()" />
+  </OraOverlay>
+  <OraOverlay>
+    <PinUnlockOfferSheet v-if="pinUnlockOffer.isOpen" />
   </OraOverlay>
 </template>

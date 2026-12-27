@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { nextTick, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
+import OtpField from '@/features/auth/presentation/components/OtpField.vue'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
 import { useLoginForm } from '@/features/auth/presentation/composables/useLoginForm'
+import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import IconApple from '@/core/designsystem/icons/IconApple.vue'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
@@ -27,6 +30,12 @@ const {
   useAnotherKey,
   showPassword,
   busy,
+  pin,
+  wrongPin,
+  usesPin,
+  canUsePin,
+  togglePin,
+  onUnlockWithPin,
   isLocked,
   isOffline,
   asksTrust,
@@ -42,6 +51,26 @@ const {
   changeAccount,
   onSignIn,
 } = useLoginForm()
+
+// The PIN takes the focus when it is asked for, and again after a wrong one or a failure.
+const pinField = useTemplateRef('pinField')
+watch(
+  [usesPin, busy],
+  async ([shown, isBusy]) => {
+    if (!shown || isBusy) return
+    await nextTick()
+    pinField.value?.querySelector('input')?.focus()
+  },
+  { immediate: true },
+)
+
+// It is under the form, below the edge of a phone's screen when the PIN gives way to the password.
+const banner = useTemplateRef('banner')
+watch(usesPin, async (shown) => {
+  if (shown) return
+  await nextTick()
+  banner.value?.$el.scrollIntoView?.({ block: 'nearest' })
+})
 </script>
 
 <template>
@@ -100,7 +129,12 @@ const {
       <OraButton type="submit" size="m">Continue</OraButton>
     </form>
 
-    <form v-else class="flex flex-col gap-4.5" novalidate @submit.prevent="onSignIn">
+    <form
+      v-else
+      class="flex flex-col gap-4.5"
+      novalidate
+      @submit.prevent="usesPin ? onUnlockWithPin() : onSignIn()"
+    >
       <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
         Unlock your data
       </h1>
@@ -111,7 +145,10 @@ const {
         <template v-else-if="isLocked">
           You're still signed in, but your data stays locked after the page reloads.
         </template>
-        Enter your password and secret key. Both stay on this device and are never sent to us.
+        <template v-if="usesPin">Enter your PIN to unlock it.</template>
+        <template v-else>
+          Enter your password and secret key. Both stay on this device and are never sent to us.
+        </template>
       </p>
 
       <OraTextField
@@ -141,73 +178,85 @@ const {
         </template>
       </OraTextField>
 
-      <OraTextField
-        id="password"
-        v-model="password"
-        label="Password"
-        :type="showPassword ? 'text' : 'password'"
-        autocomplete="current-password"
-        placeholder="Enter your password"
-        required
-        :error="passwordError"
-      >
-        <template #icon><IconPassword /></template>
-        <template #trailing>
-          <OraIconButton
-            :label="showPassword ? 'Hide password' : 'Show password'"
-            :selected="showPassword"
-            @click="showPassword = !showPassword"
-          >
-            <IconEye :off="showPassword" />
-          </OraIconButton>
-        </template>
-      </OraTextField>
-
-      <div
-        v-if="usesRememberedKey"
-        class="flex items-center gap-3 rounded-field bg-surface-container-high py-2 pr-2 pl-4 text-body-medium"
-      >
-        <IconKey class="size-5 text-on-surface-variant" />
-        <span class="flex-1">Secret Key saved on this device</span>
-        <OraButton variant="text" @click="useAnotherKey = true">Use another</OraButton>
+      <div v-if="usesPin" ref="pinField">
+        <OtpField v-model="pin" :length="PIN_LENGTH" :error="wrongPin" mask>
+          <template #label>PIN</template>
+        </OtpField>
       </div>
-      <OraTextField
-        v-else
-        id="secret-key"
-        v-model="secretKey"
-        label="Secret Key"
-        type="text"
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        placeholder="ORATA-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
-        required
-        :error="secretKeyError"
-      >
-        <template #icon><IconKey /></template>
-      </OraTextField>
-      <div v-if="asksTrust" class="-my-2 flex flex-col">
-        <label class="-ml-2.5 flex items-center gap-1 text-body-medium">
-          <OraCheckbox
-            v-model="remember"
-            :aria-describedby="offlineMode ? 'trust-note' : undefined"
-          />
-          {{ offlineMode ? 'Trust this device' : 'Remember Secret Key on this device' }}
-        </label>
-        <span
-          v-if="offlineMode"
-          id="trust-note"
-          class="pl-7.5 text-body-small text-on-surface-variant"
+      <template v-else>
+        <OraTextField
+          id="password"
+          v-model="password"
+          label="Password"
+          :type="showPassword ? 'text' : 'password'"
+          autocomplete="current-password"
+          placeholder="Enter your password"
+          required
+          :error="passwordError"
         >
-          Only on a device you own. It remembers your Secret Key, and your password then unlocks
-          Orata even without a connection.
-        </span>
-      </div>
+          <template #icon><IconPassword /></template>
+          <template #trailing>
+            <OraIconButton
+              :label="showPassword ? 'Hide password' : 'Show password'"
+              :selected="showPassword"
+              @click="showPassword = !showPassword"
+            >
+              <IconEye :off="showPassword" />
+            </OraIconButton>
+          </template>
+        </OraTextField>
+
+        <div
+          v-if="usesRememberedKey"
+          class="flex items-center gap-3 rounded-field bg-surface-container-high py-2 pr-2 pl-4 text-body-medium"
+        >
+          <IconKey class="size-5 text-on-surface-variant" />
+          <span class="flex-1">Secret Key saved on this device</span>
+          <OraButton variant="text" @click="useAnotherKey = true">Use another</OraButton>
+        </div>
+        <OraTextField
+          v-else
+          id="secret-key"
+          v-model="secretKey"
+          label="Secret Key"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="ORATA-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX"
+          required
+          :error="secretKeyError"
+        >
+          <template #icon><IconKey /></template>
+        </OraTextField>
+        <div v-if="asksTrust" class="-my-2 flex flex-col">
+          <label class="-ml-2.5 flex items-center gap-1 text-body-medium">
+            <OraCheckbox
+              v-model="remember"
+              :aria-describedby="offlineMode ? 'trust-note' : undefined"
+            />
+            {{ offlineMode ? 'Trust this device' : 'Remember Secret Key on this device' }}
+          </label>
+          <span
+            v-if="offlineMode"
+            id="trust-note"
+            class="pl-7.5 text-body-small text-on-surface-variant"
+          >
+            Only on a device you own. It remembers your Secret Key, and your password then unlocks
+            Orata even without a connection.
+          </span>
+        </div>
+      </template>
 
       <OraBusyStatus v-if="busy">Unlocking your data…</OraBusyStatus>
-      <OraButton v-else type="submit" size="m">Sign in</OraButton>
+      <OraButton v-else type="submit" size="m" :disabled="usesPin && pin.length < PIN_LENGTH">
+        {{ usesPin ? 'Unlock' : 'Sign in' }}
+      </OraButton>
+      <OraButton v-if="canUsePin && !busy" variant="text" @click="togglePin">
+        {{ usesPin ? 'Use password instead' : 'Use PIN instead' }}
+      </OraButton>
 
-      <OraBanner v-if="message" tone="error" :role="hasFailure ? 'alert' : undefined">
+      <OraBanner v-if="message" ref="banner" tone="error" :role="hasFailure ? 'alert' : undefined">
         {{ message }}
       </OraBanner>
     </form>

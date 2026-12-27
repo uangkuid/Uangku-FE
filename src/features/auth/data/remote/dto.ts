@@ -22,6 +22,23 @@ export interface CodeDto {
   uuid: string
 }
 
+/** `POST /auth/pin/devices` (§4.7). */
+export interface PinDeviceDto {
+  id: string
+  /** The server's half of the key that seals the unlockKey: used at once, never stored. */
+  secret: string
+  expires_at: string
+}
+
+/** `POST /auth/pin/devices/{id}/unlock` (§4.7). */
+export interface PinUnlockDto {
+  secret: string
+  public_key: string
+  wrapped_private_key: string
+  sign_public_key: string
+  wrapped_sign_private_key: string
+}
+
 /** The body of `POST /auth/register` (§4.2). */
 export interface RegisterRequestDto {
   name: string
