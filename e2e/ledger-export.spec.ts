@@ -18,7 +18,10 @@ async function save(page: Page) {
 
 test('makes a PDF of a report, with the letters of the app', async ({ page }) => {
   await signIn(page, '/report/trial-balance')
-  await openSheet(page)
+  // Opened from the keyboard: Safari on macOS doesn't focus a button that is clicked, so there
+  // focus would go to the page's heading instead.
+  const opener = page.getByRole('button', { name: 'Export', exact: true })
+  await opener.press('Enter')
   const { name, content } = await save(page)
   expect(name).toMatch(/^Orata-Trial-balance-\d{4}-\d{2}\.pdf$/)
   const text = content.toString('latin1')
@@ -29,7 +32,7 @@ test('makes a PDF of a report, with the letters of the app', async ({ page }) =>
   await expect(sheet(page)).toContainText(name)
   await sheet(page).getByRole('button', { name: 'Done' }).click()
   await expect(sheet(page)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeFocused()
+  await expect(opener).toBeFocused()
 })
 
 test('makes a CSV of any part of the general ledger', async ({ page }) => {
