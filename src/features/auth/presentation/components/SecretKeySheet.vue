@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import IconDownload from '@/core/designsystem/icons/IconDownload.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
@@ -19,6 +19,8 @@ const session = useSessionStore()
 const secretKey = authUseCases.secretKey()
 const busy = ref(false)
 const failed = ref(false)
+let closed = false
+onUnmounted(() => (closed = true))
 
 // Loaded ahead, so that the download does not wait for the library after the click.
 onMounted(() => {
@@ -33,8 +35,8 @@ async function download() {
   failed.value = false
   try {
     const write = await loadEmergencyKitWriter()
-    // Signed out while the library loaded, perhaps from another tab: leave no file behind.
-    if (authUseCases.secretKey() !== secretKey) return
+    // Closed, or signed out (perhaps from another tab) while the library loaded: leave no file behind.
+    if (closed || authUseCases.secretKey() !== secretKey) return
     const signIn = router.resolve({ name: 'login' }).href
     downloadFile(
       write({

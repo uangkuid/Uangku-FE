@@ -192,6 +192,17 @@ describe('AccountSheet', () => {
     expect(downloadFile).not.toHaveBeenCalled()
   })
 
+  it('makes no Emergency Kit once the sheet was closed while it was being prepared', async () => {
+    const wrapper = mountSheet()
+    await openSecretKey(wrapper)
+
+    downloadButton().click()
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(downloadFile).not.toHaveBeenCalled()
+  })
+
   it('says so when the Emergency Kit cannot be made', async () => {
     writeKit.mockImplementationOnce(() => {
       throw new Error('no library')
