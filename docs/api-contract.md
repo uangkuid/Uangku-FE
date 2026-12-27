@@ -192,6 +192,8 @@ pencurian token, dan server mencabut **semua** sesi user, termasuk di HP-nya.
 - **Jangan auto-refresh untuk endpoint `/auth/*`.** Contohnya `POST /auth/login` yang gagal membalas
   400, sedangkan `/auth/refresh-token` dan `/auth/logout` punya penanganan sendiri. Contoh kode di
   `docs/web-auth.md` §6.2 belum mengecualikan ini.
+- Kecuali endpoint PIN (`/auth/pin*`, §4.7): itu request biasa dari user yang sudah login, jadi `401`
+  di sana berarti access token kedaluwarsa dan harus di-refresh. PIN atau OTP salah dibalas `400`.
 
 | Respons `POST /auth/refresh-token` (web)                       | Tindakan client                                                  |
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |

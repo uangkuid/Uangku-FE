@@ -9,7 +9,8 @@ import { sendRequest, type Envelope, type RequestOptions } from './http'
  * same time) and repeats the request once.
  *
  * `/auth/*` endpoints are never refreshed: login answers 400, and refresh and logout handle their
- * own 401 (`docs/api-contract.md` §2.3).
+ * own 401 (`docs/api-contract.md` §2.3). The PIN endpoints (`/auth/pin*`) are the exception: they
+ * are ordinary signed-in requests, which answer 401 only for the token (a wrong PIN or code is 400).
  *
  * A request belongs to the user who made it. Once the session has another user, or none, its 401 is
  * the answer: it neither refreshes that session nor repeats the request under it.
@@ -26,7 +27,7 @@ export async function apiRequest<T>(
   try {
     return await sendRequest<T>(path, withBearer(options, usedToken))
   } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 401 || path.startsWith('/auth/')) {
+    if (!(error instanceof ApiError) || error.status !== 401 || handlesOwn401(path)) {
       throw error
     }
     if (userChanged()) throw error
@@ -37,6 +38,10 @@ export async function apiRequest<T>(
     }
     return sendRequest<T>(path, withBearer(options, session.accessToken))
   }
+}
+
+function handlesOwn401(path: string): boolean {
+  return path.startsWith('/auth/') && !/^\/auth\/pin(\/|$)/.test(path)
 }
 
 function withBearer(options: RequestOptions, token: string | null): RequestOptions {

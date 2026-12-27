@@ -66,13 +66,20 @@ describe('apiRequest', () => {
     expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(1)
   })
 
-  it('never refreshes for /auth endpoints', async () => {
+  it('never refreshes for the /auth endpoints that handle their own 401', async () => {
     const fetchMock = serverWithExpiredToken()
 
-    await expect(apiRequest('/auth/pin/verify', { method: 'POST' })).rejects.toBeInstanceOf(
-      ApiError,
-    )
+    await expect(apiRequest('/auth/login', { method: 'POST' })).rejects.toBeInstanceOf(ApiError)
     expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(0)
+  })
+
+  it.each(['/auth/pin', '/auth/pin/init'])('refreshes for %s', async (path) => {
+    const fetchMock = serverWithExpiredToken()
+
+    await apiRequest(path, { method: 'POST' })
+
+    expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(1)
+    expect(calls(fetchMock, `/api${path}`)).toBe(2)
   })
 
   it('neither refreshes nor repeats once the user has signed out', async () => {
