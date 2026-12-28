@@ -3,7 +3,7 @@ export const PIN_LENGTH = 6
 /** How long the server keeps an emailed PIN code. */
 export const PIN_CODE_TTL_SECONDS = 5 * 60
 
-/** The code emailed to confirm a new PIN. */
+/** The code emailed to confirm turning the PIN on or off. */
 export interface PinCode {
   /** Where the code went. */
   email: string
@@ -12,6 +12,15 @@ export interface PinCode {
 }
 
 export interface NewPin {
+  pin: string
+  /** The emailed code. */
+  code: string
+  uuid: string
+}
+
+/** What turning the PIN off takes. */
+export interface PinRemoval {
+  /** The account's PIN. */
   pin: string
   /** The emailed code. */
   code: string

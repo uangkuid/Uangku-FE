@@ -724,6 +724,11 @@ bukan kunci enkripsi: tanpa `secret` dari server, segel di perangkat tidak terbu
 OTP/uuid salah, sesi expired, atau field kosong → `400` dan PIN tidak berubah. `DELETE /auth/pin` dan
 `verify` berbagi kuota rate limit.
 
+`DELETE /auth/pin` memeriksa PIN dan kode sekaligus. PIN salah: `400` dengan `data.reason` seperti unlock di bawah
+(`invalid_pin` + `attempts_left`, lalu `pin_blocked`), dan kodenya tetap berlaku untuk dicoba lagi. PIN yang sudah
+nonaktif: `400 "PIN is already disabled"`, yang FE anggap berhasil (juga jawaban untuk percobaan ulang setelah
+jawaban pertama hilang). Sukses mencabut semua perangkat yang terdaftar untuk unlock dengan PIN.
+
 **Unlock dengan PIN** (kontrak lengkap: `docs/encryption.md` §11.1 di Uangku-BE). Menggantikan password saat sesi
 terkunci (§3.5), hanya di perangkat yang mengingat Secret Key, dan hanya dengan koneksi.
 

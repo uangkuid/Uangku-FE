@@ -48,17 +48,31 @@ export function toSettingError(error: unknown): AuthError {
 /** PIN messages (§4.7). */
 export const PIN_SESSION_EXISTS = 'PIN session already exist'
 export const PIN_ALREADY_ENABLED = 'PIN is already enabled'
+export const PIN_ALREADY_DISABLED = 'PIN is already disabled'
 const WRONG_PIN_CODE = ['Invalid OTP', 'Illegal OTP access!']
 /** The code's session is gone: expired, used, or burned by too many wrong guesses. */
 const PIN_CODE_GONE = [
   'PIN session expired please try again!',
   'Too many invalid OTP attempts, please request a new OTP!',
   'OTP session expired, please request a new OTP!',
+  'Too many invalid PIN attempts, please request a new OTP!',
 ]
 
-/** Maps a failed PIN request (§4.7). Its 400 is about the code, not the credentials. */
+/** The answer's word about the PIN itself (`data.reason`), if it has one. */
+function toRefusedPin({ data }: ApiError): AuthError | null {
+  const { reason, attempts_left: left } = (data ?? {}) as Record<string, unknown>
+  if (reason === 'pin_blocked') return { kind: 'pinBlocked' }
+  if (reason !== 'invalid_pin') return null
+  return { kind: 'wrongPin', attemptsLeft: typeof left === 'number' ? left : null }
+}
+
+/** Maps a failed PIN request (§4.7). Its 400 is about the PIN or the code, not the credentials. */
 export function toPinError(error: unknown): AuthError {
   if (error instanceof ApiError) {
+    const refused = error.status === 400 ? toRefusedPin(error) : null
+    if (refused) return refused
+    // Without a reason: the account has the PIN on and none stored (an old admin reset).
+    if (error.message === 'Invalid PIN') return { kind: 'wrongPin', attemptsLeft: null }
     if (WRONG_PIN_CODE.includes(error.message)) return { kind: 'wrongCode' }
     if (PIN_CODE_GONE.includes(error.message)) return { kind: 'codeExpired' }
     if (error.status === 400) return { kind: 'unexpected' }
@@ -72,13 +86,10 @@ export function toPinError(error: unknown): AuthError {
  */
 export function toPinUnlockError(error: unknown): AuthError {
   if (error instanceof ApiError && (error.status === 400 || error.status === 410)) {
-    const { reason, attempts_left: left } = (error.data ?? {}) as Record<string, unknown>
-    if (reason === 'pin_blocked') return { kind: 'pinBlocked' }
+    const refused = toRefusedPin(error)
+    if (refused?.kind === 'pinBlocked') return refused
     if (error.status === 410) return { kind: 'pinUnlockGone' }
-    if (reason === 'invalid_pin') {
-      return { kind: 'wrongPin', attemptsLeft: typeof left === 'number' ? left : null }
-    }
-    return { kind: 'unexpected' }
+    return refused ?? { kind: 'unexpected' }
   }
   if (
     error instanceof UangkuCryptoError &&

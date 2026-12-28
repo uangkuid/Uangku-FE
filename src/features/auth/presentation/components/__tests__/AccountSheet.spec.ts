@@ -34,8 +34,9 @@ const { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay } = vi
 }))
 const ownSafetyNumber = vi.hoisted(() => vi.fn<() => Promise<{ safetyNumber: string }>>())
 vi.mock('@/features/family/di', () => ({ familyKeyUseCases: { ownSafetyNumber } }))
-const { requestCode, enable } = vi.hoisted(() => ({
+const { requestCode, enable, disable } = vi.hoisted(() => ({
   requestCode: vi.fn<() => Promise<{ email: string; uuid: string }>>(),
+  disable: vi.fn<() => Promise<void>>(),
   enable: vi.fn<() => Promise<'enabled' | 'alreadyEnabled'>>(),
 }))
 const { secretKey, writeKit, downloadFile } = vi.hoisted(() => ({
@@ -45,7 +46,7 @@ const { secretKey, writeKit, downloadFile } = vi.hoisted(() => ({
 }))
 vi.mock('@/features/auth/di', () => ({
   authUseCases: { signOut, updateAvatar, updateName, readIncomeDay, updateIncomeDay, secretKey },
-  pinUseCases: { requestCode, enable },
+  pinUseCases: { requestCode, enable, disable },
 }))
 vi.mock('@/features/auth/presentation/emergencyKitPdf', () => ({
   EMERGENCY_KIT_FILE: 'Orata-Emergency-Kit.pdf',
@@ -616,7 +617,7 @@ describe('AccountSheet', () => {
       return wrapper
     }
 
-    it('opens Set PIN and is on, and locked, once that is done', async () => {
+    it('opens Set PIN and is on once that is done', async () => {
       // The real repository records it in the session.
       enable.mockImplementation(async () => {
         useSessionStore().setPinEnabled(USER.id, true)
@@ -627,7 +628,6 @@ describe('AccountSheet', () => {
 
       expect(sheet()).toBeNull()
       expect(pinSwitch(wrapper).attributes('aria-checked')).toBe('true')
-      expect(pinSwitch(wrapper).attributes('disabled')).toBeDefined()
       expect(wrapper.text()).not.toContain('A PIN was already on')
     })
 
@@ -637,6 +637,23 @@ describe('AccountSheet', () => {
       const wrapper = await setPin()
 
       expect(wrapper.text()).toContain('A PIN was already on')
+    })
+
+    it('opens Turn off PIN while the PIN is on, and is off once that is done', async () => {
+      requestCode.mockResolvedValue({ email: USER.email, uuid: 'code-1' })
+      // The real repository records it in the session.
+      disable.mockImplementation(async () => useSessionStore().setPinEnabled(USER.id, false))
+      const wrapper = mountSheet({ ...USER, isPinEnabled: true })
+
+      await pinSwitch(wrapper).trigger('click')
+      expect(document.body.textContent).toContain('Turn off PIN')
+      expect(pinSwitch(wrapper).attributes('aria-checked')).toBe('true')
+      await enter('123456')
+      await enter('654321')
+
+      expect(disable).toHaveBeenCalledOnce()
+      expect(sheet()).toBeNull()
+      expect(pinSwitch(wrapper).attributes('aria-checked')).toBe('false')
     })
   })
 

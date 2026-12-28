@@ -34,6 +34,13 @@ export interface PinUnlockRepository {
    */
   revoke(): Promise<() => Promise<void>>
 
+  /**
+   * Before the PIN is turned off: resolves nothing yet, and returns what forgets the signed-in
+   * user's enrolment on this device, to call once it is off (the server ends it by itself then).
+   * That never throws.
+   */
+  prepareForget(): () => Promise<void>
+
   /** Ends an enrolment whose account's Secret Key is no longer remembered here. Never throws. */
   dropUntrusted(): Promise<void>
 }

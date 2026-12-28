@@ -352,6 +352,31 @@ describe('revoke', () => {
   })
 })
 
+describe('prepareForget', () => {
+  it('forgets the device only when told to, without asking the server', async () => {
+    await repository.enrol(PIN)
+    repository.declineOffer()
+    requests = []
+
+    const forget = repository.prepareForget()
+    expect(stored()).not.toBeNull()
+    await forget()
+
+    expect(stored()).toBeNull()
+    expect(repository.isOfferDeclined()).toBe(false)
+    expect(requests).toEqual([])
+  })
+
+  it("leaves another account's enrolment, also one signed in meanwhile", async () => {
+    await repository.enrol(PIN)
+
+    signedIn({ ...USER, id: 'u2' })
+    await repository.prepareForget()()
+
+    expect(stored()).not.toBeNull()
+  })
+})
+
 describe('dropUntrusted', () => {
   it('ends an enrolment only once its Secret Key is no longer remembered', async () => {
     await repository.enrol(PIN)
