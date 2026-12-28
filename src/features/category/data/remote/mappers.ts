@@ -13,5 +13,5 @@ export function toCategory(dto: CategoryDto): Category | null {
 }
 
 export function toSubCategory(dto: SubCategoryDto, categoryId: string): SubCategory {
-  return { id: dto.id, name: dto.name, categoryId, familyId: dto.families }
+  return { id: dto.id, name: dto.name, categoryId, familyId: dto.families ?? null }
 }

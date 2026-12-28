@@ -39,8 +39,8 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraTextArea`                | Text fields (filled, multi-line)    | `label`, `rows`                                                                                                                                                      |
 | `OraCard`                    | Cards                               | `variant`                                                                                                                                                            |
 | `OraList`, `OraListItem`     | Lists (expressive, segmented)       | `as`; slots `leading`, `headline`, `supporting`, `trailing`                                                                                                          |
-| `OraSheet`                   | Side sheets; bottom sheet on phones | `title`, `overline`, `titleId`, `covered`; emits `dismiss`                                                                                                           |
-| `OraModalSheet`              | Side sheet with scrim and close     | `title`, `overline`, `closeLabel`, `covered`, `returnFocus`, `tall`                                                                                                  |
+| `OraSheet`                   | Side sheets; bottom sheet on phones | `title`, `overline`, `titleId`, `covered`, `level`; emits `dismiss`                                                                                                  |
+| `OraModalSheet`              | Side sheet with scrim and close     | `title`, `overline`, `closeLabel`, `covered`, `receded`, `returnFocus`                                                                                               |
 | `OraDialog`                  | Basic dialog                        | `title`; slots `hero`, `actions`                                                                                                                                     |
 | `OraOverlay`                 | — (Orata)                           | holds one `v-if` sheet or dialog                                                                                                                                     |
 | `OraSnackbar`                | Snackbar                            | `action`; slot `icon`                                                                                                                                                |
@@ -116,6 +116,13 @@ Below Tailwind's `sm` (40rem) the signed-in screens follow the phone page of the
   offers the same.
 - `OraSheet`, and so every side sheet, is a bottom sheet with a drag handle. A sheet moves in with
   `sm:translate-x-*` and `max-sm:translate-y-*`.
+- A bottom sheet with content takes the whole height, however little it holds (M3 sheets hug their
+  content): 48px below the top, or 64px when it is stacked on another. A sheet rendered inside
+  another one knows that (`sheet/sheetLevel.ts`); one beside it takes `level`. Dialogs hug their
+  content.
+- Stacked sheets look like iOS's, on every width (M3 does not stack them): only the top one and the
+  edge of the one right under it show. `OraModalSheet`'s `receded` steps a sheet back, and with more
+  than one on top hides it.
 
 Style a difference with `max-sm:` classes. Where the phone has other elements, use `useIsPhone()`
 (from `shared/useIsPhone.ts`), which covers the same widths and is false in jsdom.

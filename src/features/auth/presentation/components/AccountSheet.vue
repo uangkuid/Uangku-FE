@@ -39,6 +39,7 @@ import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnS
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
+import CategoryListSheet from '@/features/category/presentation/components/CategoryListSheet.vue'
 import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
@@ -66,6 +67,9 @@ const editName = useOverlay()
 const dateSettings = useOverlay()
 const safetyNumber = useOverlay()
 const secretKey = useOverlay()
+const category = useOverlay()
+/** Sheets stacked over the category list. */
+const aboveCategory = ref(0)
 const session = useSessionStore()
 const user = computed(() => session.user)
 // Told here too when the change fails after its sheet was closed.
@@ -77,7 +81,7 @@ const cards = computed<Row[][]>(() => [
   [
     { label: 'Family', icon: IconFamily, to: { name: 'family' } },
     { label: 'Wallet', icon: IconWallet, to: { name: 'wallets' } },
-    { label: 'Category', icon: IconSliders },
+    { label: 'Category', icon: IconSliders, open: () => category.open() },
     { label: 'Secret Key', icon: IconKey, open: () => secretKey.open() },
     // The number is compared with a member of the same family, so only they have a use for it.
     ...(user.value?.family
@@ -204,16 +208,19 @@ async function onPhotoPicked(event: Event) {
       setPin.isOpen ||
       turnOffPin.isOpen ||
       secretKey.isOpen ||
+      category.isOpen ||
       askLogout.isOpen
     "
     :receded="
-      crop.isOpen ||
-      editName.isOpen ||
-      dateSettings.isOpen ||
-      safetyNumber.isOpen ||
-      setPin.isOpen ||
-      turnOffPin.isOpen ||
-      secretKey.isOpen
+      category.isOpen
+        ? 1 + aboveCategory
+        : crop.isOpen ||
+          editName.isOpen ||
+          dateSettings.isOpen ||
+          safetyNumber.isOpen ||
+          setPin.isOpen ||
+          turnOffPin.isOpen ||
+          secretKey.isOpen
     "
     @close="emit('close')"
   >
@@ -421,6 +428,13 @@ async function onPhotoPicked(event: Event) {
         v-if="turnOffPin.isOpen"
         @close="turnOffPin.close()"
         @done="turnOffPin.close()"
+      />
+    </OraOverlay>
+    <OraOverlay>
+      <CategoryListSheet
+        v-if="category.isOpen"
+        @close="category.close()"
+        @stacked="aboveCategory = $event"
       />
     </OraOverlay>
     <OraOverlay>

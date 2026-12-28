@@ -1,10 +1,11 @@
-import { computed, reactive, shallowReactive, watch } from 'vue'
+import { computed, reactive, ref, shallowReactive, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { offlineCache } from '@/core/cache/OfflineCache'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import type { Category, CategoryType, SubCategory } from '@/core/model'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { categoryUseCases } from '../../di'
+import { byName } from '../../domain/usecase/categories'
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -31,6 +32,8 @@ function cachedList<Item>(
   let pending: Promise<void> | null = null
   let loadedAt = -Infinity
   let failed = false
+  /** Counts the changes made here, so that an answer asked before one is dropped. */
+  let changes = 0
   const copies = useSavedCopiesStore()
 
   async function showCopy(): Promise<void> {
@@ -52,9 +55,11 @@ function cachedList<Item>(
       copy = showCopy()
     }
     const asker = userId()
-    pending = fetchItems()
+    const asked = changes
+    const request: Promise<void> = fetchItems()
       .then(
         (items) => {
+          if (asked !== changes) return
           list.items = items
           list.status = 'ready'
           loadedAt = Date.now()
@@ -65,13 +70,29 @@ function cachedList<Item>(
         },
         async () => {
           await copy
+          if (asked !== changes) return
           failed = true
           if (userId() === asker) copies.fail(name)
           if (list.status !== 'ready') list.status = 'error'
         },
       )
-      .finally(() => (pending = null))
-    return pending
+      .finally(() => {
+        if (pending === request) pending = null
+      })
+    pending = request
+    return request
+  }
+
+  /** Applies a change sent to the server and reads the list again, to show what the server has. */
+  function change(apply: (items: Item[]) => Item[]) {
+    changes++
+    pending = null
+    loadedAt = -Infinity
+    if (list.status === 'ready') {
+      list.items = apply(list.items)
+      void offlineCache.write(name, list.items)
+    }
+    void load()
   }
 
   /** Asks again for a list whose last request failed, or got no answer yet. */
@@ -79,7 +100,7 @@ function cachedList<Item>(
     if (failed || (list.status !== 'idle' && loadedAt === -Infinity)) void load()
   }
 
-  return { list, load, retry }
+  return { list, load, retry, change }
 }
 
 const NOT_ASKED: CachedList<SubCategory> = { status: 'idle', items: [] }
@@ -131,5 +152,59 @@ export const useCategoriesStore = defineStore('categories', () => {
     return entry.load()
   }
 
-  return { status, list, load: categories.load, ofType, subCategoriesOf, loadSubCategories }
+  /** While one is on its way, its sheet stays open. */
+  const savingSubCategory = ref(false)
+  const renameListeners = new Set<(subCategory: SubCategory) => void>()
+
+  /** For what keeps a subcategory's name with it, like the transactions. */
+  function onSubCategoryRenamed(listener: (subCategory: SubCategory) => void) {
+    renameListeners.add(listener)
+  }
+
+  /**
+   * Sends a change to a category's subcategories and shows it. A failed one may still have been
+   * made, since only the answer can be lost, so then the list is read again too.
+   */
+  async function saveSubCategory(categoryId: string, send: () => Promise<SubCategory>) {
+    const asker = userId()
+    savingSubCategory.value = true
+    try {
+      const saved = await send()
+      if (userId() !== asker) return saved
+      subCategories
+        .get(categoryId)
+        ?.change((items) => [...items.filter(({ id }) => id !== saved.id), saved].sort(byName))
+      return saved
+    } catch (error) {
+      if (userId() === asker) subCategories.get(categoryId)?.change((items) => items)
+      throw error
+    } finally {
+      savingSubCategory.value = false
+    }
+  }
+
+  async function createSubCategory(categoryId: string, name: string): Promise<void> {
+    await saveSubCategory(categoryId, () => categoryUseCases.createSubCategory(categoryId, name))
+  }
+
+  async function renameSubCategory(subCategory: SubCategory, name: string): Promise<void> {
+    const asker = userId()
+    const saved = await saveSubCategory(subCategory.categoryId, () =>
+      categoryUseCases.renameSubCategory(subCategory, name),
+    )
+    if (userId() === asker) for (const listener of renameListeners) listener(saved)
+  }
+
+  return {
+    status,
+    list,
+    load: categories.load,
+    ofType,
+    subCategoriesOf,
+    loadSubCategories,
+    savingSubCategory,
+    createSubCategory,
+    renameSubCategory,
+    onSubCategoryRenamed,
+  }
 })

@@ -7,10 +7,10 @@ export interface CategoryDto {
   transaction_types: { id: string | null; name: string | null }
 }
 
-/** `GET /categories/{categoryId}` (§4.9). Only the fields the app reads. */
+/** `/categories/{categoryId}` (§4.9), listed, made or renamed. Only the fields the app reads. */
 export interface SubCategoryDto {
   id: string
   name: string
-  /** The id of the family it is shared with. */
-  families: string | null
+  /** The id of the family it is shared with. A new personal one's answer leaves it out. */
+  families?: string | null
 }

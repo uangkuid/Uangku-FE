@@ -1,8 +1,18 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, useId, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  useId,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import IconClose from '@/core/designsystem/icons/IconClose.vue'
 import OraIconButton from '../icon-button/OraIconButton.vue'
 import OraSheet from './OraSheet.vue'
+import { SHEET_LEVEL } from './sheetLevel'
 
 const props = defineProps<{
   title: string
@@ -14,11 +24,10 @@ const props = defineProps<{
   covered?: boolean
   /**
    * Another sheet is stacked beside or over this one, like the category list over the new
-   * transaction form: this one steps back, smaller and shifted, so that it still shows.
+   * transaction form: this one steps back, smaller and shifted, so that its edge still shows. With
+   * more than one on top, their number: then it is out of sight.
    */
-  receded?: boolean
-  /** On a phone, the bottom sheet takes nearly the whole height, however little it holds. */
-  tall?: boolean
+  receded?: boolean | number
   /** Takes focus on close when the control that opened the sheet is gone, e.g. the page heading. */
   returnFocus?: HTMLElement | null
 }>()
@@ -27,6 +36,25 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const titleId = useId()
+/** Whether this is stacked over another sheet, which its scrim dims only a little more. */
+const stacked = inject(SHEET_LEVEL, 0) > 0
+// As on iOS, only the top sheet and the edge of the one under it show. A stacked one is narrower and,
+// on a phone, lower than the first, so it moves further to show as much.
+const stepBack = stacked
+  ? 'max-sm:-translate-y-4 max-sm:scale-95 sm:-translate-x-12 sm:scale-94'
+  : 'max-sm:scale-95 sm:-translate-x-7 sm:scale-94'
+const recededClass = computed(() => {
+  const above = Number(props.receded ?? false)
+  const motion =
+    'translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial),opacity_var(--motion-default-effects)'
+  return [
+    above > 0 && stepBack,
+    // Out of sight once it has faded, and back at once.
+    above > 1
+      ? `invisible opacity-0 [transition:${motion},visibility_0s_linear_500ms]`
+      : `[transition:${motion}]`,
+  ]
+})
 const root = useTemplateRef('root')
 
 let opener: HTMLElement | null = null
@@ -80,7 +108,8 @@ watch(
     <div
       aria-hidden="true"
       data-testid="scrim"
-      class="absolute inset-0 bg-scrim opacity-32 [transition:opacity_var(--motion-slow-effects)] starting:opacity-0 sheet-leaving:opacity-0"
+      class="absolute inset-0 bg-scrim [transition:opacity_var(--motion-slow-effects)] starting:opacity-0 sheet-leaving:opacity-0"
+      :class="stacked ? 'opacity-8' : 'opacity-32'"
       @click="emit('close')"
     ></div>
 
@@ -90,10 +119,10 @@ watch(
       :overline="overline"
       :covered="covered"
       tabindex="-1"
-      class="w-[min(480px,calc(100%-32px))] [transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial)] outline-none max-sm:origin-top max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:origin-right sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
+      class="outline-none max-sm:origin-top max-sm:starting:translate-y-full max-sm:sheet-leaving:translate-y-full sm:origin-right sm:starting:translate-x-[calc(100%+32px)] sm:sheet-leaving:translate-x-[calc(100%+32px)]"
       :class="[
-        receded && 'max-sm:scale-95 sm:-translate-x-10 sm:scale-94',
-        tall && 'max-sm:h-[calc(100%-64px)] max-sm:max-h-[calc(100%-64px)]!',
+        stacked ? 'w-[min(460px,calc(100%-32px))]' : 'w-[min(480px,calc(100%-32px))]',
+        recededClass,
       ]"
       @dismiss="emit('close')"
     >

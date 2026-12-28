@@ -71,6 +71,23 @@ describe('CategoryRepositoryImpl', () => {
     expect(headersOf(fetchMock.mock.calls[0]![1]).Authorization).toBe('Bearer token')
   })
 
+  it('makes and renames a subcategory', async () => {
+    const fetchMock = stubFetch((path) => ({
+      body: envelope({ id: 's1', name: path.endsWith('s1') ? 'Beans' : 'Coffee' }),
+    }))
+    const repository = new CategoryRepositoryImpl()
+
+    const made = await repository.createSubCategory('c1', 'Coffee')
+    const renamed = await repository.renameSubCategory(made, 'Beans')
+
+    expect(made).toEqual({ id: 's1', name: 'Coffee', categoryId: 'c1', familyId: null })
+    expect(renamed.name).toBe('Beans')
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+      ['/api/categories/c1', 'POST', '{"name":"Coffee"}'],
+      ['/api/categories/c1/s1', 'PUT', '{"name":"Beans"}'],
+    ])
+  })
+
   it('fails on a server error sent with HTTP 200', async () => {
     stubFetch(() => ({ body: envelope(null, 500, 'SQLSTATE') }))
 

@@ -201,3 +201,34 @@ test('turns the PIN on and off from the Require PIN switch', async ({ page }) =>
   await expect(off).toHaveCount(0)
   await expect(toggle).not.toBeChecked()
 })
+
+test('adds a sub category from My Account, in full-height sheets on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, '/')
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  await page
+    .getByRole('dialog', { name: 'My Account' })
+    .getByRole('button', { name: 'Category' })
+    .click()
+
+  const list = page.getByRole('dialog', { name: 'Category', exact: true })
+  await list.getByRole('button', { name: 'Food' }).click()
+  const food = page.getByRole('dialog', { name: 'Food' })
+  await expect(food.getByRole('button', { name: 'Coffee' })).toBeVisible()
+  await food.getByRole('button', { name: 'Sub Category', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'New Sub Category' })
+  await form.getByRole('textbox', { name: 'Name' }).fill('Snack')
+
+  // Once it has slid up, only it and the edge of the one right under it show.
+  await expect(list).toBeHidden()
+  await expect
+    .poll(async () => {
+      const box = await form.boundingBox()
+      return box && [Math.round(box.y), Math.round(box.y + box.height)]
+    })
+    .toEqual([64, 844])
+
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(food.getByRole('button', { name: 'Snack' })).toBeVisible()
+})

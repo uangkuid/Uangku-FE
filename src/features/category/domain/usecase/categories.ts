@@ -26,7 +26,8 @@ function rank({ type, name }: Category) {
   return index < 0 ? LEADING[type].length : index
 }
 
-function byName(a: { name: string }, b: { name: string }) {
+/** The order subcategories are shown in. */
+export function byName(a: { name: string }, b: { name: string }) {
   return a.name.localeCompare(b.name, 'en')
 }
 
@@ -41,4 +42,14 @@ export function getCategoriesUseCase(repository: CategoryRepository) {
 export function getSubCategoriesUseCase(repository: CategoryRepository) {
   return async (categoryId: string): Promise<SubCategory[]> =>
     [...(await repository.getSubCategories(categoryId))].sort(byName)
+}
+
+export function createSubCategoryUseCase(repository: CategoryRepository) {
+  return (categoryId: string, name: string): Promise<SubCategory> =>
+    repository.createSubCategory(categoryId, name.trim())
+}
+
+export function renameSubCategoryUseCase(repository: CategoryRepository) {
+  return (subCategory: SubCategory, name: string): Promise<SubCategory> =>
+    repository.renameSubCategory(subCategory, name.trim())
 }

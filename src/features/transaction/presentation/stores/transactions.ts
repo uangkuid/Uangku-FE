@@ -122,6 +122,17 @@ export const useTransactionsStore = defineStore('transactions', () => {
   /** Counts the accounts, or families, seen, so that an answer for the previous one is dropped. */
   const generations: Record<Source, number> = { personal: 0, family: 0 }
 
+  // A transaction is listed with its subcategory's name. A read on its way is done again.
+  categories.onSubCategoryRenamed(({ id, name }) => {
+    writes++
+    stored.value = stored.value.map((transaction) =>
+      transaction.subCategory?.id === id
+        ? { ...transaction, subCategory: { id, name } }
+        : transaction,
+    )
+    saveCopies()
+  })
+
   /** Drops everything of a source. */
   function clear(source: Source) {
     generations[source]++

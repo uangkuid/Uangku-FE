@@ -102,10 +102,11 @@ watch(
 <template>
   <OraSheet
     :title-id="titleId"
+    :level="1"
     title="Category"
     :overline="`New transaction · ${typeName}`"
     :inert="!open || undefined"
-    class="z-10 w-[min(460px,calc(100%-32px))] max-sm:max-h-[calc(100%-64px)]! max-sm:sheet-leaving:translate-y-full sm:sheet-leaving:translate-x-[calc(100%+32px)]"
+    class="z-10 w-[min(460px,calc(100%-32px))] max-sm:sheet-leaving:translate-y-full sm:sheet-leaving:translate-x-[calc(100%+32px)]"
     :class="
       open
         ? '[transition:translate_var(--motion-default-spatial),transform_var(--motion-default-spatial)]'
