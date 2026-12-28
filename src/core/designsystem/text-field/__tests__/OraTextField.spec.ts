@@ -54,6 +54,20 @@ describe('OraTextField, stacked', () => {
     )
   })
 
+  it('wraps a long value in a field that grows with it', () => {
+    const field = mount(OraTextField, {
+      props: { id: 'key', label: 'Key', modelValue: 'ORATA-ABC123', multiline: true },
+      attrs: { class: 'tabular-nums', readonly: true },
+    })
+
+    expect(field.get('textarea').element.value).toBe('ORATA-ABC123')
+    expect(field.get('div.relative').classes()).toContain('min-h-14')
+    // The unseen copy that sets the height: the same text in the same font.
+    const copy = field.get('span[aria-hidden="true"].invisible')
+    expect(copy.element.textContent).toBe('ORATA-ABC123')
+    expect(copy.classes()).toContain('tabular-nums')
+  })
+
   it('clears the value with the clear button', async () => {
     const field = mount(OraTextField, {
       props: {

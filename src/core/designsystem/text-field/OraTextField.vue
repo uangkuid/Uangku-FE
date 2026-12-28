@@ -27,6 +27,8 @@ const props = withDefaults(
     disabled?: boolean
     /** Stacked field height: large 56px, medium 48px, small 40px. */
     size?: 'large' | 'medium' | 'small'
+    /** Stacked field: the value wraps and the field grows with it; `size` is then its minimum. */
+    multiline?: boolean
     /** Stacked field: line with an icon above the hint. An error message takes its place. */
     information?: string
     /** Stacked field: the value was accepted (green outline and information line). */
@@ -89,16 +91,18 @@ const showClear = computed(
     !props.locked,
 )
 const inactive = computed(() => props.readonly || props.locked)
-const heightClass = computed(() =>
-  props.size === 'small' ? 'h-10' : props.size === 'medium' ? 'h-12' : 'h-14',
-)
+const wraps = computed(() => stacked.value && props.multiline)
+const heightClass = computed(() => {
+  const height = props.size === 'small' ? 'h-10' : props.size === 'medium' ? 'h-12' : 'h-14'
+  return wraps.value ? `min-${height} py-3` : height
+})
 const informationColor = computed(() => {
   if (props.disabled) return 'text-on-surface/38'
   if (props.error) return 'text-error'
   return props.success ? 'text-success' : 'text-on-surface-variant'
 })
 
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
 // The clear button disappears with the value; keep focus in the field so typing continues.
 function clear() {
   model.value = ''
@@ -116,17 +120,17 @@ const floated = computed(
 const stateClasses = computed(() => {
   if (props.disabled) return 'border-on-surface/12 text-on-surface/38'
   if (props.error) {
-    return 'border-error not-has-[input:focus]:hover:border-on-error-container has-[input:focus]:inset-ring-2 has-[input:focus]:inset-ring-error'
+    return 'border-error not-has-[.field-control:focus]:hover:border-on-error-container has-[.field-control:focus]:inset-ring-2 has-[.field-control:focus]:inset-ring-error'
   }
   if (props.success) {
-    return 'border-success not-has-[input:focus]:hover:border-on-success-container has-[input:focus]:inset-ring-2 has-[input:focus]:inset-ring-success'
+    return 'border-success not-has-[.field-control:focus]:hover:border-on-success-container has-[.field-control:focus]:inset-ring-2 has-[.field-control:focus]:inset-ring-success'
   }
   const focus =
-    'has-[input:focus]:border-primary has-[input:focus]:inset-ring-2 has-[input:focus]:inset-ring-primary'
+    'has-[.field-control:focus]:border-primary has-[.field-control:focus]:inset-ring-2 has-[.field-control:focus]:inset-ring-primary'
   if (props.locked) return 'border-outline-variant bg-surface-container-highest'
   return props.readonly
     ? `border-outline-variant bg-surface-container-highest ${focus}`
-    : `border-outline not-has-[input:focus]:hover:border-on-surface ${focus}`
+    : `border-outline not-has-[.field-control:focus]:hover:border-on-surface ${focus}`
 })
 
 /** The outline of the floating `outlined` field, drawn on a fieldset so the label notches it. */
@@ -235,12 +239,38 @@ const labelClasses = computed(() => {
       >
         <slot name="icon" />
       </span>
+      <!-- A text area does not size itself to its value: an unseen copy of it sets the height. -->
+      <span v-if="wraps" class="grid min-w-0 flex-1 grid-cols-1">
+        <span
+          aria-hidden="true"
+          class="invisible col-start-1 row-start-1 px-0.5 wrap-break-word whitespace-pre-wrap"
+          :class="[size === 'small' ? 'text-body-medium' : 'text-body-large', attrs.class]"
+          v-text="model"
+        ></span>
+        <textarea
+          v-bind="attrs"
+          :id="id"
+          ref="input"
+          v-model="model"
+          rows="1"
+          class="field-control col-start-1 row-start-1 w-full resize-none overflow-hidden bg-transparent px-0.5 wrap-break-word caret-primary outline-none placeholder:text-on-surface-variant disabled:placeholder:text-on-surface/38"
+          :class="size === 'small' ? 'text-body-medium' : 'text-body-large'"
+          :required="required"
+          :readonly="inactive"
+          :disabled="disabled"
+          :aria-invalid="error ? true : undefined"
+          :aria-describedby="describedBy"
+          @focus="focused = true"
+          @blur="focused = false"
+        ></textarea>
+      </span>
       <input
+        v-else
         v-bind="attrs"
         :id="id"
         ref="input"
         v-model="model"
-        class="w-full min-w-0 flex-1 bg-transparent px-0.5 py-px caret-primary outline-none disabled:placeholder:text-on-surface/38"
+        class="field-control w-full min-w-0 flex-1 bg-transparent px-0.5 py-px caret-primary outline-none disabled:placeholder:text-on-surface/38"
         :class="[
           stacked && size === 'small' ? 'text-body-medium' : 'text-body-large',
           variant === 'filled' && 'self-end pb-2',

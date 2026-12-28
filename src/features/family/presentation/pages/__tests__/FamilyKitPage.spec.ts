@@ -80,12 +80,7 @@ describe('FamilyKitPage', () => {
       'Oratakashi Family',
     )
     await press(wrapper, 'Show Family Secret Key')
-    expect(
-      wrapper
-        .findAll('input')
-        .map((input) => input.element.value)
-        .includes(KEY),
-    ).toBe(true)
+    expect(wrapper.get('textarea').element.value).toBe(KEY)
   })
 
   it('saves the kit as a file, but goes on only once the user says it is stored', async () => {
@@ -166,14 +161,14 @@ describe('FamilyKitPage', () => {
   it('lets a session that ends leave, and no longer shows the key', async () => {
     const wrapper = await open()
     await press(wrapper, 'Show Family Secret Key')
-    expect(wrapper.findAll('input').some((input) => input.element.value === KEY)).toBe(true)
+    expect(wrapper.get('textarea').element.value).toBe(KEY)
 
     // Another tab signed out: the login redirect must not be held back by the unsaved kit.
     useSessionStore().clear()
     await flushPromises()
 
     expect(guard.leave!()).toBe(true)
-    expect(wrapper.findAll('input').some((input) => input.element.value === KEY)).toBe(false)
+    expect(wrapper.get('textarea').element.value).not.toBe(KEY)
     expect(familySecrets.secretKey).toBe('')
   })
 })

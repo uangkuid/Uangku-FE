@@ -155,7 +155,7 @@ describe('AccountSheet', () => {
 
     await openSecretKey(wrapper)
 
-    const field = () => document.body.querySelector<HTMLInputElement>('input[readonly]')!
+    const field = () => document.body.querySelector<HTMLTextAreaElement>('textarea[readonly]')!
     expect(field().value).toBe('ORATA-••••••-••••••-•••••-•••••-•••••')
     document.body.querySelector<HTMLButtonElement>('[aria-label="Show Secret Key"]')!.click()
     await flushPromises()
