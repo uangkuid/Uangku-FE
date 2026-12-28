@@ -649,6 +649,15 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         if (body.otp !== SIGN_UP_CODE) return reply(400, null, 'Invalid OTP')
         isPinEnabled = true
         return reply(200, null, 'Create PIN success')
+      case 'DELETE /auth/pin': {
+        if (!isPinEnabled) return reply(400, null, 'PIN is already disabled')
+        if (body.otp !== SIGN_UP_CODE) return reply(400, null, 'Invalid OTP')
+        const refusal = refusePin(body.pin)
+        if (refusal) return reply(400, refusal, 'Invalid PIN')
+        isPinEnabled = false
+        backend.pinDevices.clear()
+        return reply(200, null, 'Delete PIN success')
+      }
       case 'POST /auth/pin/devices': {
         const refusal = refusePin(body.pin)
         if (refusal) return reply(400, refusal, 'Invalid PIN')

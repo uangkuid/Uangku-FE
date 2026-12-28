@@ -32,6 +32,7 @@ import { useChangePhoto } from '@/features/auth/presentation/composables/useChan
 import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
 import { isTurningOnPin } from '@/features/auth/presentation/composables/useSetPin'
+import { isTurningOffPin } from '@/features/auth/presentation/composables/useTurnOffPin'
 import type { PinEnableResult } from '@/features/auth/domain/model/Pin'
 import OwnSafetyNumberSheet from '@/features/family/presentation/components/OwnSafetyNumberSheet.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
@@ -43,6 +44,7 @@ import EditNameSheet from './EditNameSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
 import SecretKeySheet from './SecretKeySheet.vue'
 import SetPinSheet from './SetPinSheet.vue'
+import TurnOffPinSheet from './TurnOffPinSheet.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -99,12 +101,14 @@ function rowAttrs({ to, open }: Row) {
   return { as: ComingSoonLink }
 }
 
-// The Require PIN switch turns on once the server has the PIN. Turning it off has no screen yet.
+// The Require PIN switch only changes once the server has taken the change, made in a sheet.
 const setPin = useOverlay(isTurningOnPin)
+const turnOffPin = useOverlay(isTurningOffPin)
 const pinNotice = ref('')
-function openSetPin() {
+function onPinToggle(on: boolean) {
   pinNotice.value = ''
-  setPin.open()
+  if (on) setPin.open()
+  else turnOffPin.open()
 }
 function onPinSet(result: PinEnableResult) {
   pinNotice.value =
@@ -196,6 +200,7 @@ async function onPhotoPicked(event: Event) {
       dateSettings.isOpen ||
       safetyNumber.isOpen ||
       setPin.isOpen ||
+      turnOffPin.isOpen ||
       secretKey.isOpen ||
       askLogout.isOpen
     "
@@ -205,6 +210,7 @@ async function onPhotoPicked(event: Event) {
       dateSettings.isOpen ||
       safetyNumber.isOpen ||
       setPin.isOpen ||
+      turnOffPin.isOpen ||
       secretKey.isOpen
     "
     @close="emit('close')"
@@ -312,10 +318,9 @@ async function onPhotoPicked(event: Event) {
           <template #trailing>
             <OraSwitch
               :model-value="user?.isPinEnabled ?? false"
-              :disabled="user?.isPinEnabled"
               :aria-labelledby="pinLabelId"
               aria-haspopup="dialog"
-              @update:model-value="openSetPin"
+              @update:model-value="onPinToggle"
             />
           </template>
         </OraListItem>
@@ -406,6 +411,13 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <SetPinSheet v-if="setPin.isOpen" @close="setPin.close()" @done="onPinSet" />
+    </OraOverlay>
+    <OraOverlay>
+      <TurnOffPinSheet
+        v-if="turnOffPin.isOpen"
+        @close="turnOffPin.close()"
+        @done="turnOffPin.close()"
+      />
     </OraOverlay>
     <OraOverlay>
       <SecretKeySheet v-if="secretKey.isOpen" @close="secretKey.close()" />

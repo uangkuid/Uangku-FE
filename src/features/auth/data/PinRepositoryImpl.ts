@@ -1,11 +1,16 @@
 import { ApiError } from '@/core/network/ApiError'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../domain/model/AuthError'
-import type { NewPin, PinCode, PinEnableResult } from '../domain/model/Pin'
+import type { NewPin, PinCode, PinEnableResult, PinRemoval } from '../domain/model/Pin'
 import type { OfflineAccessRepository } from '../domain/OfflineAccessRepository'
 import type { PinRepository } from '../domain/PinRepository'
 import { OfflineVault } from './local/OfflineVault'
-import { PIN_ALREADY_ENABLED, PIN_SESSION_EXISTS, toPinError } from './remote/mappers'
+import {
+  PIN_ALREADY_DISABLED,
+  PIN_ALREADY_ENABLED,
+  PIN_SESSION_EXISTS,
+  toPinError,
+} from './remote/mappers'
 import { pinApi } from './remote/pinApi'
 
 const answered = (error: unknown, message: string) =>
@@ -46,8 +51,7 @@ export class PinRepositoryImpl implements PinRepository {
   }
 
   async enable({ pin, code, uuid }: NewPin): Promise<PinEnableResult> {
-    const session = useSessionStore()
-    const userId = session.user?.id
+    const userId = useSessionStore().user?.id
     let result: PinEnableResult = 'enabled'
     try {
       await pinApi.create({ pin, pin_confirmation: pin, uuid, otp: code })
@@ -55,10 +59,26 @@ export class PinRepositoryImpl implements PinRepository {
       if (!answered(error, PIN_ALREADY_ENABLED)) throw new AuthFailure(toPinError(error))
       result = 'alreadyEnabled'
     }
+    this.record(userId, true)
+    return result
+  }
+
+  async disable({ pin, code, uuid }: PinRemoval): Promise<void> {
+    const userId = useSessionStore().user?.id
+    try {
+      await pinApi.remove({ pin, uuid, otp: code })
+    } catch (error) {
+      // Also the answer to trying again after the answer to the first try was lost.
+      if (!answered(error, PIN_ALREADY_DISABLED)) throw new AuthFailure(toPinError(error))
+    }
+    this.record(userId, false)
+  }
+
+  private record(userId: string | undefined, isPinEnabled: boolean) {
+    const session = useSessionStore()
     // Ignored when another account signed in while the request ran.
-    if (userId) session.setPinEnabled(userId, true)
+    if (userId) session.setPinEnabled(userId, isPinEnabled)
     // A trusted device keeps the profile to unlock with when the server cannot be reached.
     if (session.user && session.user.id === userId) this.offline.recordContact(session.user)
-    return result
   }
 }

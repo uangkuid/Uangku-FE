@@ -157,7 +157,7 @@ test('keeps the income date picked in Date Settings', async ({ page }) => {
   await expect(settings.getByRole('radio', { name: '25', exact: true })).toBeChecked()
 })
 
-test('turns on the PIN from the Require PIN switch', async ({ page }) => {
+test('turns the PIN on and off from the Require PIN switch', async ({ page }) => {
   const backend = await signIn(page, '/')
   await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
   const toggle = page.getByRole('switch', { name: 'Require PIN' })
@@ -178,11 +178,26 @@ test('turns on the PIN from the Require PIN switch', async ({ page }) => {
 
   await expect(sheet).toHaveCount(0)
   await expect(toggle).toBeChecked()
-  await expect(toggle).toBeDisabled()
   expect(backend.createdPins.at(-1)).toEqual({
     pin: '246810',
     pin_confirmation: '246810',
     uuid: 'pin-code',
     otp: SIGN_UP_CODE,
   })
+
+  await toggle.click()
+  const off = page.getByRole('dialog', { name: 'Turn off PIN' })
+  await off.getByRole('textbox', { name: 'Current PIN' }).fill('111111')
+  await off.getByRole('button', { name: 'Continue' }).click()
+  await off.getByRole('textbox', { name: 'Verification code' }).fill(SIGN_UP_CODE)
+  await off.getByRole('button', { name: 'Turn off PIN' }).click()
+  await expect(off.getByRole('alert')).toContainText("That PIN isn't right.")
+
+  // The code still works, so only the PIN is typed again.
+  await off.getByRole('textbox', { name: 'Current PIN' }).fill('246810')
+  await off.getByRole('button', { name: 'Continue' }).click()
+  await off.getByRole('button', { name: 'Turn off PIN' }).click()
+
+  await expect(off).toHaveCount(0)
+  await expect(toggle).not.toBeChecked()
 })

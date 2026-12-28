@@ -23,6 +23,11 @@ export const pinApi = {
     return apiRequest<null>('/auth/pin', { ...options, body })
   },
 
+  /** Turns the PIN off, and ends every device's unlock with it. */
+  remove(body: { pin: string; uuid: string; otp: string }) {
+    return apiRequest<null>('/auth/pin', { ...options, method: 'DELETE', body })
+  },
+
   /** Enrols this device for unlocking with the PIN. */
   addDevice(pin: string) {
     return apiRequest<PinDeviceDto>('/auth/pin/devices', { ...options, body: { pin } })
