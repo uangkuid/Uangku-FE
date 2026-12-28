@@ -21,12 +21,14 @@ export const MAX_AGE_MS = 60 * 60 * 1000
  * A list filled by `fetchItems`. `load` does nothing while the list is fresh, and callers share a
  * request already on its way. A stale list stays on show while it is read again, also when that
  * fails; a list that never arrived turns to `error`, and the next `load` tries again. A trusted
- * device shows its copy, `name`, until there is an answer. `userId` tells whose list it is.
+ * device shows its copy, `name`, until there is an answer. `userId` tells whose list it is, and
+ * `onRead` hears what the server answered.
  */
 function cachedList<Item>(
   name: string,
   userId: () => string | undefined,
   fetchItems: () => Promise<Item[]>,
+  onRead?: (items: Item[]) => void,
 ) {
   const list = reactive({ status: 'idle', items: [] }) as CachedList<Item>
   let pending: Promise<void> | null = null
@@ -67,6 +69,7 @@ function cachedList<Item>(
           if (userId() !== asker) return
           copies.settle(name)
           void offlineCache.write(name, items, loadedAt)
+          onRead?.(items)
         },
         async () => {
           await copy
@@ -83,12 +86,15 @@ function cachedList<Item>(
     return request
   }
 
-  /** Applies a change sent to the server and reads the list again, to show what the server has. */
-  function change(apply: (items: Item[]) => Item[]) {
+  /**
+   * Reads the list again after a change was sent to the server, to show what it has. `apply` shows
+   * the change at once. One that failed has none, and leaves the copy as old as it was.
+   */
+  function change(apply?: (items: Item[]) => Item[]) {
     changes++
     pending = null
     loadedAt = -Infinity
-    if (list.status === 'ready') {
+    if (apply && list.status === 'ready') {
       list.items = apply(list.items)
       void offlineCache.write(name, list.items)
     }
@@ -121,7 +127,10 @@ export const useCategoriesStore = defineStore('categories', () => {
   // still on its way fills the list that was dropped. The categories are public and stay.
   watch(
     () => session.user?.id,
-    () => subCategories.clear(),
+    () => {
+      subCategories.clear()
+      doubted.clear()
+    },
     { flush: 'sync' },
   )
 
@@ -144,8 +153,11 @@ export const useCategoriesStore = defineStore('categories', () => {
   function loadSubCategories(categoryId: string) {
     let entry = subCategories.get(categoryId)
     if (!entry) {
-      entry = cachedList(`subcategories:${categoryId}`, userId, () =>
-        categoryUseCases.getSubCategories(categoryId),
+      entry = cachedList(
+        `subcategories:${categoryId}`,
+        userId,
+        () => categoryUseCases.getSubCategories(categoryId),
+        confirmRenames,
       )
       subCategories.set(categoryId, entry)
     }
@@ -156,6 +168,17 @@ export const useCategoriesStore = defineStore('categories', () => {
   const savingSubCategory = ref(false)
   const renameListeners = new Set<(subCategory: SubCategory) => void>()
 
+  /** Those whose rename failed: the server may have it all the same, which the next read tells. */
+  const doubted = new Set<string>()
+
+  function notifyRenamed(subCategory: SubCategory) {
+    for (const listener of renameListeners) listener(subCategory)
+  }
+
+  function confirmRenames(items: SubCategory[]) {
+    for (const item of items) if (doubted.delete(item.id)) notifyRenamed(item)
+  }
+
   /** For what keeps a subcategory's name with it, like the transactions. */
   function onSubCategoryRenamed(listener: (subCategory: SubCategory) => void) {
     renameListeners.add(listener)
@@ -165,7 +188,11 @@ export const useCategoriesStore = defineStore('categories', () => {
    * Sends a change to a category's subcategories and shows it. A failed one may still have been
    * made, since only the answer can be lost, so then the list is read again too.
    */
-  async function saveSubCategory(categoryId: string, send: () => Promise<SubCategory>) {
+  async function saveSubCategory(
+    categoryId: string,
+    send: () => Promise<SubCategory>,
+    onFailure?: () => void,
+  ) {
     const asker = userId()
     savingSubCategory.value = true
     try {
@@ -176,7 +203,10 @@ export const useCategoriesStore = defineStore('categories', () => {
         ?.change((items) => [...items.filter(({ id }) => id !== saved.id), saved].sort(byName))
       return saved
     } catch (error) {
-      if (userId() === asker) subCategories.get(categoryId)?.change((items) => items)
+      if (userId() === asker) {
+        onFailure?.()
+        subCategories.get(categoryId)?.change()
+      }
       throw error
     } finally {
       savingSubCategory.value = false
@@ -189,10 +219,12 @@ export const useCategoriesStore = defineStore('categories', () => {
 
   async function renameSubCategory(subCategory: SubCategory, name: string): Promise<void> {
     const asker = userId()
-    const saved = await saveSubCategory(subCategory.categoryId, () =>
-      categoryUseCases.renameSubCategory(subCategory, name),
+    const saved = await saveSubCategory(
+      subCategory.categoryId,
+      () => categoryUseCases.renameSubCategory(subCategory, name),
+      () => doubted.add(subCategory.id),
     )
-    if (userId() === asker) for (const listener of renameListeners) listener(saved)
+    if (userId() === asker) notifyRenamed(saved)
   }
 
   return {

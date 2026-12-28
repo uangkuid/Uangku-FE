@@ -218,6 +218,8 @@ test('adds a sub category from My Account, in full-height sheets on a phone', as
   await food.getByRole('button', { name: 'Sub Category', exact: true }).click()
   const form = page.getByRole('dialog', { name: 'New Sub Category' })
   await form.getByRole('textbox', { name: 'Name' }).fill('Snack')
+  // It slides: Tailwind makes the transition only from a class written whole.
+  await expect(form).toHaveCSS('transition-property', /translate/)
 
   // Once it has slid up, only it and the edge of the one right under it show.
   await expect(list).toBeHidden()

@@ -9,6 +9,7 @@ const useCases = vi.hoisted(() => ({
   getCategories: vi.fn<() => Promise<Category[]>>(),
   getSubCategories: vi.fn<(categoryId: string) => Promise<SubCategory[]>>(),
   createSubCategory: vi.fn<(categoryId: string, name: string) => Promise<SubCategory>>(),
+  renameSubCategory: vi.fn<(renamed: SubCategory, name: string) => Promise<SubCategory>>(),
 }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: useCases }))
 
@@ -73,6 +74,19 @@ describe('categories store', () => {
     // The failed read does not count: the next one asks again.
     await store.load()
     expect(useCases.getCategories).toHaveBeenCalledTimes(3)
+  })
+
+  it('tells of a rename whose answer was lost, once the list is read again', async () => {
+    const store = useCategoriesStore()
+    await store.loadSubCategories('food')
+    const coffee = store.subCategoriesOf('food').items[0]!
+    const told: string[] = []
+    store.onSubCategoryRenamed(({ name }) => told.push(name))
+
+    useCases.renameSubCategory.mockRejectedValueOnce(new Error('offline'))
+    useCases.getSubCategories.mockResolvedValue([{ ...coffee, name: 'Beans' }])
+    await expect(store.renameSubCategory(coffee, 'Beans')).rejects.toThrow('offline')
+    await vi.waitFor(() => expect(told).toEqual(['Beans']))
   })
 
   it("reads each category's subcategories once", async () => {

@@ -4,6 +4,7 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
 import type { Category, SubCategory } from '@/core/model'
+import { isNameTaken } from '@/features/category/domain/usecase/categories'
 import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import {
   duplicateNameCopy,
@@ -28,22 +29,12 @@ const fieldId = useId()
 const name = ref(props.subCategory?.name ?? '')
 const nameError = ref('')
 const failure = ref('')
+/** A save that failed may have been made all the same, so then even the old name is sent. */
+let unsure = false
 
 // What is typed while it is being saved would be lost, so the sheet stays.
 function close() {
   if (!store.savingSubCategory) emit('close')
-}
-
-/** The backend refuses a second one of a name only when it is made, not when one is renamed. */
-function taken(wanted: string) {
-  return store
-    .subCategoriesOf(props.category.id)
-    .items.some(
-      (other) =>
-        other.id !== props.subCategory?.id &&
-        other.familyId === (props.subCategory?.familyId ?? null) &&
-        other.name.toLowerCase() === wanted.toLowerCase(),
-    )
 }
 
 async function save() {
@@ -52,8 +43,10 @@ async function save() {
   failure.value = ''
   if (!wanted) nameError.value = 'Enter a sub category name.'
   else if (wanted.length > MAX_LENGTH) nameError.value = `Use ${MAX_LENGTH} characters or fewer.`
-  else if (wanted === props.subCategory?.name) return emit('close')
-  else if (taken(wanted)) nameError.value = duplicateNameCopy(wanted)
+  else if (wanted === props.subCategory?.name && !unsure) return emit('close')
+  else if (isNameTaken(store.subCategoriesOf(props.category.id).items, wanted, props.subCategory)) {
+    nameError.value = duplicateNameCopy(wanted)
+  }
   if (nameError.value) return
 
   try {
@@ -61,6 +54,7 @@ async function save() {
     else await store.createSubCategory(props.category.id, wanted)
     emit('close')
   } catch (error) {
+    unsure = true
     failure.value = subCategoryErrorCopy(error, wanted)
   }
 }
@@ -91,6 +85,7 @@ async function save() {
         autocomplete="off"
         required
         data-autofocus
+        :readonly="store.savingSubCategory"
         :error="nameError"
         @update:model-value="nameError = ''"
       />

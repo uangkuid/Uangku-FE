@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { category, subCategory } from '../../__tests__/fixtures'
 import type { CategoryRepository } from '../CategoryRepository'
+import { DuplicateSubCategoryName } from '../DuplicateSubCategoryName'
 import {
   createSubCategoryUseCase,
   getCategoriesUseCase,
   getSubCategoriesUseCase,
+  renameSubCategoryUseCase,
 } from '../usecase/categories'
 
 const repository: CategoryRepository = {
@@ -39,6 +41,14 @@ describe('category use cases', () => {
     const made = await createSubCategoryUseCase(repository)('food', '  Coffee ')
 
     expect(made.name).toBe('Coffee')
+  })
+
+  it('refuses a rename to a name the server already has in the category', async () => {
+    const rename = renameSubCategoryUseCase(repository)
+    const other = subCategory('food', 'Lunch')
+
+    await expect(rename(other, ' coffee ')).rejects.toBeInstanceOf(DuplicateSubCategoryName)
+    await expect(rename(other, 'Dinner')).resolves.toMatchObject({ name: 'Dinner' })
   })
 
   it('sorts subcategories by name', async () => {

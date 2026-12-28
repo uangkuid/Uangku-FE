@@ -43,17 +43,15 @@ const stacked = inject(SHEET_LEVEL, 0) > 0
 const stepBack = stacked
   ? 'max-sm:-translate-y-4 max-sm:scale-95 sm:-translate-x-12 sm:scale-94'
   : 'max-sm:scale-95 sm:-translate-x-7 sm:scale-94'
+// Tailwind makes only the classes it reads whole in the source, so neither is put together.
+const MOTION =
+  '[transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial),opacity_var(--motion-default-effects)]'
+// Out of sight once it has faded, and back at once.
+const OUT_OF_SIGHT =
+  'invisible opacity-0 [transition:translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial),opacity_var(--motion-default-effects),visibility_0s_linear_500ms]'
 const recededClass = computed(() => {
   const above = Number(props.receded ?? false)
-  const motion =
-    'translate_var(--motion-default-spatial),scale_var(--motion-default-spatial),transform_var(--motion-default-spatial),opacity_var(--motion-default-effects)'
-  return [
-    above > 0 && stepBack,
-    // Out of sight once it has faded, and back at once.
-    above > 1
-      ? `invisible opacity-0 [transition:${motion},visibility_0s_linear_500ms]`
-      : `[transition:${motion}]`,
-  ]
+  return [above > 0 && stepBack, above > 1 ? OUT_OF_SIGHT : MOTION]
 })
 const root = useTemplateRef('root')
 

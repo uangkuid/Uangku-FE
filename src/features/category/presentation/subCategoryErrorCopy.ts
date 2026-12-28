@@ -1,4 +1,5 @@
 import { ApiError } from '@/core/network/ApiError'
+import { DuplicateSubCategoryName } from '../domain/DuplicateSubCategoryName'
 
 export function duplicateNameCopy(name: string): string {
   return `Sub category ${name} already exists.`
@@ -6,6 +7,7 @@ export function duplicateNameCopy(name: string): string {
 
 /** What the user reads when saving a subcategory fails: our own words, never the server's message. */
 export function subCategoryErrorCopy(error: unknown, name: string): string {
+  if (error instanceof DuplicateSubCategoryName) return duplicateNameCopy(name)
   if (error instanceof ApiError) {
     if (error.isNetworkError) {
       return 'Couldn’t save the sub category. Check your connection and try again.'

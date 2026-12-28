@@ -1,5 +1,6 @@
 import type { Category, CategoryType, SubCategory } from '@/core/model'
 import type { CategoryRepository } from '../CategoryRepository'
+import { DuplicateSubCategoryName } from '../DuplicateSubCategoryName'
 
 /**
  * The categories that lead each type, in the design's order, so that the form's shortcuts are the
@@ -31,6 +32,20 @@ export function byName(a: { name: string }, b: { name: string }) {
   return a.name.localeCompare(b.name, 'en')
 }
 
+/**
+ * Whether another one of the same owner, a family or nobody, has the name, in any letter case.
+ * `own` is the one being renamed; a new one is personal.
+ */
+export function isNameTaken(items: SubCategory[], name: string, own?: SubCategory): boolean {
+  const wanted = name.toLowerCase()
+  return items.some(
+    (other) =>
+      other.id !== own?.id &&
+      other.familyId === (own?.familyId ?? null) &&
+      other.name.toLowerCase() === wanted,
+  )
+}
+
 /** Every category: income first, then expense, each in the order the app shows them. */
 export function getCategoriesUseCase(repository: CategoryRepository) {
   return async (): Promise<Category[]> =>
@@ -50,6 +65,11 @@ export function createSubCategoryUseCase(repository: CategoryRepository) {
 }
 
 export function renameSubCategoryUseCase(repository: CategoryRepository) {
-  return (subCategory: SubCategory, name: string): Promise<SubCategory> =>
-    repository.renameSubCategory(subCategory, name.trim())
+  return async (subCategory: SubCategory, name: string): Promise<SubCategory> => {
+    const wanted = name.trim()
+    // The backend refuses a second one of a name only when it is made, so the list is read first.
+    const items = await repository.getSubCategories(subCategory.categoryId)
+    if (isNameTaken(items, wanted, subCategory)) throw new DuplicateSubCategoryName()
+    return repository.renameSubCategory(subCategory, wanted)
+  }
 }

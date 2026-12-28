@@ -163,6 +163,7 @@ describe('CategoryListSheet', () => {
     expect(dialog('Edit Sub Category').get('input').element.value).toBe('Company')
 
     await save('Edit Sub Category', 'Office')
+    expect(dialog('Edit Sub Category').get('input').element.readOnly).toBe(true)
     useOverlayStore().closeTop()
     await button('Edit Sub Category', 'Cancel').trigger('click')
     expect(titles()).toContain('Edit Sub Category')
@@ -172,6 +173,19 @@ describe('CategoryListSheet', () => {
     await flushPromises()
     expect(titles()).toEqual(['Category', 'Salary'])
     expect(rows('Salary', 'Sub categories')).toEqual(['Office'])
+  })
+
+  it('sends the old name after a rename that failed, which may have gone through', async () => {
+    useCases.renameSubCategory.mockRejectedValueOnce(new ApiError(0, 'Network error'))
+    await openSalary()
+    await button('Salary', 'Company').trigger('click')
+    await save('Edit Sub Category', 'Office')
+
+    useCases.renameSubCategory.mockResolvedValueOnce(saved[0]!)
+    await save('Edit Sub Category', 'Company')
+
+    expect(useCases.renameSubCategory).toHaveBeenLastCalledWith(saved[0], 'Company')
+    expect(titles()).toEqual(['Category', 'Salary'])
   })
 
   it('has its own words for a category without any', async () => {

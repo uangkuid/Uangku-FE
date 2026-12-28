@@ -123,15 +123,27 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const generations: Record<Source, number> = { personal: 0, family: 0 }
 
   // A transaction is listed with its subcategory's name. A read on its way is done again.
-  categories.onSubCategoryRenamed(({ id, name }) => {
+  categories.onSubCategoryRenamed((renamed) => {
     writes++
-    stored.value = stored.value.map((transaction) =>
-      transaction.subCategory?.id === id
-        ? { ...transaction, subCategory: { id, name } }
-        : transaction,
-    )
-    saveCopies()
+    stored.value = stored.value.map((transaction) => withName(transaction, renamed))
+    // In the copies only the name changes: another tab may have kept newer lists than are here.
+    for (const year of copiedYears()) {
+      void offlineCache.update<UserTransaction[]>(copyName(year), (saved) =>
+        saved?.value.some(({ subCategory }) => subCategory?.id === renamed.id)
+          ? { ...saved, value: saved.value.map((row) => withName(row, renamed)) }
+          : null,
+      )
+    }
   })
+
+  /** With the name its subcategory has now: a draft, or a write's answer, can be from before a rename. */
+  function named(transaction: UserTransaction): UserTransaction {
+    const { categoryId, subCategory } = transaction
+    if (!categoryId || !subCategory) return transaction
+    const known = categories.subCategoriesOf(categoryId).items
+    const now = known.find(({ id }) => id === subCategory.id)
+    return now ? withName(transaction, now) : transaction
+  }
 
   /** Drops everything of a source. */
   function clear(source: Source) {
@@ -198,7 +210,9 @@ export const useTransactionsStore = defineStore('transactions', () => {
     })
   })
   const queued = computed(() =>
-    queue.value.flatMap((entry) => rowsOf(entry, session.user?.id ?? '', outbox.isQuiet(entry))),
+    queue.value
+      .flatMap((entry) => rowsOf(entry, session.user?.id ?? '', outbox.isQuiet(entry)))
+      .map(named),
   )
   const all = computed(() => [...queued.value, ...stored.value])
   watch(
@@ -660,13 +674,13 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const sourceOfWallet = (id: string): Source => (wallets.find(id)?.family ? 'family' : 'personal')
 
   function put(saved: UserTransaction) {
-    stored.value = [saved, ...stored.value.filter(({ id }) => id !== saved.id)]
+    stored.value = [named(saved), ...stored.value.filter(({ id }) => id !== saved.id)]
   }
 
   /** Its new version; one that has left the list meanwhile stays off it. */
   function replace(saved: UserTransaction) {
     stored.value = stored.value.map((transaction) =>
-      transaction.id === saved.id ? saved : transaction,
+      transaction.id === saved.id ? named(saved) : transaction,
     )
   }
 
@@ -926,6 +940,17 @@ export interface QueuedChanges
   walletId: string
   /** The one a transfer reaches. */
   toWalletId?: string
+}
+
+/** The transaction with the new name, where it has that subcategory. */
+function withName(
+  transaction: UserTransaction,
+  { id, name }: { id: string; name: string },
+): UserTransaction {
+  const { subCategory } = transaction
+  return subCategory?.id === id && subCategory.name !== name
+    ? { ...transaction, subCategory: { id, name } }
+    : transaction
 }
 
 /** The transactions that one in the outbox becomes. */
