@@ -19,7 +19,11 @@ const isPhone = useIsPhone()
   one, beside the screen's `main`, or on a phone the bottom navigation under it.
 -->
 <template>
-  <div class="flex min-h-dvh max-sm:flex-col" :class="isPhone && !bare && 'pb-20'">
+  <!-- A phone leaves exactly the height of `OraBottomNav` free, so a screen can end right on it. -->
+  <div
+    class="flex min-h-dvh max-sm:flex-col"
+    :class="isPhone && !bare && 'pb-[calc(70px+max(6px,env(safe-area-inset-bottom)))]'"
+  >
     <template v-if="!isPhone">
       <OraNavRail />
       <OraNavPanel />

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import ShapeScallop from '@/core/designsystem/shapes/ShapeScallop.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
 import type { UnsyncedCount, WalletAccount } from '@/features/wallet/presentation/walletAccount'
 import { formatRupiah } from '@/core/common/rupiah'
@@ -46,11 +45,10 @@ const shares = computed(() =>
 <template>
   <OraCard
     variant="primary"
-    class="relative flex-row! flex-wrap items-end justify-between gap-6 overflow-hidden p-7 max-sm:gap-4 max-sm:p-5"
+    class="flex-row! flex-wrap items-end justify-between gap-6 p-7 max-sm:gap-4 max-sm:p-5"
     aria-labelledby="total-title"
   >
-    <ShapeScallop class="absolute -bottom-37.5 -left-20 size-75 opacity-16" />
-    <div class="relative flex flex-col gap-1">
+    <div class="flex flex-col gap-1">
       <h2 id="total-title" class="text-[15px] leading-5 font-medium opacity-90">
         {{ partial ? 'Partial balance' : 'Total balance' }}
       </h2>
@@ -61,7 +59,7 @@ const shares = computed(() =>
       </span>
       <p v-if="unsyncedText(unsynced)" class="text-body-medium">{{ unsyncedText(unsynced) }}</p>
     </div>
-    <div class="relative flex flex-[0_1_460px] flex-col gap-3">
+    <div class="flex flex-[0_1_460px] flex-col gap-3">
       <div role="img" :aria-label="shares" class="flex h-4 gap-1">
         <!-- Nothing to share yet: an empty track. -->
         <div v-if="!total" class="flex-1 rounded-corner-sm bg-surface-container-lowest/30"></div>

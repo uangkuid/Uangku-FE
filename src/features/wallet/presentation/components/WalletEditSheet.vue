@@ -257,7 +257,7 @@ async function save() {
           v-else
           variant="outlined"
           size="m"
-          class="flex-1! border-error! text-error!"
+          class="flex-1! border-outline!"
           aria-haspopup="dialog"
           @click="dialog.open('sleep')"
         >

@@ -79,7 +79,7 @@ go in `shared/`. Prefix a new component with `Ora`.
 | `OraBanner`                  | — (Orata)                           | `tone`                                                                                                                                                               |
 | `OraAvatar`                  | — (Orata)                           | `initials`, `size` xs/sm/md, `src` (picture; initials show while it loads or when it fails)                                                                          |
 | `CategoryIcon`, `FamilyIcon` | — (Orata)                           | `category`, `src` (the backend's picture); `labelled`                                                                                                                |
-| `OraSleepingIcon`            | — (Orata)                           |                                                                                                                                                                      |
+| `OraSleepingIcon`            | — (Orata)                           | `labelled`                                                                                                                                                           |
 | `OraMaskedAmount`            | — (Orata)                           | `value`, `mask`, `masked`; the digits roll both ways                                                                                                                 |
 | `OraRollingNumber`           | — (Orata)                           | `from`, `to`, `morph`; emits `done`                                                                                                                                  |
 

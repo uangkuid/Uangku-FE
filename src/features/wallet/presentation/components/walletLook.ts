@@ -18,6 +18,11 @@ const shapes = [
   'rounded-[50%_16px_50%_16px]',
 ]
 
+/** A wallet's part of the total, as written: `12,5%`. */
+export function formatShare(share: number) {
+  return `${share.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`
+}
+
 /**
  * The colors and shape of a wallet's glyph, which its place in the list decides. Family wallets are
  * always tertiary, and sleeping ones and those that don't open neutral.

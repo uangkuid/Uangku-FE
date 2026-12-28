@@ -43,7 +43,7 @@ const rows = computed(() =>
 
 <template>
   <OraCard
-    class="gap-3.5 px-2 pt-6 pb-2 max-sm:-mx-4 max-sm:px-4 max-sm:pb-4 sm:px-4 sm:pb-4"
+    class="gap-3.5 px-2 pt-6 pb-2 max-sm:-mx-4 max-sm:rounded-b-none max-sm:px-4 max-sm:pb-24 sm:px-4 sm:pb-4"
     aria-labelledby="recent-title"
   >
     <div class="flex flex-wrap items-center justify-between gap-3 px-2">

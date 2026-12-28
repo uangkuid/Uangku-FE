@@ -59,15 +59,16 @@ const emit = defineEmits<{
       >.
     </template>
     <template v-else>
-      “{{ walletName }}” becomes active again, so you can record transactions in it and track it in
-      your budget.<template v-if="deleteRequested">
+      “{{ walletName }}” becomes active again, so you can record transactions in it.<template
+        v-if="deleteRequested"
+      >
         Your request to delete it is cancelled.</template
       >
     </template>
 
     <template #actions>
       <OraButton variant="outlined" @click="emit('close')">Cancel</OraButton>
-      <OraButton :class="action === 'sleep' && 'bg-error! text-on-error!'" @click="emit('confirm')">
+      <OraButton @click="emit('confirm')">
         {{ action === 'sleep' ? 'Put to sleep' : 'Wake up' }}
       </OraButton>
     </template>
