@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
-import ShapeBurst from '@/core/designsystem/shapes/ShapeBurst.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
 import OraMaskedAmount from '@/core/designsystem/masked-amount/OraMaskedAmount.vue'
 import { formatRupiah, formatSignedRupiah } from '@/core/common/rupiah'
@@ -26,10 +25,9 @@ const signed = (amount: number) => (amount ? formatSignedRupiah(amount) : format
 <template>
   <section
     aria-label="Balance"
-    class="relative flex flex-wrap items-end gap-6 overflow-hidden rounded-card bg-primary-container px-8 py-7 text-on-primary-container max-sm:gap-4 max-sm:p-5"
+    class="flex flex-wrap items-end gap-6 rounded-card bg-primary-container px-8 py-7 text-on-primary-container max-sm:gap-4 max-sm:p-5"
   >
-    <ShapeBurst class="absolute -top-22.5 -right-15 size-65 text-inverse-primary opacity-45" />
-    <div class="relative flex flex-[1_1_280px] flex-col gap-1">
+    <div class="flex flex-[1_1_280px] flex-col gap-1">
       <span class="text-title-small font-semibold">Balance</span>
       <span v-if="balance === null" class="text-body-large">Can't be opened on this device</span>
       <div v-else class="flex flex-wrap items-center gap-3">
@@ -52,9 +50,7 @@ const signed = (amount: number) => (amount ? formatSignedRupiah(amount) : format
         {{ unsyncedText(unsynced) }}
       </p>
     </div>
-    <dl
-      class="relative flex flex-wrap gap-2 text-on-surface max-sm:grid max-sm:w-full max-sm:grid-cols-2"
-    >
+    <dl class="flex flex-wrap gap-2 text-on-surface max-sm:grid max-sm:w-full max-sm:grid-cols-2">
       <div
         class="flex min-w-38 flex-col gap-0.5 rounded-corner-lg-inc bg-surface-container-lowest px-4 py-3 max-sm:min-w-0 max-sm:px-3.5"
       >

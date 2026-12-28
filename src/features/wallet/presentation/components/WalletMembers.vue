@@ -83,7 +83,7 @@ defineEmits<{ add: []; retry: []; remove: [member: WalletPerson] }>()
 
     <p class="flex items-center gap-2 px-2 text-body-small text-on-surface-variant">
       <IconShield class="size-4 flex-none" />
-      Shared with end-to-end encryption between members.
+      Shared with end-to-end encryption between members. Categories and dates are not encrypted.
     </p>
   </OraCard>
 </template>

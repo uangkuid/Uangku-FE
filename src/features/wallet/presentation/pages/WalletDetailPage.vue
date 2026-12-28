@@ -221,7 +221,7 @@ async function addMembers(userIds: string[]) {
           <IconFamily class="size-4.5" />
           Family
         </span>
-        <OraSleepingIcon v-if="wallet.sleeping" class="max-sm:order-7" />
+        <OraSleepingIcon v-if="wallet.sleeping" labelled class="max-sm:order-7" />
         <span aria-hidden="true" class="order-4 basis-full sm:hidden"></span>
         <div class="ml-auto flex flex-wrap items-center justify-end gap-4 max-sm:contents">
           <!-- A phone edits with the pencil in the app bar and adds transactions with the FAB. -->

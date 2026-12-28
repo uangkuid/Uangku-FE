@@ -4,12 +4,15 @@ import { RouterLink, useRouter } from 'vue-router'
 import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
 import OraPageHeader from '@/core/layout/OraPageHeader.vue'
 import OraPageShell from '@/core/layout/OraPageShell.vue'
-import AddWalletTile from '@/features/wallet/presentation/components/AddWalletTile.vue'
 import WalletCard from '@/features/wallet/presentation/components/WalletCard.vue'
 import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
+import WalletRow from '@/features/wallet/presentation/components/WalletRow.vue'
 import WalletTotalCard from '@/features/wallet/presentation/components/WalletTotalCard.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraButtonGroup from '@/core/designsystem/button-group/OraButtonGroup.vue'
+import OraCard from '@/core/designsystem/card/OraCard.vue'
+import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraList from '@/core/designsystem/list/OraList.vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
@@ -71,9 +74,23 @@ function showWallet(id: string) {
 
 <template>
   <OraPageShell>
-    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
-      <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-4">
-        <OraPageHeader :overline="overline" title="Wallet">
+    <!-- On a phone the list, last on the screen, fills it down to the navigation. -->
+    <main
+      class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:flex max-sm:flex-col max-sm:pt-3 max-sm:pb-0 sm:px-10"
+    >
+      <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:w-full max-sm:flex-1 max-sm:gap-4">
+        <OraPageHeader :overline="isPhone ? undefined : overline" title="Wallet">
+          <template v-if="isPhone" #phone>
+            <OraIconButton
+              label="New wallet"
+              class="bg-surface-container-high text-on-surface!"
+              aria-haspopup="dialog"
+              :disabled="wallets.status !== 'ready'"
+              @click="create.open()"
+            >
+              <IconPlus />
+            </OraIconButton>
+          </template>
           <OraButton
             size="m"
             aria-haspopup="dialog"
@@ -151,21 +168,23 @@ function showWallet(id: string) {
             />
           </div>
 
+          <OraCard
+            v-if="isPhone && shown.length"
+            as="div"
+            class="-mx-4 flex-1 rounded-b-none px-4 pt-4 pb-24"
+          >
+            <OraList>
+              <WalletRow v-for="item in shown" :key="item.wallet.id" v-bind="item" />
+            </OraList>
+          </OraCard>
           <ul
-            class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5 max-sm:gap-3"
+            v-else-if="shown.length"
+            class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5"
           >
             <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
-            <li class="flex">
-              <AddWalletTile
-                label="Add a wallet"
-                class="max-sm:min-h-20 max-sm:flex-row max-sm:justify-start max-sm:gap-3.5 max-sm:p-3.5"
-                @click="create.open()"
-              />
-            </li>
           </ul>
-
           <p
-            v-if="!shown.length"
+            v-else
             class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
           >
             No wallets match this filter.

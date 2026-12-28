@@ -19,6 +19,10 @@ const props = defineProps<{
   year?: number
   /** Masks the amounts. */
   hidden?: boolean
+  /** Dashes the spending line, so that the two do not differ by color only. */
+  dashedSpending?: boolean
+  /** On a phone, leaves room above the plot for the tooltip, which would cover the lines. */
+  headroom?: boolean
 }>()
 
 const selected = ref(props.initialDay)
@@ -43,6 +47,7 @@ const series = computed(() => [
     short: 'In',
     values: props.income,
     stroke: 'stroke-success',
+    dashes: undefined,
     dot: 'bg-success',
   },
   {
@@ -50,6 +55,7 @@ const series = computed(() => [
     short: 'Out',
     values: props.spending,
     stroke: 'stroke-error',
+    dashes: props.dashedSpending ? '7 6' : undefined,
     dot: 'bg-error',
   },
 ])
@@ -65,24 +71,24 @@ function column(day: number) {
 
 /** Days between two labels: there is room for about eight. */
 const labelStep = computed(() => Math.max(1, Math.ceil(last.value / 7)))
-/** The selected day is always named; the names it would run into give way. */
-function isNamed(day: number) {
+/** The selected day is always named; the names it would run into give way. A phone's step is wider. */
+function isNamed(day: number, step = labelStep.value) {
   if (day === selected.value) return true
-  if (Math.abs(day - selected.value) < labelStep.value) return false
+  if (Math.abs(day - selected.value) < step) return false
   if (day === last.value) return true
-  return day % labelStep.value === 0 && last.value - day >= labelStep.value
+  return day % step === 0 && last.value - day >= step
 }
 
 const tooltipPlace = computed(() => {
   const day = selected.value
   const left = `${x(day)}%`
-  return { left, top: '8px', translate: day > last.value / 2 ? 'calc(-100% - 16px)' : '16px' }
+  return { left, translate: day > last.value / 2 ? 'calc(-100% - 16px)' : '16px' }
 })
 </script>
 
 <!-- Income and spending added up day by day. Pointing at or focusing a day reads its totals. -->
 <template>
-  <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+  <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3" :class="headroom && 'max-sm:pt-16'">
     <div
       aria-hidden="true"
       class="-my-2 flex h-64 flex-col items-end justify-between text-label-small text-on-surface-variant tabular-nums"
@@ -112,6 +118,7 @@ const tooltipPlace = computed(() => {
           :key="item.name"
           :d="line(item.values)"
           :class="item.stroke"
+          :stroke-dasharray="item.dashes"
           stroke-width="3"
           stroke-linecap="round"
           stroke-linejoin="round"
@@ -152,7 +159,8 @@ const tooltipPlace = computed(() => {
 
       <div
         role="status"
-        class="pointer-events-none absolute z-10 flex min-w-44 flex-col gap-1.5 rounded-corner-lg bg-inverse-surface px-3.5 py-3 whitespace-nowrap text-inverse-on-surface shadow-elevation-3"
+        class="pointer-events-none absolute top-2 z-10 flex min-w-44 flex-col gap-1.5 rounded-corner-lg bg-inverse-surface px-3.5 py-3 whitespace-nowrap text-inverse-on-surface shadow-elevation-3"
+        :class="headroom && 'max-sm:-top-16'"
         :style="tooltipPlace"
       >
         <span class="text-label-medium opacity-75">
@@ -181,7 +189,7 @@ const tooltipPlace = computed(() => {
         :class="[
           index === selected && 'font-bold text-on-surface',
           index === 0 ? '' : index === last ? '-translate-x-full' : '-translate-x-1/2',
-          Math.floor(index / labelStep) % 2 && index !== selected && 'max-sm:hidden',
+          !isNamed(index, labelStep * 2) && 'max-sm:hidden',
         ]"
         :style="{ left: `${x(index)}%` }"
       >

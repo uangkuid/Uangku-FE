@@ -122,7 +122,12 @@ function filterByWallet() {
             <span
               class="inline-flex h-8 items-center gap-2 rounded-full bg-error-container px-3 text-on-error-container"
             >
-              <span class="h-1 w-3.5 rounded-full bg-error"></span>Expense
+              <!-- Two dashes, as the line is drawn. -->
+              <span class="flex w-3.5 gap-0.5">
+                <span class="h-1 flex-1 rounded-full bg-error"></span>
+                <span class="h-1 flex-1 rounded-full bg-error"></span>
+              </span>
+              Expense
             </span>
           </div>
         </div>
@@ -130,6 +135,8 @@ function filterByWallet() {
           v-if="month"
           v-bind="month.chart"
           :hidden="hidden"
+          dashed-spending
+          headroom
           :label="`Cumulative income and expenses in ${monthName}`"
         />
         <div

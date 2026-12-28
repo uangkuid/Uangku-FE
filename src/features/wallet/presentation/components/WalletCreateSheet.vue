@@ -108,6 +108,7 @@ async function save() {
       <p class="flex items-center gap-2 text-body-small text-on-surface-variant">
         <IconLock class="size-4 flex-none" stroke-width="2.2" />
         Encrypted on this device before it syncs.
+        <template v-if="family">Categories and dates are not encrypted.</template>
       </p>
     </form>
 

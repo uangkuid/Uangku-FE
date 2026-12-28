@@ -45,6 +45,17 @@ describe('CumulativeChart', () => {
     expect(named(mountChart(8))).toHaveLength(8)
   })
 
+  it('names every other day of a week on a phone, and always the last', async () => {
+    const wrapper = mountChart(8)
+    await wrapper.findAll('[role="radio"]')[4]!.trigger('click')
+
+    const onPhone = wrapper
+      .findAll('span.top-2\\.5')
+      .filter((label) => !label.classes().includes('max-sm:hidden'))
+      .map((label) => label.text())
+    expect(onPhone).toEqual(['1 Jan', '3 Jan', '5 Jan', '8 Jan'])
+  })
+
   it('draws a single day', () => {
     const wrapper = mountChart(1)
 
