@@ -17,6 +17,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return 'This email already has an account. Sign in instead.'
     case 'wrongCode':
       return "That code isn't right. Check the email and try again."
+    case 'wrongPassword':
+      return 'Current password is incorrect.'
     case 'codeExpired':
       return "This code can't be used anymore. Request a new one."
     case 'invalidCredentials':

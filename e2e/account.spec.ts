@@ -1,4 +1,4 @@
-import { ACCOUNT, SIGN_UP_CODE, signIn } from './support/mockApi'
+import { ACCOUNT, accountKeys, SIGN_UP_CODE, signIn } from './support/mockApi'
 import { test, expect } from './support/test'
 
 test('opens My Account over the screen and closes it with Escape', async ({ page }) => {
@@ -233,4 +233,42 @@ test('adds a sub category from My Account, in full-height sheets on a phone', as
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(form).toHaveCount(0)
   await expect(food.getByRole('button', { name: 'Snack' })).toBeVisible()
+})
+
+test('changes the password, and signs in again with the new one', async ({ page }) => {
+  const backend = await signIn(page, '/')
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  await page
+    .getByRole('dialog', { name: 'My Account' })
+    .getByRole('button', { name: 'Change Password' })
+    .click()
+
+  const sheet = page.getByRole('dialog', { name: 'Change Password' })
+  const current = sheet.getByPlaceholder('Enter your current password')
+  await current.fill('not the password')
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+  await expect(sheet.getByRole('alert')).toHaveText('Current password is incorrect.')
+
+  await current.fill(ACCOUNT.password)
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+  const password = 'Another-password-1'
+  await sheet.getByPlaceholder('Create a strong password').fill(password)
+  await sheet.getByPlaceholder('Enter it again').fill(password)
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+
+  await sheet.getByRole('textbox', { name: 'Verification code' }).fill(SIGN_UP_CODE)
+  await sheet.getByRole('button', { name: 'Change password' }).click()
+
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Password changed. Sign in again.')).toBeVisible()
+  expect(backend.passwordChanges).toHaveLength(1)
+
+  // The real library opens the keys wrapped under the new password.
+  await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByPlaceholder('Enter your password').fill(password)
+  await page.getByRole('textbox', { name: 'Secret Key' }).fill((await accountKeys()).secretKey)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/')
 })

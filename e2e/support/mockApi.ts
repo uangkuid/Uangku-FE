@@ -264,6 +264,8 @@ export interface FakeBackend {
   createdFamilies: Record<string, unknown>[]
   /** The bodies of `POST /family/join`. */
   joins: Record<string, unknown>[]
+  /** The bodies of `POST /auth/change-password`, the ones refused for a wrong code too. */
+  passwordChanges: Record<string, unknown>[]
   /** The bodies of `POST /auth/pin`, the ones refused for a wrong code too. */
   createdPins: Record<string, unknown>[]
   /** The devices that unlock with the PIN: the server's secret of each, by id. */
@@ -280,8 +282,10 @@ export const AVATAR_URL =
 
 /** Routes `/api/**` of this page to the fake backend. */
 export async function mockBackend(page: Page): Promise<FakeBackend> {
-  const { authKey, salt, publicKey, wrappedPrivateKey, signPublicKey, wrappedSignPrivateKey } =
-    await accountKeys()
+  const account = await accountKeys()
+  const { publicKey, signPublicKey } = account
+  // Changed by a change of password, which lasts for this page only.
+  let { authKey, salt, wrappedPrivateKey, wrappedSignPrivateKey } = account
   const sealed = await walletRecords()
   // This page's own copy: a test that makes, renames or puts a wallet to sleep changes only this one.
   const wallets = {
@@ -296,6 +300,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     createdWallets: [],
     createdTransactions: [],
     createdTransfers: [],
+    passwordChanges: [],
     createdPins: [],
     pinDevices: new Map(),
     avatarUploads: [],
@@ -650,6 +655,23 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           },
           'Success to join family',
         )
+      case 'POST /auth/pre-change-password':
+        return reply(200, null, 'Pre-change password success')
+      case 'POST /otp/send/change-password':
+        return reply(200, { email: ACCOUNT.email, uuid: 'password-code' }, 'OTP sent successfully')
+      case 'POST /auth/change-password':
+        backend.passwordChanges.push(body)
+        if (body.old_auth_key !== authKey) {
+          return reply(400, null, 'Wrong current password or secret key!')
+        }
+        if (body.otp !== SIGN_UP_CODE) return reply(400, null, 'Invalid OTP!')
+        authKey = String(body.new_auth_key)
+        salt = String(body.new_salt)
+        wrappedPrivateKey = String(body.new_wrapped_private_key)
+        wrappedSignPrivateKey = String(body.new_wrapped_sign_private_key)
+        backend.hasSession = false
+        backend.pinDevices.clear()
+        return reply(200, null, 'Change password success')
       case 'POST /auth/pin/init':
         return reply(200, null, 'Init pin success')
       case 'POST /otp/send/pin':

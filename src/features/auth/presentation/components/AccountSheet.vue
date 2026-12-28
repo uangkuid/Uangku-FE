@@ -29,6 +29,7 @@ import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
 import { useChangeName } from '@/features/auth/presentation/composables/useChangeName'
+import { isChangingPassword } from '@/features/auth/presentation/composables/useChangePassword'
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
 import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
@@ -41,6 +42,7 @@ import OraDialog from '@/core/designsystem/dialog/OraDialog.vue'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import CategoryListSheet from '@/features/category/presentation/components/CategoryListSheet.vue'
 import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
+import ChangePasswordSheet from './ChangePasswordSheet.vue'
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import InstallAppCard from './InstallAppCard.vue'
@@ -95,8 +97,9 @@ const cards = computed<Row[][]>(() => [
     { label: 'Date Settings', icon: IconCalendar, open: () => dateSettings.open() },
   ],
 ])
+const changePassword = useOverlay(isChangingPassword)
 const securityRows: Row[] = [
-  { label: 'Change Password', icon: IconPassword },
+  { label: 'Change Password', icon: IconPassword, open: () => changePassword.open() },
   { label: 'Change Secret Key', icon: IconKey },
 ]
 
@@ -212,6 +215,7 @@ async function onPhotoPicked(event: Event) {
       secretKey.isOpen ||
       category.isOpen ||
       privacyPolicy.isOpen ||
+      changePassword.isOpen ||
       askLogout.isOpen
     "
     :receded="
@@ -224,7 +228,8 @@ async function onPhotoPicked(event: Event) {
           setPin.isOpen ||
           turnOffPin.isOpen ||
           secretKey.isOpen ||
-          privacyPolicy.isOpen
+          privacyPolicy.isOpen ||
+          changePassword.isOpen
     "
     @close="emit('close')"
   >
@@ -339,7 +344,7 @@ async function onPhotoPicked(event: Event) {
             />
           </template>
         </OraListItem>
-        <OraListItem v-for="row in securityRows" :key="row.label" :as="ComingSoonLink">
+        <OraListItem v-for="row in securityRows" :key="row.label" v-bind="rowAttrs(row)">
           <template #leading
             ><component :is="row.icon" class="size-6 text-on-surface-variant"
           /></template>
@@ -438,6 +443,9 @@ async function onPhotoPicked(event: Event) {
         @close="turnOffPin.close()"
         @done="turnOffPin.close()"
       />
+    </OraOverlay>
+    <OraOverlay>
+      <ChangePasswordSheet v-if="changePassword.isOpen" @close="changePassword.close()" />
     </OraOverlay>
     <OraOverlay>
       <CategoryListSheet

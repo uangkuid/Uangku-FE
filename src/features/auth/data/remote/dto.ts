@@ -72,3 +72,15 @@ export interface UserDto {
   config: { is_pin_enabled: number | boolean; start_date_month: string | null } | null
   family: { id: string; role: 'Owner' | 'Admin' | 'Member' } | null
 }
+
+/** `POST /auth/change-password`: the same keys, wrapped under the new password. */
+export interface ChangePasswordRequestDto {
+  old_auth_key: string
+  new_salt: string
+  new_iterations: number
+  new_auth_key: string
+  new_wrapped_private_key: string
+  new_wrapped_sign_private_key: string
+  otp: string
+  uuid: string
+}

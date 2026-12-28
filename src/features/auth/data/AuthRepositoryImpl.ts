@@ -97,7 +97,7 @@ export class AuthRepositoryImpl implements AuthRepository {
       unlocked.destroy()
       throw new AuthFailure({ kind: 'unreachable' })
     }
-    keyring.set(unlocked, vault.user.id, secretKey)
+    keyring.set(unlocked, vault.user.id, secretKey, vault)
     useSessionStore().unlock(vault.user)
     return vault.user
   }
@@ -145,17 +145,16 @@ export class AuthRepositoryImpl implements AuthRepository {
         }
 
         const session = useSessionStore()
-        keyring.set(unlocked, user.id, secretKey)
-        session.setAccessToken(login.token)
-        session.unlock(user)
-        this.offline.keep(user, {
-          salt,
-          iterations,
+        const keys = {
           publicKey: login.public_key,
           wrappedPrivateKey: login.wrapped_private_key,
           signPublicKey: login.sign_public_key,
           wrappedSignPrivateKey: login.wrapped_sign_private_key,
-        })
+        }
+        keyring.set(unlocked, user.id, secretKey, keys)
+        session.setAccessToken(login.token)
+        session.unlock(user)
+        this.offline.keep(user, { salt, iterations, ...keys })
         broadcastAuth({ type: 'login', userId: user.id })
         return user
       } catch (error) {

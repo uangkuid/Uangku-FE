@@ -3,9 +3,9 @@ import { computed } from 'vue'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import { useTurnOffPin } from '@/features/auth/presentation/composables/useTurnOffPin'
+import AccountStepsSheet from './AccountStepsSheet.vue'
+import EmailedCodeField from './EmailedCodeField.vue'
 import OtpField from './OtpField.vue'
-import PinCodeField from './PinCodeField.vue'
-import PinStepsSheet from './PinStepsSheet.vue'
 
 const emit = defineEmits<{ close: []; done: [] }>()
 
@@ -41,7 +41,7 @@ const action = computed(() => {
   on: the current PIN, then the emailed code.
 -->
 <template>
-  <PinStepsSheet
+  <AccountStepsSheet
     title="Turn off PIN"
     :step="step"
     :total="2"
@@ -67,7 +67,7 @@ const action = computed(() => {
         We've sent a 6-digit code to {{ email }}. Enter it to turn off your PIN. The code works for
         5 minutes.
       </p>
-      <PinCodeField
+      <EmailedCodeField
         v-model="code"
         :wrong-code="wrongCode"
         :busy="busy"
@@ -78,5 +78,5 @@ const action = computed(() => {
     </template>
 
     <p v-if="failure" role="alert" class="text-body-medium text-error">{{ failure }}</p>
-  </PinStepsSheet>
+  </AccountStepsSheet>
 </template>

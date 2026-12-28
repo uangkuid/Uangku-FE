@@ -18,8 +18,9 @@ export interface ApiRequestOptions extends RequestOptions {
  * same time) and repeats the request once.
  *
  * `/auth/*` endpoints are never refreshed: login answers 400, and refresh and logout handle their
- * own 401 (`docs/api-contract.md` §2.3). The PIN endpoints (`/auth/pin*`) are the exception: they
- * are ordinary signed-in requests, which answer 401 only for the token (a wrong PIN or code is 400).
+ * own 401 (`docs/api-contract.md` §2.3). The PIN endpoints (`/auth/pin*`) and the two of changing
+ * the password are the exception: they are ordinary signed-in requests, which answer 401 only for
+ * the token (a wrong PIN, code or current password is 400).
  *
  * A request belongs to the user who made it. Once the session has another user, or none, its 401 is
  * the answer: it neither refreshes that session nor repeats the request under it.
@@ -49,8 +50,10 @@ export async function apiRequest<T>(
   }
 }
 
+const SIGNED_IN_AUTH_PATHS = /^\/auth\/(pin(\/|$)|(pre-)?change-password$)/
+
 function handlesOwn401(path: string): boolean {
-  return path.startsWith('/auth/') && !/^\/auth\/pin(\/|$)/.test(path)
+  return path.startsWith('/auth/') && !SIGNED_IN_AUTH_PATHS.test(path)
 }
 
 /** Fails like an unanswered request when `promise` takes longer than `limit`; it keeps running. */

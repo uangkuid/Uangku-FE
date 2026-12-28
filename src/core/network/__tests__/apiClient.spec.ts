@@ -73,14 +73,17 @@ describe('apiRequest', () => {
     expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(0)
   })
 
-  it.each(['/auth/pin', '/auth/pin/init'])('refreshes for %s', async (path) => {
-    const fetchMock = serverWithExpiredToken()
+  it.each(['/auth/pin', '/auth/pin/init', '/auth/pre-change-password', '/auth/change-password'])(
+    'refreshes for %s',
+    async (path) => {
+      const fetchMock = serverWithExpiredToken()
 
-    await apiRequest(path, { method: 'POST' })
+      await apiRequest(path, { method: 'POST' })
 
-    expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(1)
-    expect(calls(fetchMock, `/api${path}`)).toBe(2)
-  })
+      expect(calls(fetchMock, '/api/auth/refresh-token')).toBe(1)
+      expect(calls(fetchMock, `/api${path}`)).toBe(2)
+    },
+  )
 
   it('gives up on a refresh that takes too long, and never repeats the request', async () => {
     vi.useFakeTimers()

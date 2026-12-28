@@ -1,12 +1,12 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { registrationUseCases } from '../../di'
+import { PASSWORD_MIN_LENGTH } from '../../domain/model/Password'
 import { normalizeEmail } from '../../domain/secretKey'
 import { authErrorMessage, reasonOf } from '../authErrorCopy'
 import { useRegistrationStore } from '../stores/registration'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-export const PASSWORD_MIN_LENGTH = 8
 
 /** The first sign-up step: the account's details, checked against the server. */
 export function useRegisterForm() {

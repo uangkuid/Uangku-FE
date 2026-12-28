@@ -194,6 +194,7 @@ pencurian token, dan server mencabut **semua** sesi user, termasuk di HP-nya.
   `docs/web-auth.md` §6.2 belum mengecualikan ini.
 - Kecuali endpoint PIN (`/auth/pin*`, §4.7): itu request biasa dari user yang sudah login, jadi `401`
   di sana berarti access token kedaluwarsa dan harus di-refresh. PIN atau OTP salah dibalas `400`.
+  Sama untuk `pre-change-password` dan `change-password` (§4.5): password lama atau OTP salah dibalas `400`.
 
 | Respons `POST /auth/refresh-token` (web)                       | Tindakan client                                                  |
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -667,14 +668,29 @@ Urutan: `pre-change-password` → `otp/send/change-password` → `change-passwor
   "new_iterations": 600000,
   "new_auth_key": "<authKey>",
   "new_wrapped_private_key": "<wrappedPrivateKeyBase64>",
+  "new_wrapped_sign_private_key": "<wrappedSignPrivateKeyBase64>",
   "otp": "123456",
   "uuid": "…"
 }
 ```
 
 Field `new_*` diambil dari `changeCredentials(session, ...)`. Keypair **tidak** berubah, jadi semua
-data tetap bisa dibuka. Ganti Secret Key memakai endpoint yang sama.
-Error: `400` (validasi, kredensial lama salah, OTP salah), `409`, `429`.
+data tetap bisa dibuka. Ganti Secret Key memakai endpoint yang sama. Server juga mencabut semua perangkat
+yang terdaftar untuk unlock dengan PIN (§4.7).
+
+Sesi dari `pre-change-password` berlaku 5 menit. `change-password` dan `otp/send/change-password` dibatasi
+5/menit per user. Error `change-password`, semuanya `400` kecuali disebut: `"Wrong current password or secret
+key!"`; `"Invalid OTP!"` / `"Illegal OTP access!"` (coba lagi); `"Too many invalid OTP attempts, …"`, `"OTP
+session expired, …"` dan `"Change credentials session expired please try again!"` (minta kode baru); `409`
+untuk kegagalan lain, **juga yang terjadi setelah kredensial tersimpan**; `429`.
+
+Di FE (`PasswordRepositoryImpl`): password lama diperiksa di perangkat dulu, dengan membuka private key yang
+masih terbungkus (disimpan `keyring` di memori sejak unlock). Kalau jawaban `change-password` tidak jelas
+(tidak sampai, `401`, `409`, `5xx`), `POST /auth/salt` dibaca: salt yang sudah baru berarti berhasil (server
+menyimpannya dalam satu transaksi dengan pencabutan sesi dan perangkat PIN). Kalau salt juga tidak bisa
+dibaca, FE mengingat salt barunya selama sesi unlock itu dan mengeceknya dulu sebelum percobaan berikutnya.
+Setelah berhasil FE tidak memanggil logout, hanya membuang state lokal (§2.6); antrean outbox dibiarkan
+karena keypair-nya sama.
 
 ### 4.6 Lupa password (data lama hilang)
 

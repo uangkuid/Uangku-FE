@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch } from 'vue'
+import { nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
 import OtpField from '@/features/auth/presentation/components/OtpField.vue'
@@ -8,6 +8,7 @@ import { useLoginForm } from '@/features/auth/presentation/composables/useLoginF
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import IconApple from '@/core/designsystem/icons/IconApple.vue'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
+import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
 import IconGoogle from '@/core/designsystem/icons/IconGoogle.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
@@ -19,7 +20,9 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
+import { useSessionStore } from '@/core/session/sessionStore'
 
 const {
   step,
@@ -53,6 +56,23 @@ const {
   changeAccount,
   onSignIn,
 } = useLoginForm()
+
+// What ended the session, e.g. a changed password, is confirmed for a while, and once.
+const session = useSessionStore()
+let dismissal: ReturnType<typeof setTimeout> | undefined
+// It can also arrive after this screen: a lost answer is settled once the session has ended.
+watch(
+  () => session.confirmation,
+  (confirmation) => {
+    clearTimeout(dismissal)
+    if (confirmation) dismissal = setTimeout(session.dismissConfirmation, 8_000)
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  clearTimeout(dismissal)
+  session.dismissConfirmation()
+})
 
 // The PIN takes the focus when it is asked for, and again after a wrong one or a failure.
 const pinField = useTemplateRef('pinField')
@@ -285,5 +305,13 @@ watch(usesPin, async (shown) => {
         Create account
       </RouterLink>
     </p>
+
+    <OraSnackbar
+      v-if="session.confirmation"
+      class="fixed bottom-8 left-1/2 z-40 w-max max-w-[calc(100%-32px)] -translate-x-1/2 max-sm:bottom-4 max-sm:w-[calc(100%-32px)]"
+    >
+      <template #icon><IconCheck /></template>
+      {{ session.confirmation }}
+    </OraSnackbar>
   </AuthLayout>
 </template>

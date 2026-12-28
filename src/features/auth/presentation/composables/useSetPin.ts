@@ -2,7 +2,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { pinUseCases } from '@/features/auth/di'
 import { PIN_LENGTH, type PinEnableResult } from '@/features/auth/domain/model/Pin'
 import { reasonOf } from '@/features/auth/presentation/authErrorCopy'
-import { usePinCode } from './usePinCode'
+import { useEmailedCode } from './useEmailedCode'
 
 /**
  * The PIN is being turned on, so its sheet stays: the code works once, and the answer is the only
@@ -17,7 +17,7 @@ export function useSetPin(done: (result: PinEnableResult) => void) {
   const pin = ref('')
   const confirmation = ref('')
   const { code, sent, sending, resent, wrongCode, failure, busy, stands, send, resend, refuse } =
-    usePinCode(turningOn)
+    useEmailedCode(turningOn, () => pinUseCases.requestCode())
 
   const mismatch = computed(
     () => confirmation.value.length === PIN_LENGTH && confirmation.value !== pin.value,

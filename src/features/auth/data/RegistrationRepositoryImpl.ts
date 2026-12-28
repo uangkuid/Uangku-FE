@@ -118,19 +118,18 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
         family: null,
       }
       const session = useSessionStore()
-      keyring.set(keys.session, user.id, keys.secretKey)
-      // The keyring owns the session now.
-      this.keys = null
-      session.setAccessToken(created.token)
-      session.unlock(user)
-      this.offline.keep(user, {
-        salt: keys.saltBase64,
-        iterations: keys.iterations,
+      const wrapped = {
         publicKey: keys.publicKeyBase64,
         wrappedPrivateKey: keys.wrappedPrivateKeyBase64,
         signPublicKey: keys.signPublicKeyBase64,
         wrappedSignPrivateKey: keys.wrappedSignPrivateKeyBase64,
-      })
+      }
+      keyring.set(keys.session, user.id, keys.secretKey, wrapped)
+      // The keyring owns the session now.
+      this.keys = null
+      session.setAccessToken(created.token)
+      session.unlock(user)
+      this.offline.keep(user, { salt: keys.saltBase64, iterations: keys.iterations, ...wrapped })
       broadcastAuth({ type: 'login', userId: user.id })
       return user
     })
