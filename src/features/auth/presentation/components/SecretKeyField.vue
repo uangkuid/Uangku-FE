@@ -35,13 +35,14 @@ async function copy() {
 }
 </script>
 
-<!-- A secret key, read only: masked until shown, and copyable. -->
+<!-- A secret key, read only: masked until shown, copyable, and never cut off at one line. -->
 <template>
   <div class="flex flex-col gap-2">
     <OraTextField
       :id="id"
       :label="`Your ${keyName}`"
       :model-value="shown ? secretKey : masked"
+      multiline
       type="text"
       class="font-semibold tracking-[0.5px] tabular-nums"
       readonly
