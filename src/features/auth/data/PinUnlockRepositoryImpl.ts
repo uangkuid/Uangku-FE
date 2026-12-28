@@ -57,6 +57,7 @@ export class PinUnlockRepositoryImpl implements PinUnlockRepository {
     }
 
     let unlocked
+    let keys
     try {
       const answer = (await pinApi.unlock(enrolment.deviceId, pin)).data
       // It proves the public keys of the answer like `completeLogin` does.
@@ -69,6 +70,12 @@ export class PinUnlockRepositoryImpl implements PinUnlockRepository {
         answer.wrapped_sign_private_key,
         answer.sign_public_key,
       )
+      keys = {
+        publicKey: answer.public_key,
+        wrappedPrivateKey: answer.wrapped_private_key,
+        signPublicKey: answer.sign_public_key,
+        wrappedSignPrivateKey: answer.wrapped_sign_private_key,
+      }
     } catch (error) {
       const reason = toPinUnlockError(error)
       if (reason.kind === 'pinBlocked' || reason.kind === 'pinUnlockGone') this.end(enrolment)
@@ -79,7 +86,7 @@ export class PinUnlockRepositoryImpl implements PinUnlockRepository {
       unlocked.destroy()
       throw new AuthFailure({ kind: 'unexpected' })
     }
-    keyring.set(unlocked, user.id, secretKey)
+    keyring.set(unlocked, user.id, secretKey, keys)
     session.unlock(session.user)
     return session.user
   }

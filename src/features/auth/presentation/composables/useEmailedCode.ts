@@ -1,14 +1,16 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
-import { pinUseCases } from '@/features/auth/di'
 import type { AuthError } from '@/features/auth/domain/model/AuthError'
 import { PIN_CODE_TTL_SECONDS, type PinCode } from '@/features/auth/domain/model/Pin'
 import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
 
 /**
- * The emailed code that confirms turning the PIN on or off. `submitting` says that the code is being
- * used, so no other one may be asked for.
+ * The emailed code that confirms a change to the account, which `request` has sent. `submitting` says
+ * that the code is being used, so no other one may be asked for.
  */
-export function usePinCode(submitting: Readonly<Ref<boolean>>) {
+export function useEmailedCode(
+  submitting: Readonly<Ref<boolean>>,
+  request: () => Promise<PinCode>,
+) {
   const code = ref('')
   const sent = shallowRef<(PinCode & { at: number }) | null>(null)
   const sending = ref(false)
@@ -34,7 +36,7 @@ export function usePinCode(submitting: Readonly<Ref<boolean>>) {
     failure.value = ''
     resent.value = false
     try {
-      const sentCode = await pinUseCases.requestCode()
+      const sentCode = await request()
       sent.value = { ...sentCode, at: Date.now() }
       code.value = ''
       wrongCode.value = false

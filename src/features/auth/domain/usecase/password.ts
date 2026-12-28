@@ -1,0 +1,28 @@
+import type { PasswordRepository } from '../PasswordRepository'
+import type { PasswordChange } from '../model/Password'
+import type { PinCode } from '../model/Pin'
+import type { PinUnlockRepository } from '../PinUnlockRepository'
+
+export function checkPasswordUseCase(passwords: PasswordRepository) {
+  return (password: string): Promise<string> => passwords.check(password)
+}
+
+export function requestPasswordCodeUseCase(passwords: PasswordRepository) {
+  return (): Promise<PinCode> => passwords.requestCode()
+}
+
+/**
+ * Changes the password. The server drops every device's unlock with the PIN along with it, and what
+ * this one keeps opens the old keys only, so it is forgotten.
+ */
+export function changePasswordUseCase(
+  passwords: PasswordRepository,
+  pinUnlock: Pick<PinUnlockRepository, 'prepareForget'>,
+) {
+  return async (change: PasswordChange): Promise<void> => {
+    // Asked while the session still says whose enrolment it is.
+    const forget = pinUnlock.prepareForget()
+    await passwords.change(change)
+    await forget()
+  }
+}

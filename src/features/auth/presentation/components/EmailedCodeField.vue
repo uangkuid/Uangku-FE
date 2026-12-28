@@ -15,7 +15,7 @@ const emit = defineEmits<{ resend: [] }>()
 const code = defineModel<string>({ required: true })
 </script>
 
-<!-- The emailed code that confirms turning the PIN on or off, with a way to have another one sent. -->
+<!-- The emailed code that confirms a change to the account, with a way to have another one sent. -->
 <template>
   <OtpField
     v-model="code"

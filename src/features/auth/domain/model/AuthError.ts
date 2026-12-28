@@ -4,6 +4,8 @@ export type AuthError =
   | { kind: 'emailTaken' }
   /** Sign-up: the emailed code was not the one sent. */
   | { kind: 'wrongCode' }
+  /** Changing the password: the current one is not right. */
+  | { kind: 'wrongPassword' }
   /** Sign-up: the code can no longer be used, so a new one must be sent. */
   | { kind: 'codeExpired' }
   /** Wrong email, password or Secret Key: the server cannot tell which. */

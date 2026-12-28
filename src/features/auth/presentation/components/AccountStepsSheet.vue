@@ -40,8 +40,9 @@ onUnmounted(() => {
 </script>
 
 <!--
-  A sheet of a few steps over My Account, for setting the PIN and turning it off. The slot holds the
-  current step's field. On a phone it is as tall as My Account's other sub sheets.
+  A sheet of a few steps over My Account, for setting the PIN, turning it off and changing the
+  password. The slot holds the current step's fields. On a phone it is as tall as My Account's other
+  sub sheets.
 -->
 <template>
   <div ref="root" class="fixed inset-0 z-50 overflow-clip" @keydown.esc.stop="close">

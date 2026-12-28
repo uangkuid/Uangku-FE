@@ -287,6 +287,18 @@ describe('LoginPage', () => {
     expect(mountLogin().text()).toContain('Akun Anda telah dinonaktifkan.')
   })
 
+  it('confirms a changed password once', () => {
+    const session = useSessionStore()
+    session.clear()
+    session.confirm('Password changed. Sign in again.')
+
+    const wrapper = mountLogin()
+
+    expect(wrapper.get('[role="status"]').text()).toContain('Password changed. Sign in again.')
+    wrapper.unmount()
+    expect(session.confirmation).toBeNull()
+  })
+
   it('toggles password visibility', async () => {
     const wrapper = await goToUnlockStep()
 

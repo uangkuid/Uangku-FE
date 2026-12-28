@@ -2,7 +2,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { pinUseCases } from '@/features/auth/di'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
-import { usePinCode } from './usePinCode'
+import { useEmailedCode } from './useEmailedCode'
 
 /** The PIN is being turned off, so its sheet stays, as while it is turned on (`useSetPin`). */
 const turningOff = shallowRef(false)
@@ -17,7 +17,7 @@ export function useTurnOffPin(done: () => void) {
   /** Why the server refused the PIN. It checks the PIN and the code together. */
   const pinFailure = ref('')
   const { code, sent, sending, resent, wrongCode, failure, busy, stands, send, resend, refuse } =
-    usePinCode(turningOff)
+    useEmailedCode(turningOff, () => pinUseCases.requestCode())
 
   watch(pin, (value) => {
     if (value) pinFailure.value = ''

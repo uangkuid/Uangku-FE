@@ -2,7 +2,16 @@ import type { UnlockedSession } from '@uangku/core-crypto'
 import { cacheKeyring } from './cacheKeyring'
 import { familyKeyring } from './familyKeyring'
 
+/** The account's keys as the server keeps them: each private key wrapped under the credentials. */
+export interface WrappedKeys {
+  publicKey: string
+  wrappedPrivateKey: string
+  signPublicKey: string
+  wrappedSignPrivateKey: string
+}
+
 let session: UnlockedSession | null = null
+let wrappedKeys: WrappedKeys | null = null
 let userId: string | null = null
 let secretKey: string | null = null
 
@@ -16,10 +25,16 @@ let secretKey: string | null = null
  */
 export const keyring = {
   /**
-   * Keeps the unlocked session, the id of the user it belongs to (the `kid` of what they sign) and
-   * the Secret Key it was unlocked with, which My Account shows.
+   * Keeps the unlocked session, the id of the user it belongs to (the `kid` of what they sign), the
+   * Secret Key it was unlocked with, which My Account shows, and the wrapped keys it was opened
+   * from, against which a password is checked without the server.
    */
-  set(next: UnlockedSession, nextUserId: string, nextSecretKey: string | null = null) {
+  set(
+    next: UnlockedSession,
+    nextUserId: string,
+    nextSecretKey: string | null = null,
+    nextWrappedKeys: WrappedKeys | null = null,
+  ) {
     if (session && session !== next) session.destroy()
     // Its wrap depends on the password, which may be another one now.
     if (session !== next) cacheKeyring.clear()
@@ -28,6 +43,7 @@ export const keyring = {
     session = next
     userId = nextUserId
     secretKey = nextSecretKey
+    wrappedKeys = nextWrappedKeys
   },
 
   get session(): UnlockedSession | null {
@@ -43,6 +59,10 @@ export const keyring = {
     return secretKey
   },
 
+  get wrappedKeys(): WrappedKeys | null {
+    return wrappedKeys
+  },
+
   get isUnlocked() {
     return session !== null && !session.isDestroyed
   },
@@ -55,5 +75,6 @@ export const keyring = {
     session = null
     userId = null
     secretKey = null
+    wrappedKeys = null
   },
 }

@@ -24,6 +24,8 @@ export const useSessionStore = defineStore('session', () => {
   const user = shallowRef<User | null>(null)
   /** Why the session ended, shown on the login screen. */
   const notice = ref<string | null>(null)
+  /** What the user did that ended the session, e.g. changing the password, confirmed there once. */
+  const confirmation = ref<string | null>(null)
 
   /** The server ended the session (expired, revoked, blocked), rather than the user or this tab. */
   const refused = ref(false)
@@ -43,6 +45,7 @@ export const useSessionStore = defineStore('session', () => {
   function unlock(profile: User) {
     user.value = profile
     notice.value = null
+    confirmation.value = null
     refused.value = false
     status.value = 'unlocked'
   }
@@ -80,8 +83,18 @@ export const useSessionStore = defineStore('session', () => {
     accessToken.value = null
     user.value = null
     notice.value = reason
+    confirmation.value = null
     refused.value = byServer
     status.value = 'signedOut'
+  }
+
+  /** Says on the login screen that what ended the session worked. */
+  function confirm(message: string) {
+    confirmation.value = message
+  }
+
+  function dismissConfirmation() {
+    confirmation.value = null
   }
 
   /** Forgets everything and asks the server again on the next navigation. */
@@ -95,6 +108,7 @@ export const useSessionStore = defineStore('session', () => {
     accessToken,
     user,
     notice,
+    confirmation,
     refused,
     offline,
     setAccessToken,
@@ -105,6 +119,8 @@ export const useSessionStore = defineStore('session', () => {
     setPinEnabled,
     setFamily,
     clear,
+    confirm,
+    dismissConfirmation,
     reset,
   }
 })

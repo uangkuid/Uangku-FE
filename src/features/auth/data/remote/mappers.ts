@@ -45,6 +45,28 @@ export function toSettingError(error: unknown): AuthError {
   return toAuthError(error)
 }
 
+/** Messages of changing the password (§4.5). */
+export const WRONG_CURRENT_PASSWORD = 'Wrong current password or secret key!'
+/** The code's session is gone: expired, used, or burned by too many wrong guesses. */
+const PASSWORD_CODE_GONE = [
+  'Change credentials session expired please try again!',
+  'Change password session expired please try again!',
+  'Too many invalid OTP attempts, please request a new OTP!',
+  'OTP session expired, please request a new OTP!',
+]
+const WRONG_PASSWORD_CODE = ['Invalid OTP!', 'Illegal OTP access!']
+
+/** Maps a failed request of changing the password. Its 400 is not about signing in. */
+export function toPasswordError(error: unknown): AuthError {
+  if (error instanceof ApiError) {
+    if (PASSWORD_CODE_GONE.includes(error.message)) return { kind: 'codeExpired' }
+    if (WRONG_PASSWORD_CODE.includes(error.message)) return { kind: 'wrongCode' }
+    if (error.message === WRONG_CURRENT_PASSWORD) return { kind: 'wrongPassword' }
+    if (error.status === 400) return { kind: 'unexpected' }
+  }
+  return toAuthError(error)
+}
+
 /** PIN messages (§4.7). */
 export const PIN_SESSION_EXISTS = 'PIN session already exist'
 export const PIN_ALREADY_ENABLED = 'PIN is already enabled'
