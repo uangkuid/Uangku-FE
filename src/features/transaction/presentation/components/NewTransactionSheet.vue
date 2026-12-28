@@ -354,10 +354,12 @@ async function sendDraft<Result>(
 }
 
 const isFamilyWallet = (id: string) => walletStore.find(id)?.family ?? false
-const savedText = (label: string, saved: number, unsynced: boolean) =>
-  unsynced
-    ? `${label} ${formatRupiah(saved)} saved on this device · not synced yet`
-    : `${label} ${formatRupiah(saved)} saved · encrypted on this device`
+/** Never says that the backend has what is still on its way there. */
+const savedText = (label: string, saved: number, unsynced: UserTransaction['unsynced']) => {
+  const what = `${label} ${formatRupiah(saved)} saved`
+  if (!unsynced) return `${what} · encrypted on this device`
+  return `${what} on this device${unsynced === 'sending' ? '' : ' · not synced yet'}`
+}
 
 /** Sends the form's transaction; undefined while something is missing. */
 async function recordTransaction(): Promise<Saved | undefined> {
@@ -385,7 +387,7 @@ async function recordTransaction(): Promise<Saved | undefined> {
     }),
   )
   return {
-    text: savedText(label, fields.amount, !!transaction.unsynced),
+    text: savedText(label, fields.amount, transaction.unsynced),
     undo: () => transactions.remove(transaction),
   }
 }
@@ -407,7 +409,7 @@ async function recordTransfer(): Promise<Saved | undefined> {
     () => recordedTransfer(draft, family, session.user?.id ?? ''),
   )
   return {
-    text: savedText('Transfer', draft.amount, !!transfer.out.unsynced),
+    text: savedText('Transfer', draft.amount, transfer.out.unsynced),
     undo: () => transactions.removeTransfer(transfer),
   }
 }

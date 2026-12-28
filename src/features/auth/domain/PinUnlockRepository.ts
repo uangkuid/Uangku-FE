@@ -15,7 +15,7 @@ export interface PinUnlockRepository {
    */
   unlock(pin: string): Promise<User>
 
-  /** Whether this device may be enrolled: the user is unlocked, has a PIN and trusts the device. */
+  /** Whether this device may be enrolled: the user is unlocked, has a PIN and keeps the Secret Key here. */
   canEnrol(): boolean
   isEnrolled(): boolean
   /**

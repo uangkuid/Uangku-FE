@@ -6,8 +6,8 @@ export interface Credentials {
   password: string
   /** Already normalized and checked with `isSecretKey`. */
   secretKey: string
-  /** The user trusts this device: it may unlock without a connection from now on. */
-  trusted: boolean
+  /** Never unlock without the server: the key is a saved one the user keeps for online sign-ins. */
+  onlineOnly?: boolean
 }
 
 /** The session with the backend. Every method throws `AuthFailure`. */
@@ -53,4 +53,11 @@ export interface SecretKeyRepository {
   remember(email: string, secretKey: string): Promise<void>
   /** Forgets the key, if it belongs to `email`. */
   forget(email: string): Promise<void>
+  /**
+   * Whether the saved key may also unlock without the server, where nothing slows down guessing the
+   * password. Null when it was saved before that existed, so its owner was never asked.
+   */
+  offlineUse(email: string): boolean | null
+  /** Records the answer, if there is a key of `email`. */
+  setOfflineUse(email: string, allowed: boolean): void
 }

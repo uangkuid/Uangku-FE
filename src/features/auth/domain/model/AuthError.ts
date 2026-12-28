@@ -10,6 +10,8 @@ export type AuthError =
   | { kind: 'invalidCredentials' }
   /** Unlocking without the server: the password or Secret Key does not open the keys kept here. */
   | { kind: 'wrongOffline' }
+  /** No server, and the saved Secret Key may only be used with one: it has to be typed. */
+  | { kind: 'secretKeyNeeded' }
   | { kind: 'wrongPin'; attemptsLeft: number | null }
   /** Too many wrong PINs: the server takes none until the next sign-in with the password. */
   | { kind: 'pinBlocked' }

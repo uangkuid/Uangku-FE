@@ -30,26 +30,23 @@ export interface Vault extends VaultKeys {
 
 interface Entry {
   v: 1
-  /** Who trusts this device. */
+  /** Who signed in last. */
   email: string
-  /** Null after a sign-out, until the next sign-in with the server. */
+  /** Null when it is none, as earlier versions left after a sign-out. */
   vault: Vault | null
 }
 
 /**
- * What a trusted device needs to unlock without a connection (`docs/offline-mode-plan.md` §5.2), for
+ * What this device needs to unlock without a connection (`docs/offline-mode-plan.md` §5.2), for
  * one account per browser, like the Secret Key. Nothing here opens anything by itself: the private
  * keys are wrapped under the password and the Secret Key, and neither those nor a token is kept. The
  * public keys are proven against the private ones at every unlock, so they need no trust.
  *
- * Without the server nobody counts the guesses at the password, which is why the user has to ask for
- * it. Turning offline mode off hides the vault, but it can still be emptied then. The limit in days is a rule of the app, no protection from someone who owns the storage.
+ * Every sign-in leaves it, without asking. Without the server nobody counts the guesses at the password,
+ * but they need the Secret Key too: only where the user chose to remember that one is the password all
+ * that is left. Turning offline mode off hides the vault, but it can still be emptied then. The limit in days is a rule of the app, no protection from someone who owns the storage.
  */
 export class OfflineVault implements OfflineAccessRepository {
-  isTrusted(email: string): boolean {
-    return this.readEnabled()?.email === normalizeEmail(email)
-  }
-
   access(): OfflineAccess {
     const vault = this.readEnabled()?.vault
     if (!vault) return { state: 'none' }
@@ -59,9 +56,9 @@ export class OfflineVault implements OfflineAccessRepository {
 
   /** The vault to unlock `email` with, or null when this device may not do so without the server. */
   find(email: string): Vault | null {
-    return this.isTrusted(email) && this.access().state === 'ready'
-      ? this.readEnabled()!.vault
-      : null
+    const entry = this.readEnabled()
+    if (entry?.email !== normalizeEmail(email)) return null
+    return this.access().state === 'ready' ? entry.vault : null
   }
 
   recordContact(user: User): void {
@@ -71,23 +68,16 @@ export class OfflineVault implements OfflineAccessRepository {
   }
 
   drop(userId?: string): void {
-    const entry = this.read()
-    if (!entry?.vault || (userId && entry.vault.user.id !== userId)) return
-    this.write({ ...entry, vault: null })
+    if (userId && this.read()?.vault?.user.id !== userId) return
+    safeStorage.remove(OFFLINE_VAULT_KEY)
   }
 
-  /** After a sign-in with the server, at `contactedAt`, on a device the user trusts. */
-  trust(user: User, keys: VaultKeys, contactedAt = Date.now()): void {
+  /** After a sign-in with the server. */
+  keep(user: User, keys: VaultKeys): void {
     // What an earlier sign-in left is out of date, or another account's.
     if (!offlineModeEnabled()) return this.drop()
-    const vault = { ...keys, user: kept(user), contactedAt }
+    const vault = { ...keys, user: kept(user), contactedAt: Date.now() }
     this.write({ v: 1, email: normalizeEmail(user.email), vault })
-  }
-
-  /** After one on a device they do not: another account's vault does not stay behind either. */
-  distrust(user: User): void {
-    if (this.read()?.email === normalizeEmail(user.email)) safeStorage.remove(OFFLINE_VAULT_KEY)
-    else this.drop()
   }
 
   private write(entry: Entry) {

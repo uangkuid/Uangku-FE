@@ -19,6 +19,7 @@ import { formatDayMonth } from '@/core/common/date'
 import {
   rowNotes,
   type TransactionEntry,
+  tagOf,
 } from '@/features/transaction/presentation/transactionEntry'
 import UnsyncedTag from '@/features/transaction/presentation/components/UnsyncedTag.vue'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
@@ -105,7 +106,7 @@ const rows = computed(() =>
           </span>
           <OraTag>{{ transaction.wallet }}</OraTag>
           <FamilyIcon v-if="transaction.family" />
-          <UnsyncedTag v-if="transaction.unsynced" :state="transaction.unsynced" />
+          <UnsyncedTag v-if="tagOf(transaction)" :state="tagOf(transaction)!" />
         </template>
         <template #trailing>
           <span

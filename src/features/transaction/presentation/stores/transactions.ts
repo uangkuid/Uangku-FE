@@ -90,7 +90,7 @@ const copyName = (year: number) => `${COPY_PREFIX}${year}`
  * device. They are read a year at a time as the screens ask for them. A change reaches the backend
  * first, and then this list and the wallet's balance, so both stay right without a second read; a
  * family's are read again all the same, since other members write there too. Until a year is
- * answered, a trusted device shows its copy. There, what goes into personal wallets is kept by the
+ * answered, the device shows its copy. There, what goes into personal wallets is kept by the
  * `outbox` before it is sent: the lists and the wallets' balances count it from then on.
  */
 export const useTransactionsStore = defineStore('transactions', () => {
@@ -187,23 +187,24 @@ export const useTransactionsStore = defineStore('transactions', () => {
     })
   })
   const queued = computed(() =>
-    queue.value.flatMap((entry) => rowsOf(entry, session.user?.id ?? '')),
+    queue.value.flatMap((entry) => rowsOf(entry, session.user?.id ?? '', outbox.isQuiet(entry))),
   )
   const all = computed(() => [...queued.value, ...stored.value])
   watch(
-    queue,
-    (waiting) => {
+    () => {
       const changes = new Map<string, UnsyncedChange[]>()
-      for (const entry of waiting) {
+      for (const entry of queue.value) {
         const sentAt = entry.attempted ? (entry.attemptedAt ?? 0) : null
+        const quiet = outbox.isQuiet(entry)
         for (const { walletId, type, transfer, amount } of rowsOf(entry, '')) {
           const incoming = transfer ? transfer.direction === 'in' : type === 'income'
-          const change = { id: entry.id, amount: incoming ? amount! : -amount!, sentAt }
+          const change = { id: entry.id, amount: incoming ? amount! : -amount!, sentAt, quiet }
           changes.set(walletId, [...(changes.get(walletId) ?? []), change])
         }
       }
-      wallets.setUnsynced(changes)
+      return changes
     },
+    (changes) => wallets.setUnsynced(changes),
     { immediate: true, flush: 'sync' },
   )
 
@@ -764,19 +765,23 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   async function remove(original: UserTransaction): Promise<void> {
     const waiting = queuedOf(original.id)
-    if (waiting) return outbox.remove(waiting.id)
+    if (waiting && (await outbox.remove(waiting.id)) === 'removed') return
+    // One that was only here when the user saw it is the backend's by now, maybe with another amount
+    // (changed in another tab): the balance takes what was stored, so without that nothing is deleted.
+    const target = original.unsynced ? get(original.id) : original
+    if (!target || target.unsynced) throw new TransactionError('syncing')
     await write(
       [
         {
-          walletId: original.walletId,
-          source: sourceOf(original),
+          walletId: target.walletId,
+          source: sourceOf(target),
           apply: (balance) => {
-            drop(original.id)
+            drop(target.id)
             return balance
           },
         },
       ],
-      () => transactionUseCases.remove(original),
+      () => transactionUseCases.remove(target),
     )
   }
 
@@ -836,16 +841,18 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   async function removeTransfer(original: Transfer): Promise<void> {
     const waiting = queuedOf(original.out.id)
-    if (waiting) return outbox.remove(waiting.id)
+    if (waiting && (await outbox.remove(waiting.id)) === 'removed') return
+    const target = original.out.unsynced ? getTransfer(original.out.id) : original
+    if (!target || target.out.unsynced) throw new TransactionError('syncing')
     const side = (direction: TransferDirection): Side<Record<TransferDirection, number>> => ({
-      walletId: original[direction].walletId,
-      source: sourceOf(original[direction]),
+      walletId: target[direction].walletId,
+      source: sourceOf(target[direction]),
       apply: (balances) => {
-        drop(original[direction].id)
+        drop(target[direction].id)
         return balances[direction]
       },
     })
-    await write([side('out'), side('in')], () => transactionUseCases.removeTransfer(original))
+    await write([side('out'), side('in')], () => transactionUseCases.removeTransfer(target))
   }
 
   /** Changes one that only this device has: unlike a stored one, also its wallets. */

@@ -163,6 +163,18 @@ describe('the details of a transaction', () => {
     expect(button('Edit Transaction')).toBeUndefined()
   })
 
+  it('still let it be deleted with a connection, which may bring the answer', async () => {
+    queue.rows.push(queuedTransaction(queuedExpense('q1'), { attempted: true }))
+    await openDetails('q1')
+    expect(button('Delete')).toBeUndefined()
+
+    reportAnswer()
+    await flushPromises()
+    expect(text()).toContain('the answer is still to come')
+    expect(button('Edit Transaction')).toBeUndefined()
+    expect(button('Delete')).toBeDefined()
+  })
+
   it('say why one could not be synced, and send it again', async () => {
     queue.rows.push(queuedTransaction(queuedExpense('q1'), { state: 'failed', reason: 'tooLarge' }))
     await openDetails('q1')

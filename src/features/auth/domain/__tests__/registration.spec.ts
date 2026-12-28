@@ -18,7 +18,6 @@ function fakeRegistration() {
     prepareKeys: vi.fn<RegistrationRepository['prepareKeys']>(),
     createAccount: vi.fn<RegistrationRepository['createAccount']>(),
     discard: vi.fn<RegistrationRepository['discard']>(),
-    trustDevice: vi.fn<RegistrationRepository['trustDevice']>(),
   }
 }
 
@@ -28,6 +27,8 @@ function fakeSecretKeys() {
     find: vi.fn<SecretKeyRepository['find']>(),
     remember: vi.fn<SecretKeyRepository['remember']>(async () => {}),
     forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
+    offlineUse: vi.fn<SecretKeyRepository['offlineUse']>(() => null),
+    setOfflineUse: vi.fn<SecretKeyRepository['setOfflineUse']>(),
   }
 }
 
@@ -125,18 +126,15 @@ describe('registration use cases', () => {
 
   it('keeps the Secret Key on this device only when asked', async () => {
     const secretKeys = fakeSecretKeys()
-    const registration = fakeRegistration()
-    const finish = finishRegistrationUseCase(secretKeys, registration)
+    const finish = finishRegistrationUseCase(secretKeys)
 
     await finish({ email: 'budi@uangku.id', secretKey: KEY, remember: true })
     expect(secretKeys.remember).toHaveBeenCalledWith('budi@uangku.id', KEY)
     expect(secretKeys.forget).not.toHaveBeenCalled()
-    expect(registration.trustDevice).toHaveBeenLastCalledWith(true)
 
     secretKeys.remember.mockClear()
     await finish({ email: 'budi@uangku.id', secretKey: KEY, remember: false })
     expect(secretKeys.forget).toHaveBeenCalledWith('budi@uangku.id')
-    expect(registration.trustDevice).toHaveBeenLastCalledWith(false)
     expect(secretKeys.remember).not.toHaveBeenCalled()
   })
 })

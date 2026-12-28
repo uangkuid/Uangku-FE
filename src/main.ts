@@ -5,6 +5,8 @@ import { createPinia } from 'pinia'
 
 import App from './app/App.vue'
 import router from './app/router'
+import { watchInstallOffer } from './core/platform/installApp'
+import { offlineModeEnabled } from './core/platform/offlineMode'
 import { registerServiceWorker } from './app/serviceWorker'
 
 const app = createApp(App)
@@ -12,6 +14,8 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
+// Only then is there a card that offers it instead of the browser.
+if (offlineModeEnabled()) watchInstallOffer()
 app.mount('#app')
 
 void registerServiceWorker(() => {

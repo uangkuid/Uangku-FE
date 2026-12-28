@@ -15,7 +15,7 @@ const USER: User = {
   family: null,
 }
 
-function fakes(remembered: string | null = null, trusted = false) {
+function fakes(remembered: string | null = null, offlineUse: boolean | null = null) {
   const auth: AuthRepository = {
     restoreSession: vi.fn<AuthRepository['restoreSession']>(),
     signIn: vi.fn<AuthRepository['signIn']>(async () => USER),
@@ -31,9 +31,11 @@ function fakes(remembered: string | null = null, trusted = false) {
     find: vi.fn<SecretKeyRepository['find']>(async () => remembered),
     remember: vi.fn<SecretKeyRepository['remember']>(async () => {}),
     forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
+    offlineUse: vi.fn<SecretKeyRepository['offlineUse']>(() => offlineUse),
+    setOfflineUse: vi.fn<SecretKeyRepository['setOfflineUse']>(),
   }
   const dropUntrusted = vi.fn<() => Promise<void>>(async () => {})
-  const signIn = signInUseCase(auth, secretKeys, { isTrusted: () => trusted }, { dropUntrusted })
+  const signIn = signInUseCase(auth, secretKeys, { dropUntrusted })
   return { auth, secretKeys, dropUntrusted, signIn }
 }
 
@@ -66,7 +68,7 @@ describe('signInUseCase', () => {
       email: 'budi@uangku.id',
       password: 'pw',
       secretKey: KEY,
-      trusted: true,
+      onlineOnly: false,
     })
     expect(secretKeys.remember).toHaveBeenCalledWith('budi@uangku.id', KEY)
   })
@@ -99,29 +101,6 @@ describe('signInUseCase', () => {
     expect(secretKeys.forget).not.toHaveBeenCalled()
   })
 
-  it.each([
-    [false, false, false],
-    [true, false, true],
-    [false, true, true],
-  ])(
-    'with a remembered key, trusts the device only if it is (%s) or the user says so (%s)',
-    async (already, remember, trusted) => {
-      const { auth, signIn } = fakes(KEY, already)
-
-      await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: null, remember })
-
-      expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ trusted }))
-    },
-  )
-
-  it('stops trusting the device when a key is typed without the tick', async () => {
-    const { auth, signIn } = fakes(KEY, true)
-
-    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: false })
-
-    expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ trusted: false }))
-  })
-
   it('asks for the key again when the saved one can no longer be read', async () => {
     const { auth, signIn } = fakes(null)
 
@@ -129,6 +108,47 @@ describe('signInUseCase', () => {
       signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: null, remember: false }),
     ).rejects.toEqual(new AuthFailure({ kind: 'savedSecretKeyLost' }))
     expect(auth.signIn).not.toHaveBeenCalled()
+  })
+
+  it('unlocks without the server with a saved key only where the user allowed it', async () => {
+    const input = { email: 'budi@uangku.id', password: 'pw', secretKey: null, remember: false }
+    for (const [offlineUse, onlineOnly] of [
+      [null, true],
+      [false, true],
+      [true, false],
+    ] as const) {
+      const { auth, signIn } = fakes(KEY, offlineUse)
+      await signIn(input)
+      expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ onlineOnly }))
+    }
+  })
+
+  it('records the answer about offline use only once the server accepted the sign-in', async () => {
+    const { auth, secretKeys, signIn } = fakes(KEY)
+    const input = {
+      email: 'budi@uangku.id',
+      password: 'pw',
+      secretKey: null,
+      remember: false,
+      offlineUse: true,
+    }
+    vi.mocked(auth.signIn).mockRejectedValueOnce(new AuthFailure({ kind: 'secretKeyNeeded' }))
+
+    await expect(signIn(input)).rejects.toBeInstanceOf(AuthFailure)
+    expect(secretKeys.setOfflineUse).not.toHaveBeenCalled()
+
+    await signIn(input)
+    expect(secretKeys.setOfflineUse).toHaveBeenCalledWith('budi@uangku.id', true)
+  })
+
+  it('leaves the saved key alone when one is typed only for want of a connection', async () => {
+    const { secretKeys, signIn } = fakes(KEY, false)
+
+    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: null })
+
+    expect(secretKeys.remember).not.toHaveBeenCalled()
+    expect(secretKeys.forget).not.toHaveBeenCalled()
+    expect(secretKeys.setOfflineUse).not.toHaveBeenCalled()
   })
 
   it('rejects a malformed key before any request', async () => {

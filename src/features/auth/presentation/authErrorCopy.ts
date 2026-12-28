@@ -25,6 +25,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
         : 'Email, password or Secret Key is incorrect.'
     case 'wrongOffline':
       return 'Password or Secret Key is incorrect. If you changed them on another device, use the old ones or go online first.'
+    case 'secretKeyNeeded':
+      return "We couldn't reach Orata. Enter your Secret Key to unlock without a connection."
     case 'wrongPin':
       if (error.attemptsLeft === null) return "That PIN isn't right. Try again."
       return error.attemptsLeft === 1

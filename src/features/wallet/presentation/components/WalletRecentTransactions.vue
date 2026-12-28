@@ -11,7 +11,7 @@ import { formatShortDate } from '@/core/common/date'
 import { formatSignedRupiah } from '@/core/common/rupiah'
 import UnsyncedTag from '@/features/transaction/presentation/components/UnsyncedTag.vue'
 import type { ScopeStatus } from '@/features/transaction/presentation/stores/transactions'
-import type { TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
+import { tagOf, type TransactionEntry } from '@/features/transaction/presentation/transactionEntry'
 
 const props = defineProps<{
   transactions: TransactionEntry[]
@@ -74,9 +74,9 @@ const rows = computed(() =>
         <template #headline>
           <span class="block truncate max-sm:text-[14px]">{{ transaction.categoryName }}</span>
         </template>
-        <template v-if="transaction.notes || transaction.unsynced" #supporting>
+        <template v-if="transaction.notes || tagOf(transaction)" #supporting>
           {{ transaction.notes }}
-          <UnsyncedTag v-if="transaction.unsynced" :state="transaction.unsynced" />
+          <UnsyncedTag v-if="tagOf(transaction)" :state="tagOf(transaction)!" />
         </template>
         <template #trailing>
           <span class="flex flex-col gap-0.5">

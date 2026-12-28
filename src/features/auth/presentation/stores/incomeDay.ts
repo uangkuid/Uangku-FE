@@ -18,7 +18,7 @@ interface Known {
 /**
  * The day the user's month starts on, for every screen that adds up a month: their income day, and
  * the 1st while none is saved, or it cannot be read. Read once per account. Until there is an answer, a
- * trusted device goes by its copy.
+ * device with one goes by its copy.
  */
 export const useIncomeDayStore = defineStore('incomeDay', () => {
   const session = useSessionStore()

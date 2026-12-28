@@ -45,7 +45,7 @@ const { email, secretKey, remember, offlineMode, held, save, print } = useEmerge
         <div class="flex flex-col">
           <label class="-ml-2.5 flex items-center gap-1 text-body-medium">
             <OraCheckbox v-model="remember" aria-describedby="remember-note" />
-            {{ offlineMode ? 'Trust this device' : 'Remember Secret Key on this device' }}
+            Remember Secret Key on this device
           </label>
           <span id="remember-note" class="pl-7.5 text-body-small text-on-surface-variant">
             Only on a device you own. You'll then unlock with just your password{{

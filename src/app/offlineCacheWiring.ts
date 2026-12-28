@@ -16,7 +16,7 @@ export function wireOfflineCache(): () => void {
   }
   offlineCache.trustedUser = trustedUser
 
-  // Not in the same tick: a sign-in unlocks first, and then says whether the device is trusted.
+  // Not in the same tick: a sign-in unlocks first, and then leaves what unlocks this device.
   const follow = () => {
     const trusted = trustedUser()
     const other = session.user && session.user.id !== trusted

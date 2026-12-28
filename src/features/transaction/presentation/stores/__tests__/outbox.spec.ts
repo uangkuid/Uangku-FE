@@ -13,6 +13,7 @@ import {
 import {
   recordedTransfer,
   type TransactionDraft,
+  type Transfer,
   type TransferDraft,
   type UserTransaction,
 } from '@/features/transaction/domain/model/UserTransaction'
@@ -25,7 +26,8 @@ import type {
 import { WALLETS } from '@/features/wallet/__tests__/fixtures'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 import { unsyncedText } from '../../queuedRows'
-import { RETRY_MS, SEND_WAIT_MS, useOutboxStore } from '../outbox'
+import { tagOf } from '../../transactionEntry'
+import { ANSWER_WAIT_MS, QUIET_MS, RETRY_MS, useOutboxStore } from '../outbox'
 import { useTransactionsStore } from '../transactions'
 
 const envelopes = vi.hoisted(() => ({}) as ReturnType<typeof fakeOwnEnvelopes>)
@@ -46,6 +48,8 @@ vi.mock('@/core/cache/OfflineCache', async () => {
   const { fakeOfflineCache } = await import('@/core/cache/__tests__/fakeOfflineCache')
   return { offlineCache: fakeOfflineCache() }
 })
+const { keepStorage } = vi.hoisted(() => ({ keepStorage: vi.fn<() => Promise<void>>() }))
+vi.mock('@/core/platform/persistentStorage', () => ({ keepStorage }))
 const device = vi.hoisted(() => ({}) as { store: MemoryOutboxStore })
 vi.mock('@/features/transaction/outboxDi', async () => {
   const { MemoryOutboxStore: Store } =
@@ -67,7 +71,8 @@ const uc = vi.hoisted(() => ({
   getTransactions: vi.fn<(from: string, to: string) => Promise<UserTransaction[]>>(),
   record: vi.fn<(draft: TransactionDraft, before?: BeforeSend) => Promise<SavedTransaction>>(),
   recordTransfer: vi.fn<(draft: TransferDraft, before?: BeforeSend) => Promise<SavedTransfer>>(),
-  remove: vi.fn<() => Promise<number>>(),
+  remove: vi.fn<(stored: UserTransaction) => Promise<number>>(),
+  removeTransfer: vi.fn<(stored: Transfer) => Promise<Record<'out' | 'in', number>>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
@@ -264,96 +269,223 @@ describe('what is recorded without a connection', () => {
 })
 
 describe('what is recorded with a connection', () => {
-  it('is kept first, and stored before the form closes', async () => {
-    let kept = false
-    backend.post = async () => {
-      kept = !!row()?.attempted
-      // The form still waits: nothing says "not synced" meanwhile.
-      expect(shown()).toEqual([])
+  /** Holds every request until `answer` is called; what it throws is the backend's answer. */
+  function hold() {
+    let answer!: (error?: Error) => void
+    backend.post = () =>
+      new Promise<void>((resolve, reject) => {
+        answer = (error) => (error ? reject(error) : resolve())
+      })
+    return async (error?: Error) => {
+      answer(error)
+      await flushPromises()
     }
+  }
+
+  it('is recorded as soon as this device has it, and says nothing while it is sent', async () => {
+    const answer = hold()
     const recorded = await useTransactionsStore().record(draft('t1'))
-    expect(kept).toBe(true)
-    expect(recorded.unsynced).toBeUndefined()
+    expect(recorded.unsynced).toBe('sending')
+    expect(backend.stored.size).toBe(0)
+    expect(row()).toBeDefined()
+    expect(shown()).toEqual([['t1', 'sending']])
+    expect(tagOf(useTransactionsStore().find('t1')!)).toBeUndefined()
+    expect([cash(), unsyncedCount()]).toEqual([START - 10_000, 0])
+
+    await flushPromises()
+    expect(row()).toMatchObject({ attempted: true })
+    await answer()
+    expect(shown()).toEqual([['t1', undefined]])
+    expect([cash(), backend.cash]).toEqual([START - 10_000, START - 10_000])
     expect(device.store.rows.size).toBe(0)
   })
 
-  it('goes on in the queue when the answer is slow', async () => {
-    let answer = () => {}
-    backend.post = () => new Promise<void>((resolve) => (answer = resolve))
-    const recording = useTransactionsStore().record(draft('t1'))
+  it('gets its label when the answer takes long, when a try fails, or offline', async () => {
+    const answer = hold()
+    const store = useTransactionsStore()
+    await store.record(draft('t1'))
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
-    expect((await recording).unsynced).toBe('pending')
+    await vi.advanceTimersByTimeAsync(QUIET_MS)
     expect(shown()).toEqual([['t1', 'pending']])
+    expect(unsyncedText(unsynced())).toBe('Includes 1 not synced')
+    await answer()
 
-    answer()
+    backend.post = async () => {
+      throw new ApiError(503, 'Down')
+    }
+    await store.record(draft('t2'))
     await flushPromises()
-    expect(shown()).toEqual([['t1', undefined]])
-    expect(cash()).toBe(START - 10_000)
+    expect(store.get('t2')!.unsynced).toBe('pending')
+
+    hold()
+    await store.record(draft('t3'))
+    expect(store.get('t3')!.unsynced).toBe('sending')
+    reportDevice(false)
+    expect(store.get('t3')!.unsynced).toBe('pending')
   })
 
-  it('leaves nothing here when it is refused at once: the form says why', async () => {
+  it('asks the browser to keep what is still only here after a try', async () => {
+    keepStorage.mockClear()
+    const answer = hold()
+    const store = useTransactionsStore()
+    await store.record(draft('t1'))
+    await flushPromises()
+    await answer()
+    expect(keepStorage).not.toHaveBeenCalled()
+
+    reportDevice(false)
+    await store.record(draft('t2'))
+    await flushPromises()
+    expect(keepStorage).toHaveBeenCalledOnce()
+  })
+
+  it('keeps what the backend refuses for the user', async () => {
     backend.post = async () => {
       throw new ApiError(422, 'No such category')
     }
-    await expect(useTransactionsStore().record(draft('t1'))).rejects.toMatchObject({ status: 422 })
-    expect(device.store.rows.size).toBe(0)
-    expect(shown()).toEqual([])
+    await useTransactionsStore().record(draft('t1'))
+    await flushPromises()
+    expect(shown()).toEqual([['t1', 'failed']])
+    expect(row()).toMatchObject({ state: 'failed', reason: 'refused', attempted: false })
+    expect(useOutboxStore().find('t1')!.content!.draft).toMatchObject({ amount: 10_000 })
     expect(useTransactionsStore().outOfDate).toBe(false)
+  })
+
+  it('sends one after the other, each on the balance the last one left', async () => {
+    const store = useTransactionsStore()
+    const answer = hold()
+    // The balance is from before the first is sent.
+    await vi.advanceTimersByTimeAsync(1_000)
+    await store.record(draft('t1'))
+    await flushPromises()
+    vi.setSystemTime(new Date(2025, 0, 5, 12, 1))
+    await store.record(draft('t2', 5_000))
+    await flushPromises()
+    expect(uc.record).toHaveBeenCalledOnce()
+    expect(cash()).toBe(START - 15_000)
+
+    await answer()
+    expect(uc.record).toHaveBeenCalledTimes(2)
+    await answer()
+    expect([...backend.stored.keys()]).toEqual(['t1', 't2'])
+    expect([cash(), backend.cash]).toEqual([START - 15_000, START - 15_000])
+    expect(device.store.rows.size).toBe(0)
+  })
+
+  describe('and taken back', () => {
+    beforeEach(() => {
+      uc.remove.mockImplementation(async (gone) => {
+        const { id, amount, revision } = gone
+        if (backend.stored.get(id)?.revision !== revision) throw new TransactionError('changed')
+        backend.stored.delete(id)
+        return (backend.cash += amount!)
+      })
+    })
+    const left = () => [backend.stored.size, device.store.rows.size, shown(), cash(), backend.cash]
+    const NOTHING = [0, 0, [], START, START]
+
+    it('before it is sent, never reaches the backend', async () => {
+      let read = () => {}
+      backend.readBalance = () => new Promise<void>((resolve) => (read = resolve))
+      const recorded = await useTransactionsStore().record(draft('t1'))
+      await flushPromises()
+      await useTransactionsStore().remove(recorded)
+      read()
+      await flushPromises()
+      expect(uc.remove).not.toHaveBeenCalled()
+      expect(left()).toEqual(NOTHING)
+    })
+
+    it('while it is sent, waits for the answer and deletes it there', async () => {
+      const answer = hold()
+      const recorded = await useTransactionsStore().record(draft('t1'))
+      await flushPromises()
+      const removing = useTransactionsStore().remove(recorded)
+      await flushPromises()
+      expect(uc.remove).not.toHaveBeenCalled()
+      await answer()
+      await removing
+      expect(uc.remove).toHaveBeenCalledOnce()
+      expect(left()).toEqual(NOTHING)
+    })
+
+    it('after it was sent, deletes it there', async () => {
+      const recorded = await useTransactionsStore().record(draft('t1'))
+      await flushPromises()
+      expect(backend.stored.size).toBe(1)
+      await useTransactionsStore().remove(recorded)
+      expect(left()).toEqual(NOTHING)
+    })
+
+    it('deletes a transfer there too, once that has it', async () => {
+      uc.removeTransfer.mockImplementation(async ({ out }) => {
+        backend.cash += out.amount!
+        return { out: backend.cash, in: 0 }
+      })
+      const store = useTransactionsStore()
+      const recorded = await store.recordTransfer(transferDraft)
+      expect(recorded.out.unsynced).toBe('sending')
+      await store.removeTransfer(recorded)
+      expect(uc.recordTransfer).toHaveBeenCalledOnce()
+      expect(uc.removeTransfer).toHaveBeenCalledOnce()
+      expect(uc.removeTransfer.mock.calls[0]![0].out.unsynced).toBeUndefined()
+      expect(left()).toEqual(NOTHING)
+    })
+
+    it('waits for what was stored when another tab changed and sent it', async () => {
+      uc.removeTransfer.mockClear()
+      reportDevice(false)
+      const store = useTransactionsStore()
+      const recorded = await store.record(draft('t1'))
+      const moved = await store.recordTransfer(transferDraft)
+      device.store.rows.clear()
+      backend.stored.set('t1', { ...userTransaction('t1'), amount: 25_000 })
+
+      await expect(store.remove(recorded)).rejects.toMatchObject({ reason: 'syncing' })
+      await expect(store.removeTransfer(moved)).rejects.toMatchObject({ reason: 'syncing' })
+      expect(uc.remove).not.toHaveBeenCalled()
+      expect(uc.removeTransfer).not.toHaveBeenCalled()
+    })
+
+    it('while it is refused, is dropped here', async () => {
+      const answer = hold()
+      const recorded = await useTransactionsStore().record(draft('t1'))
+      await flushPromises()
+      const removing = useTransactionsStore().remove(recorded)
+      await flushPromises()
+      await answer(new ApiError(422, 'No such category'))
+      await removing
+      expect(uc.remove).not.toHaveBeenCalled()
+      expect(left()).toEqual(NOTHING)
+    })
+
+    it('gives up when the device cannot tell what became of it', async () => {
+      hold()
+      const recorded = await useTransactionsStore().record(draft('t1'))
+      await flushPromises()
+      const list = vi.spyOn(device.store, 'list').mockRejectedValue(new Error('refused'))
+      const removing = useTransactionsStore().remove(recorded)
+      await expect(removing).rejects.toMatchObject({ reason: 'syncing' })
+      list.mockRestore()
+      expect(row()).toBeDefined()
+    })
+
+    it('says so when the answer does not come', async () => {
+      hold()
+      const recorded = await useTransactionsStore().record(draft('t1'))
+      await flushPromises()
+      const failure = useTransactionsStore()
+        .remove(recorded)
+        .catch((error: unknown) => error)
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS)
+      expect(await failure).toMatchObject({ reason: 'syncing' })
+      expect(row()).toBeDefined()
+    })
   })
 })
 
 describe('a device that is slow or refuses', () => {
-  it('does not let the form close as saved while what was refused is deleted', async () => {
-    backend.post = async () => {
-      throw new ApiError(422, 'No such category')
-    }
-    const change = device.store.change.bind(device.store)
-    const slow = vi.spyOn(device.store, 'change').mockImplementation(async (...args) => {
-      const changed = await change(...args)
-      if (row()?.state === 'failed' || !row()) await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
-      return changed
-    })
-    await expect(useTransactionsStore().record(draft('t1'))).rejects.toMatchObject({ status: 422 })
-    slow.mockRestore()
-    expect(device.store.rows.size).toBe(0)
-  })
-
-  it('says why it was refused also when the session ends while it is deleted', async () => {
-    backend.post = async () => {
-      throw new ApiError(422, 'No such category')
-    }
-    const change = device.store.change.bind(device.store)
-    const slow = vi.spyOn(device.store, 'change').mockImplementation(async (...args) => {
-      const changed = await change(...args)
-      if (!row()) useSessionStore().clear()
-      return changed
-    })
-    const adding = useOutboxStore().add({ kind: 'transaction', draft: draft('t1') })
-    await expect(adding).rejects.toMatchObject({ status: 422 })
-    slow.mockRestore()
-    expect(device.store.rows.size).toBe(0)
-  })
-
-  it('keeps what was refused when the session ends before it is deleted', async () => {
-    backend.post = async () => {
-      throw new ApiError(422, 'No such category')
-    }
-    const change = device.store.change.bind(device.store)
-    const slow = vi.spyOn(device.store, 'change').mockImplementation(async (...args) => {
-      const changed = await change(...args)
-      if (row()?.state === 'failed') {
-        useSessionStore().clear()
-        envelopes.state.userId = null
-      }
-      return changed
-    })
-    const adding = useOutboxStore().add({ kind: 'transaction', draft: draft('t1') })
-    expect(await adding).toBe('queued')
-    slow.mockRestore()
-    expect(row()).toMatchObject({ state: 'failed' })
-  })
-
   it('reads the queue again when it could not after sending', async () => {
     const list = device.store.list.bind(device.store)
     let refused = false
@@ -477,9 +609,8 @@ describe('sending the queue', () => {
   it('counts one on its way in a balance from before it', async () => {
     await vi.advanceTimersByTimeAsync(1_000)
     backend.post = () => new Promise(() => {})
-    const recording = useTransactionsStore().record(draft('t1'))
-    await vi.advanceTimersByTimeAsync(SEND_WAIT_MS)
-    await recording
+    await useTransactionsStore().record(draft('t1'))
+    await vi.advanceTimersByTimeAsync(QUIET_MS)
     expect([cash(), unsyncedCount()]).toEqual([START - 10_000, 1])
   })
 

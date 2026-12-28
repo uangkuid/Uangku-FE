@@ -42,7 +42,7 @@ export function queuedTransaction(
 ): QueuedTransaction {
   return {
     id: content?.draft.id ?? 'lost',
-    createdAt: '2025-01-05T05:00:00.000Z',
+    createdAt: new Date().toISOString(),
     state: 'pending',
     reason: null,
     attempted: false,

@@ -4,6 +4,7 @@ import { offlineCache } from '@/core/cache/OfflineCache'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import { ApiError } from '@/core/network/ApiError'
 import { canLockOutbox, withOutboxLock } from '@/core/platform/outboxLock'
+import { keepStorage } from '@/core/platform/persistentStorage'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type {
   QueuedDraft,
@@ -15,8 +16,10 @@ import { TransactionError } from '../../domain/TransactionError'
 import type { BeforeSend } from '../../domain/TransactionRepository'
 import { outboxRepository } from '../../outboxDi'
 
-/** How long the form waits for the backend before it leaves the rest to the queue. */
-export const SEND_WAIT_MS = 5_000
+/** How long a new one goes without a word: most are the backend's by then, and a label would only flash. */
+export const QUIET_MS = 3_000
+/** How long dropping one waits for the answer to what was sent. */
+export const ANSWER_WAIT_MS = 5_000
 /** The wait after a try that got nowhere; it doubles up to the longest one. */
 export const RETRY_MS = 5_000
 const LONGEST_RETRY_MS = 5 * 60_000
@@ -54,9 +57,9 @@ export const useOutboxStore = defineStore('outbox', () => {
 
   /** All of them, the oldest first. */
   const rows = shallowRef<QueuedTransaction[]>([])
-  /** The form is still open for these: they become `entries` only when it stops waiting. */
-  const inForm = reactive(new Set<string>())
-  const entries = computed(() => rows.value.filter(({ id }) => !inForm.has(id)))
+  const entries = computed(() => rows.value)
+  /** Those recorded here a moment ago, which are expected to get through any time now. */
+  const quiet = reactive(new Map<string, ReturnType<typeof setTimeout>>())
   /** `entries` is what the device has: until the first read, and after a failed one, nobody knows. */
   const loaded = ref(false)
   const syncing = ref(false)
@@ -66,16 +69,6 @@ export const useOutboxStore = defineStore('outbox', () => {
   let reads = 0
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   let retryWait = RETRY_MS
-  /** The form is waiting for these. */
-  const waiting = new Map<
-    string,
-    {
-      resolve: (state: 'sent' | 'queued') => void
-      reject: (error: unknown) => void
-      /** Its answer is here: it no longer gives up on its own. */
-      hold: () => void
-    }
-  >()
 
   const userId = computed(() => (session.status === 'unlocked' ? session.user?.id : undefined))
   const failed = computed(() => entries.value.filter(({ state }) => state === 'failed'))
@@ -93,8 +86,7 @@ export const useOutboxStore = defineStore('outbox', () => {
       loaded.value = false
       clearTimeout(retryTimer)
       retryWait = RETRY_MS
-      for (const { resolve } of waiting.values()) resolve('queued')
-      waiting.clear()
+      for (const id of quiet.keys()) speakUp(id)
       if (now) void refresh().then(sync)
       else outboxRepository.forget()
     },
@@ -113,13 +105,31 @@ export const useOutboxStore = defineStore('outbox', () => {
     sender = next
   }
 
-  /** Whether this device may keep what the current user records: they trust it, and tabs can take turns. */
+  /** Whether this device may keep what the current user records: it keeps their data, and tabs can take turns. */
   function canKeep(): boolean {
     return session.status === 'unlocked' && offlineCache.available && canLockOutbox()
   }
 
   function find(id: string) {
     return rows.value.find((entry) => entry.id === id)
+  }
+
+  function keepQuiet(id: string) {
+    speakUp(id)
+    quiet.set(
+      id,
+      setTimeout(() => quiet.delete(id), QUIET_MS),
+    )
+  }
+
+  function speakUp(id: string) {
+    clearTimeout(quiet.get(id))
+    quiet.delete(id)
+  }
+
+  /** Whether the screens need not say yet that the backend lacks it: it is on its way there. */
+  function isQuiet({ id, state }: QueuedTransaction): boolean {
+    return state === 'pending' && copies.reachable && quiet.has(id)
   }
 
   /** Reads the queue again. What is shown stays when that fails. Returns whether it is known now. */
@@ -154,30 +164,20 @@ export const useOutboxStore = defineStore('outbox', () => {
   }
 
   /**
-   * Keeps what the user recorded, then sends it when it can. `queued`: the backend has not confirmed it
-   * yet, which also goes for a slow answer. Rejects when nothing was recorded: this device could not
-   * keep it (`notKept`), or the backend refused it at once.
+   * Keeps what the user recorded, and has it once this is done: it is sent meanwhile, or as soon as it
+   * can be, and what the backend says of it shows on the entry. Rejects (`notKept`) when this device
+   * could not keep it, and nothing was recorded.
    */
-  async function add(content: QueuedDraft): Promise<'sent' | 'queued'> {
-    const { id } = content.draft
-    let timer: ReturnType<typeof setTimeout> | undefined
-    inForm.add(id)
-    try {
-      await outboxRepository.add(content).catch(() => {
-        throw new TransactionError('notKept')
-      })
-      await refresh()
-      if (!copies.reachable) return 'queued'
-      return await new Promise<'sent' | 'queued'>((resolve, reject) => {
-        timer = setTimeout(() => resolve('queued'), SEND_WAIT_MS)
-        waiting.set(id, { resolve, reject, hold: () => clearTimeout(timer) })
-        void sync()
-      })
-    } finally {
-      clearTimeout(timer)
-      waiting.delete(id)
-      inForm.delete(id)
-    }
+  async function add(content: QueuedDraft): Promise<void> {
+    await outboxRepository.add(content).catch(() => {
+      throw new TransactionError('notKept')
+    })
+    keepQuiet(content.draft.id)
+    await refresh()
+    void sync().then(() => {
+      // It is nowhere else for now.
+      if (find(content.draft.id)) void keepStorage()
+    })
   }
 
   /** Changes one that has not been sent. */
@@ -188,11 +188,38 @@ export const useOutboxStore = defineStore('outbox', () => {
     void sync()
   }
 
-  /** Drops one that has not been sent. */
-  async function remove(id: string): Promise<void> {
-    const removed = await outboxRepository.remove(id)
-    await refresh()
-    if (!removed) throw new TransactionError('syncing')
+  /**
+   * Drops one that has not been sent. One that is being sent is waited for, a while: when the backend
+   * takes it, it is `sent`, and to be deleted there.
+   */
+  async function remove(id: string): Promise<'removed' | 'sent'> {
+    for (;;) {
+      const removed = await outboxRepository.remove(id)
+      const known = await refresh()
+      if (removed) return 'removed'
+      if (known && !find(id)) return 'sent'
+      // Without a read there is no telling when to try again.
+      if (!known || !(await answered(id))) throw new TransactionError('syncing')
+    }
+  }
+
+  /** Waits until it is known what became of one that was sent; false when that takes too long. */
+  function answered(id: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const done = (known: boolean) => {
+        clearTimeout(timer)
+        stop()
+        resolve(known)
+      }
+      const timer = setTimeout(() => done(false), ANSWER_WAIT_MS)
+      const isKnown = () => !find(id)?.attempted
+      // After the run that sends it, nothing is on its way that could answer.
+      const stop = watch([rows, syncing], () => {
+        if (isKnown()) done(true)
+        else if (!syncing.value) done(false)
+      })
+      if (isKnown() || !syncing.value) done(isKnown())
+    })
   }
 
   /** Sends failed ones as they are: the one named, or all of them. */
@@ -238,7 +265,6 @@ export const useOutboxStore = defineStore('outbox', () => {
     })().finally(() => {
       running = null
       syncing.value = false
-      for (const { resolve } of waiting.values()) resolve('queued')
     })
     return running
   }
@@ -264,11 +290,10 @@ export const useOutboxStore = defineStore('outbox', () => {
         await refresh()
         if (outcome.state === 'sent') {
           retryWait = RETRY_MS
-          waiting.get(id)?.resolve('sent')
         } else if (outcome.state === 'changed') {
           again = true
         } else if (outcome.state === 'later') {
-          waiting.get(id)?.resolve('queued')
+          speakUp(id)
           wait = Math.max(wait ?? 0, outcome.wait ?? 0)
           if (outcome.stop) break
         }
@@ -315,7 +340,8 @@ export const useOutboxStore = defineStore('outbox', () => {
           return laterOf(unanswered) ?? { state: 'later', stop: false }
         }
       }
-      return refuse(entry.id, error)
+      await outboxRepository.release(entry.id, failureOf(error))
+      return { state: 'failed' }
     }
     // Outside the `try`: the backend has it, so failing here is no refusal. The next try finds it there.
     await outboxRepository.settle(entry.id)
@@ -333,24 +359,6 @@ export const useOutboxStore = defineStore('outbox', () => {
     return { state: 'sent' }
   }
 
-  async function refuse(id: string, error: unknown): Promise<Outcome> {
-    // The form is still open and says why; the draft is there, so nothing is to be kept here.
-    const form = waiting.get(id)
-    // Only this answers it from here on: neither its timeout nor the end of the session may close it as
-    // if this were kept, while it is deleted.
-    form?.hold()
-    waiting.delete(id)
-    let removed = false
-    try {
-      await outboxRepository.release(id, failureOf(error))
-      removed = !!form && (await outboxRepository.remove(id))
-    } finally {
-      if (removed) form?.reject(error)
-      else form?.resolve('queued')
-    }
-    return { state: 'failed' }
-  }
-
   return {
     entries,
     loaded,
@@ -361,6 +369,7 @@ export const useOutboxStore = defineStore('outbox', () => {
     connect,
     canKeep,
     find,
+    isQuiet,
     refresh,
     add,
     edit,

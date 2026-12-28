@@ -57,6 +57,10 @@ export class AuthRepositoryImpl implements AuthRepository {
     try {
       return await this.signInOnline(credentials, kept ? SIGN_IN_PATIENCE_MS : undefined)
     } catch (error) {
+      // As when the server ends the session of a blocked account: it does not open here either.
+      if (kept && error instanceof AuthFailure && error.error.kind === 'accountDisabled') {
+        this.offline.drop(kept.user.id)
+      }
       const unanswered = error instanceof AuthFailure && error.error.kind === 'unreachable'
       const again = unanswered ? vault() : null
       if (!again) throw error
@@ -66,7 +70,8 @@ export class AuthRepositoryImpl implements AuthRepository {
 
   /** `docs/offline-mode-plan.md` §5.2: the same derivation as online, on what the device kept. */
   private async unlockOffline(vault: Vault, credentials: Credentials): Promise<User> {
-    const { email, password, secretKey, trusted } = credentials
+    const { email, password, secretKey, onlineOnly } = credentials
+    if (onlineOnly) throw new AuthFailure({ kind: 'secretKeyNeeded' })
     let unlocked
     try {
       const crypto = uangkuCrypto()
@@ -94,14 +99,12 @@ export class AuthRepositoryImpl implements AuthRepository {
     }
     keyring.set(unlocked, vault.user.id, secretKey)
     useSessionStore().unlock(vault.user)
-    // Trusting it changes nothing: the server was not reached, so the days keep counting.
-    if (!trusted) this.offline.distrust(vault.user)
     return vault.user
   }
 
   /** `docs/api-contract.md` §5.2, inside the auth lock so no refresh runs in between. */
   private signInOnline(
-    { email, password, secretKey, trusted }: Credentials,
+    { email, password, secretKey }: Credentials,
     patience?: number,
   ): Promise<User> {
     return withAuthLock(async () => {
@@ -145,18 +148,14 @@ export class AuthRepositoryImpl implements AuthRepository {
         keyring.set(unlocked, user.id, secretKey)
         session.setAccessToken(login.token)
         session.unlock(user)
-        if (trusted) {
-          this.offline.trust(user, {
-            salt,
-            iterations,
-            publicKey: login.public_key,
-            wrappedPrivateKey: login.wrapped_private_key,
-            signPublicKey: login.sign_public_key,
-            wrappedSignPrivateKey: login.wrapped_sign_private_key,
-          })
-        } else {
-          this.offline.distrust(user)
-        }
+        this.offline.keep(user, {
+          salt,
+          iterations,
+          publicKey: login.public_key,
+          wrappedPrivateKey: login.wrapped_private_key,
+          signPublicKey: login.sign_public_key,
+          wrappedSignPrivateKey: login.wrapped_sign_private_key,
+        })
         broadcastAuth({ type: 'login', userId: user.id })
         return user
       } catch (error) {

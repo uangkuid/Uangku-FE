@@ -2,9 +2,17 @@ import type { UnsyncedCount } from '@/features/wallet/presentation/walletAccount
 import type { QueuedTransaction, QueueFailure } from '../domain/model/QueuedTransaction'
 import { recordedTransfer, type UserTransaction } from '../domain/model/UserTransaction'
 
-/** One in the queue as the lists hold it: a transfer is two. They are only ever in personal wallets. */
-export function rowsOf(entry: QueuedTransaction, recordedBy: string): UserTransaction[] {
-  const { content, createdAt: recordedAt, state: unsynced } = entry
+/**
+ * One in the queue as the lists hold it: a transfer is two. They are only ever in personal wallets.
+ * `quiet` as in the `outbox` store's `isQuiet`.
+ */
+export function rowsOf(
+  entry: QueuedTransaction,
+  recordedBy: string,
+  quiet = false,
+): UserTransaction[] {
+  const { content, createdAt: recordedAt } = entry
+  const unsynced = quiet ? 'sending' : entry.state
   if (!content) return []
   if (content.kind === 'transfer') {
     const sides = recordedTransfer(content.draft, { out: false, in: false }, recordedBy)

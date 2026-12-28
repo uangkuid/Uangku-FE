@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test'
+import process from 'node:process'
+import type { Page, Route } from '@playwright/test'
 import { ACCOUNT, mockBackend, SIGN_UP_CODE, unlock } from './support/mockApi'
 import { expect, test } from './support/test'
 
@@ -81,4 +82,50 @@ test('signing out ends unlocking with the PIN', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('')
   expect(backend.pinDevices.size).toBe(0)
   expect(await page.evaluate(() => localStorage.getItem('uangku.pin-unlock'))).toBeNull()
+})
+
+test.describe('on a device that also unlocks without a connection', () => {
+  // Only the built app has a service worker, and Playwright only emulates offline reloads in Chromium.
+  // eslint-disable-next-line playwright/no-skipped-test
+  test.skip(
+    ({ browserName }) => !process.env.CI || browserName !== 'chromium',
+    'Needs the preview server and Chromium.',
+  )
+  test.use({ serviceWorkers: 'allow' })
+
+  test('takes the password without a connection and the PIN with one', async ({
+    page,
+    context,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('uangku.offline-preview', 'true'))
+    const backend = await signInAndSetPin(page)
+    const unreachable = (route: Route) => route.abort('internetdisconnected')
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+    const pin = page.getByRole('textbox', { name: 'PIN' })
+    const greeting = page.getByRole('heading', { name: /^Good (morning|afternoon|evening)/ })
+
+    // The connection goes while the PIN is asked for: the password still unlocks.
+    await page.reload()
+    await expect(pin).toBeVisible()
+    await page.route('**/api/**', unreachable)
+    await context.setOffline(true)
+    await pin.fill(PIN)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await page.getByRole('button', { name: 'Use password instead' }).click()
+    await unlock(page, { secretKey: false })
+    await expect(greeting).toBeVisible()
+
+    // Opened without one: only the password.
+    await page.reload()
+    await expect(page.getByText('unlock Orata on this device without a connection')).toBeVisible()
+    await expect(pin).toHaveCount(0)
+
+    // Back online the PIN is there without a reload, and unlocks.
+    await page.unroute('**/api/**', unreachable)
+    await context.setOffline(false)
+    await expect(pin).toBeVisible()
+    await pin.fill(PIN)
+    await expect(greeting).toBeVisible()
+    expect(backend.logins).toBe(1)
+  })
 })
