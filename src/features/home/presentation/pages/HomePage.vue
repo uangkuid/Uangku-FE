@@ -122,8 +122,11 @@ const previewed = computed(() =>
 
 <template>
   <OraPageShell>
-    <main class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:pt-3 max-sm:pb-24 sm:px-10">
-      <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:gap-5">
+    <!-- On a phone the recent transactions, last on the screen, fill it down to the navigation. -->
+    <main
+      class="min-w-0 flex-1 px-4 pt-8 pb-14 max-sm:flex max-sm:flex-col max-sm:pt-3 max-sm:pb-0 sm:px-10"
+    >
+      <div class="mx-auto flex max-w-310 flex-col gap-6 max-sm:w-full max-sm:flex-1 max-sm:gap-5">
         <!-- A phone leads with the balance instead, so the greeting is only read out there. -->
         <h1 v-if="isPhone" ref="heading" tabindex="-1" class="sr-only">
           {{ greeting }}, {{ session.user?.name }}
@@ -214,7 +217,7 @@ const previewed = computed(() =>
           />
         </div>
 
-        <div class="flex flex-wrap items-start gap-6">
+        <div class="flex flex-wrap items-start gap-6 max-sm:flex-1 max-sm:items-stretch">
           <RecentTransactions
             class="flex-[2_1_600px]"
             :transactions="recent.entries"
