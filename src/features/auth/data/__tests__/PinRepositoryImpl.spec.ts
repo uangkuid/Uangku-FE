@@ -22,11 +22,11 @@ const refused = (message: string, status = 400): FakeResponse => ({
 })
 const sent: FakeResponse = { body: envelope({ email: USER.email, uuid: 'code-1' }) }
 
-function server(answers: Partial<Record<'init' | 'send' | 'create', FakeResponse>>) {
-  return stubFetch((path) => {
+function server(answers: Partial<Record<'init' | 'send' | 'create' | 'remove', FakeResponse>>) {
+  return stubFetch((path, { method }) => {
     if (path === '/api/auth/pin/init') return answers.init ?? ok
     if (path === '/api/otp/send/pin') return answers.send ?? sent
-    return answers.create ?? ok
+    return (method === 'DELETE' ? answers.remove : answers.create) ?? ok
   })
 }
 
@@ -127,6 +127,64 @@ describe('PinRepositoryImpl', () => {
 
     await expect(pins.enable(NEW_PIN)).rejects.toMatchObject({ error: { kind } })
     expect(useSessionStore().user?.isPinEnabled).toBe(false)
+  })
+
+  describe('turning the PIN off', () => {
+    const REMOVAL = NEW_PIN
+
+    beforeEach(() => {
+      useSessionStore().unlock({ ...USER, isPinEnabled: true })
+    })
+
+    it('sends the PIN with the code and shows it off in the session', async () => {
+      const fetchMock = server({})
+
+      await pins.disable(REMOVAL)
+
+      const [url, init] = fetchMock.mock.calls[0]!
+      expect([url, init!.method]).toEqual(['/api/auth/pin', 'DELETE'])
+      expect(JSON.parse(String(init!.body))).toEqual({
+        pin: '123456',
+        uuid: 'code-1',
+        otp: '654321',
+      })
+      expect(useSessionStore().user?.isPinEnabled).toBe(false)
+      expect(recordContact).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'u1', isPinEnabled: false }),
+      )
+    })
+
+    it('takes a PIN that was off already as turned off', async () => {
+      server({ remove: refused('PIN is already disabled') })
+
+      await pins.disable(REMOVAL)
+
+      expect(useSessionStore().user?.isPinEnabled).toBe(false)
+    })
+
+    it.each([
+      [
+        { reason: 'invalid_pin', attempts_left: 3 },
+        { kind: 'wrongPin', attemptsLeft: 3 },
+      ],
+      [{ reason: 'pin_blocked', attempts_left: 0 }, { kind: 'pinBlocked' }],
+    ])('reads %o and leaves the PIN on', async (data, error) => {
+      server({ remove: { status: 400, body: envelope(data, 400, 'Invalid PIN') } })
+
+      await expect(pins.disable(REMOVAL)).rejects.toMatchObject({ error })
+      expect(useSessionStore().user?.isPinEnabled).toBe(true)
+    })
+
+    it.each([
+      ['Invalid PIN', 'wrongPin'],
+      ['Invalid OTP', 'wrongCode'],
+      ['Too many invalid PIN attempts, please request a new OTP!', 'codeExpired'],
+    ])('reads "%s" as %s', async (message, kind) => {
+      server({ remove: refused(message) })
+
+      await expect(pins.disable(REMOVAL)).rejects.toMatchObject({ error: { kind } })
+      expect(useSessionStore().user?.isPinEnabled).toBe(true)
+    })
   })
 
   it("does not show another account's PIN as this one's", async () => {

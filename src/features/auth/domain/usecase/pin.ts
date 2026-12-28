@@ -1,9 +1,9 @@
 import type { User } from '@/core/model'
-import type { NewPin, PinCode, PinEnableResult } from '../model/Pin'
+import type { NewPin, PinCode, PinEnableResult, PinRemoval } from '../model/Pin'
 import type { PinRepository } from '../PinRepository'
 import type { PinUnlockRepository } from '../PinUnlockRepository'
 
-/** Emails the code that confirms a new PIN. */
+/** Emails the code that confirms turning the PIN on or off. */
 export function requestPinCodeUseCase(pins: PinRepository) {
   return (): Promise<PinCode> => pins.requestCode()
 }
@@ -19,6 +19,15 @@ export function enablePinUseCase(pins: PinRepository, pinUnlock: PinUnlockReposi
       await pinUnlock.enrol(pin.pin).catch(() => undefined)
     }
     return result
+  }
+}
+
+/** Turns the PIN off, and forgets that this device could unlock with it. */
+export function disablePinUseCase(pins: PinRepository, pinUnlock: PinUnlockRepository) {
+  return async (removal: PinRemoval): Promise<void> => {
+    const forget = pinUnlock.prepareForget()
+    await pins.disable(removal)
+    await forget()
   }
 }
 

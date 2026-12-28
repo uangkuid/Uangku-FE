@@ -152,6 +152,17 @@ export class PinUnlockRepositoryImpl implements PinUnlockRepository {
     }
   }
 
+  prepareForget(): () => Promise<void> {
+    const userId = useSessionStore().user?.id
+    const enrolment = this.storage.find()
+    const own = enrolment?.userId === userId ? enrolment : null
+    return async () => {
+      // A device that cannot forget it keeps a seal the server no longer opens.
+      if (own) await this.storage.drop(own.deviceId).catch(() => undefined)
+      safeStorage.remove(PIN_OFFER_STORAGE_KEY)
+    }
+  }
+
   async dropUntrusted(): Promise<void> {
     const enrolment = this.storage.find()
     if (!enrolment || this.secretKeys.has(enrolment.email)) return

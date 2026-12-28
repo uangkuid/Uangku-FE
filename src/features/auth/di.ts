@@ -8,6 +8,7 @@ import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
 import {
   canUnlockWithPinUseCase,
   declinePinUnlockUseCase,
+  disablePinUseCase,
   enablePinUseCase,
   enrolPinUnlockUseCase,
   requestPinCodeUseCase,
@@ -51,6 +52,7 @@ const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
 export const pinUseCases = {
   requestCode: requestPinCodeUseCase(pinRepository),
   enable: enablePinUseCase(pinRepository, pinUnlockRepository),
+  disable: disablePinUseCase(pinRepository, pinUnlockRepository),
   canUnlock: canUnlockWithPinUseCase(pinUnlockRepository),
   unlock: unlockWithPinUseCase(pinUnlockRepository),
   shouldOfferUnlock: shouldOfferPinUnlockUseCase(pinUnlockRepository),

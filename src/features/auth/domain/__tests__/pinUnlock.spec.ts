@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AuthRepository } from '../AuthRepository'
 import type { PinRepository } from '../PinRepository'
 import type { PinUnlockRepository } from '../PinUnlockRepository'
-import { enablePinUseCase, shouldOfferPinUnlockUseCase } from '../usecase/pin'
+import { disablePinUseCase, enablePinUseCase, shouldOfferPinUnlockUseCase } from '../usecase/pin'
 import { signOutUseCase } from '../usecase/session'
 
 const NEW_PIN = { pin: '246810', code: '123456', uuid: 'code-1' }
@@ -43,6 +43,45 @@ describe('enablePinUseCase', () => {
     enrol.mockRejectedValueOnce(new Error('offline'))
 
     await expect(turnOn(NEW_PIN)).resolves.toBe('enabled')
+  })
+})
+
+describe('disablePinUseCase', () => {
+  function turningOff(disable: PinRepository['disable']) {
+    const order: string[] = []
+    const forget = async () => void order.push('forget')
+    const turnOff = disablePinUseCase(
+      {
+        disable: async (removal) => {
+          order.push('disable')
+          await disable(removal)
+        },
+      } as PinRepository,
+      {
+        prepareForget: () => {
+          order.push('prepare')
+          return forget
+        },
+      } as Partial<PinUnlockRepository> as PinUnlockRepository,
+    )
+    return { order, turnOff }
+  }
+
+  it('forgets the device once the PIN is off', async () => {
+    const { order, turnOff } = turningOff(async () => {})
+
+    await turnOff(NEW_PIN)
+
+    expect(order).toEqual(['prepare', 'disable', 'forget'])
+  })
+
+  it('keeps the device when the PIN stays on', async () => {
+    const { order, turnOff } = turningOff(async () => {
+      throw new Error('refused')
+    })
+
+    await expect(turnOff(NEW_PIN)).rejects.toThrow('refused')
+    expect(order).toEqual(['prepare', 'disable'])
   })
 })
 
