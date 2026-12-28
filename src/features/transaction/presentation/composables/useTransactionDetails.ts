@@ -7,6 +7,9 @@ import { useOutboxStore } from '../stores/outbox'
 import { useTransactionsStore } from '../stores/transactions'
 import { transactionErrorCopy } from '../transactionErrorCopy'
 
+const UNANSWERED =
+  "It was sent, and the answer is still to come. You can change it once it's synced."
+
 /**
  * The details a screen opens over one of the user's transactions, from which it can be changed or
  * deleted. `TransactionDetails` draws them.
@@ -41,13 +44,16 @@ export function useTransactionDetails() {
       : 'It’s saved on this device. It syncs when you’re back online.'
   })
 
+  /** It was sent, and no answer came as soon as it should have. */
+  const isUnanswered = computed(() => !!queued.value?.attempted && !outbox.isQuiet(queued.value))
+  /** Why it cannot be changed here, though it can be deleted. */
+  const editLocked = computed(() => (isUnanswered.value ? UNANSWERED : ''))
+
   /** Why it can be neither changed nor deleted here; of a transfer, both sides have to be. */
   const locked = computed(() => {
     if (queued.value) {
-      // Deleting waits for an answer that is due any time now.
-      return queued.value.attempted && !outbox.isQuiet(queued.value)
-        ? "It was sent, and the answer is still to come. You can change it once it's synced."
-        : ''
+      // Deleting waits for the answer, which only comes with a connection.
+      return isUnanswered.value && !copies.reachable && !removing.value ? UNANSWERED : ''
     }
     if (entry.value && !copies.reachable && outbox.canKeep()) {
       return 'Reconnect to change or delete this transaction.'
@@ -106,6 +112,7 @@ export function useTransactionDetails() {
   return reactive({
     entry,
     locked,
+    editLocked,
     syncText,
     removing,
     failure,

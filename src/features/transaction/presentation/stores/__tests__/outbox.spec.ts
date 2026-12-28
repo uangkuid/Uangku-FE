@@ -432,6 +432,21 @@ describe('what is recorded with a connection', () => {
       expect(left()).toEqual(NOTHING)
     })
 
+    it('waits for what was stored when another tab changed and sent it', async () => {
+      uc.removeTransfer.mockClear()
+      reportDevice(false)
+      const store = useTransactionsStore()
+      const recorded = await store.record(draft('t1'))
+      const moved = await store.recordTransfer(transferDraft)
+      device.store.rows.clear()
+      backend.stored.set('t1', { ...userTransaction('t1'), amount: 25_000 })
+
+      await expect(store.remove(recorded)).rejects.toMatchObject({ reason: 'syncing' })
+      await expect(store.removeTransfer(moved)).rejects.toMatchObject({ reason: 'syncing' })
+      expect(uc.remove).not.toHaveBeenCalled()
+      expect(uc.removeTransfer).not.toHaveBeenCalled()
+    })
+
     it('while it is refused, is dropped here', async () => {
       const answer = hold()
       const recorded = await useTransactionsStore().record(draft('t1'))

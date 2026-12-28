@@ -31,6 +31,7 @@ const recordedBy = computed(() => {
       :unverified="details.entry.unverified"
       :recorded-by="recordedBy"
       :locked="details.locked"
+      :edit-locked="details.editLocked"
       :unsynced="tagOf(details.entry)"
       :sync-text="details.syncText"
       :hidden="hidden"

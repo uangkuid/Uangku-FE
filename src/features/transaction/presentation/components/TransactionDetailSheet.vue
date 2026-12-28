@@ -19,6 +19,8 @@ const props = defineProps<{
   unverified?: boolean
   /** Why it cannot be changed although it opened; empty when it can. */
   locked?: string
+  /** Why it can only be deleted for now. */
+  editLocked?: string
   /** Only this device has it (see `UserTransaction`), and what that means for it. */
   unsynced?: 'pending' | 'failed'
   syncText?: string
@@ -230,18 +232,26 @@ const rowClasses =
             </OraButton>
           </div>
         </div>
-        <div v-else class="flex gap-2.5">
-          <OraButton
-            size="m"
-            class="flex-1! bg-error-container! text-on-error-container!"
-            @click="confirmDelete(true)"
+        <template v-else>
+          <p
+            v-if="editLocked"
+            class="rounded-corner-lg bg-surface-container-high px-4 py-3 text-body-medium text-on-surface-variant"
           >
-            Delete
-          </OraButton>
-          <OraButton size="m" class="flex-1!" @click="emit('edit')">
-            {{ kind === 'transfer' ? 'Edit Transfer' : 'Edit Transaction' }}
-          </OraButton>
-        </div>
+            {{ editLocked }}
+          </p>
+          <div class="flex gap-2.5">
+            <OraButton
+              size="m"
+              class="flex-1! bg-error-container! text-on-error-container!"
+              @click="confirmDelete(true)"
+            >
+              Delete
+            </OraButton>
+            <OraButton v-if="!editLocked" size="m" class="flex-1!" @click="emit('edit')">
+              {{ kind === 'transfer' ? 'Edit Transfer' : 'Edit Transaction' }}
+            </OraButton>
+          </div>
+        </template>
       </footer>
     </template>
   </OraModalSheet>

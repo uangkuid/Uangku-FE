@@ -396,6 +396,24 @@ describe('unlocking without the server', () => {
     expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBe(before)
   })
 
+  it('takes the access away when the server says the account is blocked', async () => {
+    keyring.clear()
+    setActivePinia(createPinia())
+    backend({
+      ...online,
+      '/auth/login': { status: 400, body: envelope(null, 400, 'Akun dinonaktifkan') },
+    })
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
+      new AuthFailure({ kind: 'accountDisabled', message: 'Akun dinonaktifkan' }),
+    )
+
+    down()
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
+      new AuthFailure({ kind: 'unreachable' }),
+    )
+    expect(new OfflineVault().access()).toEqual({ state: 'none' })
+  })
+
   it('takes the access away when signing out is answered with 403', async () => {
     backend({ '/auth/logout': { status: 403, body: envelope(null, 403, 'Akun dinonaktifkan') } })
 

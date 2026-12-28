@@ -766,8 +766,10 @@ export const useTransactionsStore = defineStore('transactions', () => {
   async function remove(original: UserTransaction): Promise<void> {
     const waiting = queuedOf(original.id)
     if (waiting && (await outbox.remove(waiting.id)) === 'removed') return
-    // One that was only here when the user saw it is the backend's by now.
-    const target = (original.unsynced && get(original.id)) || original
+    // One that was only here when the user saw it is the backend's by now, maybe with another amount
+    // (changed in another tab): the balance takes what was stored, so without that nothing is deleted.
+    const target = original.unsynced ? get(original.id) : original
+    if (!target || target.unsynced) throw new TransactionError('syncing')
     await write(
       [
         {
@@ -840,7 +842,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
   async function removeTransfer(original: Transfer): Promise<void> {
     const waiting = queuedOf(original.out.id)
     if (waiting && (await outbox.remove(waiting.id)) === 'removed') return
-    const target = (original.out.unsynced && getTransfer(original.out.id)) || original
+    const target = original.out.unsynced ? getTransfer(original.out.id) : original
+    if (!target || target.out.unsynced) throw new TransactionError('syncing')
     const side = (direction: TransferDirection): Side<Record<TransferDirection, number>> => ({
       walletId: target[direction].walletId,
       source: sourceOf(target[direction]),

@@ -57,6 +57,10 @@ export class AuthRepositoryImpl implements AuthRepository {
     try {
       return await this.signInOnline(credentials, kept ? SIGN_IN_PATIENCE_MS : undefined)
     } catch (error) {
+      // As when the server ends the session of a blocked account: it does not open here either.
+      if (kept && error instanceof AuthFailure && error.error.kind === 'accountDisabled') {
+        this.offline.drop(kept.user.id)
+      }
       const unanswered = error instanceof AuthFailure && error.error.kind === 'unreachable'
       const again = unanswered ? vault() : null
       if (!again) throw error

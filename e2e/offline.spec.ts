@@ -169,6 +169,10 @@ test('asks for the Secret Key too without a connection, where it is not remember
   await signIn(page, '/')
   await installed(page)
   await expect(page.getByText('Warteg')).toBeVisible()
+  const year = new Date().getFullYear()
+  await expect
+    .poll(() => savedCopies(page))
+    .toEqual(expect.arrayContaining(['wallets', `transactions:${year}`, 'categories']))
 
   await page.unroute('**/api/**')
   await context.setOffline(true)
