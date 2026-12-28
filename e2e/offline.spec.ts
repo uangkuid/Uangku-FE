@@ -185,6 +185,46 @@ test('asks for the Secret Key too without a connection, where it is not remember
   await expect(page.getByText('Warteg')).toBeVisible()
 })
 
+test('asks once about a Secret Key saved before offline mode, and keeps to the answer', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // eslint-disable-next-line playwright/no-skipped-test
+  test.skip(browserName !== 'chromium', 'Playwright only emulates offline reloads in Chromium.')
+  await mockBackend(page)
+  await page.goto('/design-system')
+  await installed(page)
+  await page.goto('/login')
+  await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await unlock(page, { remember: true })
+  await expect(page.getByText('Warteg')).toBeVisible()
+
+  await page.evaluate(() => localStorage.setItem('uangku.offline-preview', 'true'))
+  await page.reload()
+  const question = page.getByRole('checkbox', { name: 'Also use it without a connection' })
+  await expect(question).not.toBeChecked()
+  await page.getByPlaceholder('Enter your password').fill(ACCOUNT.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Warteg')).toBeVisible()
+  await expect.poll(() => savedCopies(page)).toEqual(expect.arrayContaining(['wallets']))
+
+  await page.reload()
+  await expect(page.getByText('Secret Key saved on this device')).toBeVisible()
+  await expect(question).toBeHidden()
+
+  await page.unroute('**/api/**')
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByText('is only used with a connection')).toBeVisible()
+  await page.getByPlaceholder('Enter your password').fill(ACCOUNT.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Secret key is required')).toBeVisible()
+  await unlock(page)
+  await expect(page.getByTestId('total-balance')).toHaveText('Rp 1.750.000')
+})
+
 test('records without a connection, and saves it once when there is one', async ({
   page,
   context,

@@ -70,7 +70,8 @@ export class AuthRepositoryImpl implements AuthRepository {
 
   /** `docs/offline-mode-plan.md` §5.2: the same derivation as online, on what the device kept. */
   private async unlockOffline(vault: Vault, credentials: Credentials): Promise<User> {
-    const { email, password, secretKey } = credentials
+    const { email, password, secretKey, onlineOnly } = credentials
+    if (onlineOnly) throw new AuthFailure({ kind: 'secretKeyNeeded' })
     let unlocked
     try {
       const crypto = uangkuCrypto()

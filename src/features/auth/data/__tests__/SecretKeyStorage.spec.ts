@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import type { DeviceKeyStore } from '../local/DeviceKeyStore'
 import { SECRET_KEY_STORAGE_KEY, SecretKeyStorage } from '../local/SecretKeyStorage'
 
@@ -41,6 +42,35 @@ describe('SecretKeyStorage', () => {
     const [deviceKey] = keys.values()
     expect(deviceKey!.extractable).toBe(false)
     expect(keys.has(stored().kid)).toBe(true)
+  })
+
+  it('asks about offline use only for a key saved before offline mode', async () => {
+    const storage = new SecretKeyStorage(memoryKeys().store)
+    await storage.remember('budi@uangku.id', KEY)
+    expect(storage.offlineUse('budi@uangku.id')).toBeNull()
+
+    storage.setOfflineUse('ani@uangku.id', true)
+    expect(storage.offlineUse('budi@uangku.id')).toBeNull()
+    storage.setOfflineUse('Budi@uangku.id', false)
+    expect(storage.offlineUse('budi@uangku.id')).toBe(false)
+    await expect(storage.find('budi@uangku.id')).resolves.toBe(KEY)
+
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    await storage.remember('budi@uangku.id', KEY)
+    expect(storage.offlineUse('budi@uangku.id')).toBe(true)
+  })
+
+  it('does not take encrypting an old plain entry for an answer', async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    localStorage.setItem(
+      SECRET_KEY_STORAGE_KEY,
+      JSON.stringify({ email: 'budi@uangku.id', secretKey: KEY }),
+    )
+    const storage = new SecretKeyStorage(memoryKeys().store)
+
+    await expect(storage.find('budi@uangku.id')).resolves.toBe(KEY)
+    expect(stored().v).toBe(1)
+    expect(storage.offlineUse('budi@uangku.id')).toBeNull()
   })
 
   it('finds the key of the same email, whatever its case', async () => {

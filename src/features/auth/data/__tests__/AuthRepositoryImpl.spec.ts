@@ -254,6 +254,22 @@ describe('unlocking without the server', () => {
     expect(useSessionStore()).toMatchObject({ status: 'unlocked', offline: true })
   })
 
+  it('asks for the Secret Key where the saved one is only for signing in online', async () => {
+    const credentials = { ...CREDENTIALS, onlineOnly: true }
+    const needed = new AuthFailure({ kind: 'secretKeyNeeded' })
+    reloadOffline()
+    await expect(new AuthRepositoryImpl().signIn(credentials)).rejects.toEqual(needed)
+    expect(crypto.prepareLogin).not.toHaveBeenCalled()
+
+    // Also when the server stops answering during the sign-in.
+    useSessionStore().reset()
+    await expect(new AuthRepositoryImpl().signIn(credentials)).rejects.toEqual(needed)
+    expect(keyring.session).toBeNull()
+
+    backend(online)
+    await expect(new AuthRepositoryImpl().signIn(credentials)).resolves.toMatchObject({ id: 'u1' })
+  })
+
   it('keeps no password, Secret Key or token', () => {
     const kept = localStorage.getItem(OFFLINE_VAULT_KEY)!
 

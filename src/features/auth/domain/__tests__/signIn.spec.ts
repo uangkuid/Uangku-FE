@@ -15,7 +15,7 @@ const USER: User = {
   family: null,
 }
 
-function fakes(remembered: string | null = null) {
+function fakes(remembered: string | null = null, offlineUse: boolean | null = null) {
   const auth: AuthRepository = {
     restoreSession: vi.fn<AuthRepository['restoreSession']>(),
     signIn: vi.fn<AuthRepository['signIn']>(async () => USER),
@@ -31,6 +31,8 @@ function fakes(remembered: string | null = null) {
     find: vi.fn<SecretKeyRepository['find']>(async () => remembered),
     remember: vi.fn<SecretKeyRepository['remember']>(async () => {}),
     forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
+    offlineUse: vi.fn<SecretKeyRepository['offlineUse']>(() => offlineUse),
+    setOfflineUse: vi.fn<SecretKeyRepository['setOfflineUse']>(),
   }
   const dropUntrusted = vi.fn<() => Promise<void>>(async () => {})
   const signIn = signInUseCase(auth, secretKeys, { dropUntrusted })
@@ -66,6 +68,7 @@ describe('signInUseCase', () => {
       email: 'budi@uangku.id',
       password: 'pw',
       secretKey: KEY,
+      onlineOnly: false,
     })
     expect(secretKeys.remember).toHaveBeenCalledWith('budi@uangku.id', KEY)
   })
@@ -105,6 +108,47 @@ describe('signInUseCase', () => {
       signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: null, remember: false }),
     ).rejects.toEqual(new AuthFailure({ kind: 'savedSecretKeyLost' }))
     expect(auth.signIn).not.toHaveBeenCalled()
+  })
+
+  it('unlocks without the server with a saved key only where the user allowed it', async () => {
+    const input = { email: 'budi@uangku.id', password: 'pw', secretKey: null, remember: false }
+    for (const [offlineUse, onlineOnly] of [
+      [null, true],
+      [false, true],
+      [true, false],
+    ] as const) {
+      const { auth, signIn } = fakes(KEY, offlineUse)
+      await signIn(input)
+      expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ onlineOnly }))
+    }
+  })
+
+  it('records the answer about offline use only once the server accepted the sign-in', async () => {
+    const { auth, secretKeys, signIn } = fakes(KEY)
+    const input = {
+      email: 'budi@uangku.id',
+      password: 'pw',
+      secretKey: null,
+      remember: false,
+      offlineUse: true,
+    }
+    vi.mocked(auth.signIn).mockRejectedValueOnce(new AuthFailure({ kind: 'secretKeyNeeded' }))
+
+    await expect(signIn(input)).rejects.toBeInstanceOf(AuthFailure)
+    expect(secretKeys.setOfflineUse).not.toHaveBeenCalled()
+
+    await signIn(input)
+    expect(secretKeys.setOfflineUse).toHaveBeenCalledWith('budi@uangku.id', true)
+  })
+
+  it('leaves the saved key alone when one is typed only for want of a connection', async () => {
+    const { secretKeys, signIn } = fakes(KEY, false)
+
+    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: null })
+
+    expect(secretKeys.remember).not.toHaveBeenCalled()
+    expect(secretKeys.forget).not.toHaveBeenCalled()
+    expect(secretKeys.setOfflineUse).not.toHaveBeenCalled()
   })
 
   it('rejects a malformed key before any request', async () => {

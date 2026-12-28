@@ -448,7 +448,11 @@ dengan mobile.
   sesi, dan dihapus saat sign out, saat server mengakhiri sesi, atau saat login ditolak karena akun diblokir.
   Unlock-nya meminta password dan Secret Key; Secret Key hanya tidak ditanya kalau diingat di perangkat. Di sana
   tebakan password tidak lagi dibatasi server, sehingga mengingatnya harus dipilih user: dalam mode offline
-  checkbox-nya tidak dicentang dari awal, juga di Emergency Kit.
+  checkbox-nya tidak dicentang dari awal, juga di Emergency Kit. Secret Key yang disimpan sebelum mode offline
+  ada tidak otomatis dipakai untuk ini: login berikutnya dengan password bertanya satu kali ("Also use it without
+  a connection", tidak dicentang), dan jawabannya disimpan di entri Secret Key (`offline: true | false`; tidak ada
+  berarti belum ditanya) hanya setelah server menerima login itu. Selama belum ditanya atau tidak diizinkan,
+  unlock offline meminta Secret Key diketik, tanpa mengubah yang tersimpan.
 
 - Panggil `destroy()` pada `UnlockedSession`, `LoginPreparation`, dan `CacheKey` saat logout, ganti
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.

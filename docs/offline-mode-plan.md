@@ -237,8 +237,9 @@ Catatan hasil (selesai):
   muat ulang.
 - Vault ada di `localStorage` `uangku.offline-vault` (`OfflineVault`), satu akun per browser seperti Secret
   Key. Foto profil tidak ikut disimpan karena URL-nya hanya berlaku sehari.
-- Secret Key yang sudah tersimpan sebelum ada offline **tidak** otomatis mengaktifkannya: login menampilkan
-  "Trust this device" sampai dicentang.
+- Secret Key yang sudah tersimpan sebelum ada offline **tidak** otomatis dipakai untuk unlock offline: login
+  berikutnya bertanya satu kali (keputusan 28 Des 2026). Kalau tidak diizinkan, unlock offline tetap bisa, tetapi
+  Secret Key harus diketik.
 - **Sesi yang diakhiri server (401 atau diblokir) menghapus isi vault**, lebih ketat dari §5.6. Perangkat yang
   sesinya dicabut dari HP jadi tidak bisa dibuka lagi secara offline. Sign out juga menghapusnya; status
   "dipercaya" tetap ada, sehingga login online berikutnya mengisinya lagi.

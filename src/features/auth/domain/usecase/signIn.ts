@@ -9,8 +9,13 @@ export interface SignInInput {
   password: string
   /** The key the user typed, or null to use the one remembered on this device. */
   secretKey: string | null
-  /** Keep a typed key on this device. Without one, it changes nothing. */
-  remember: boolean
+  /**
+   * Keep a typed key on this device, or forget the one it has. Null leaves that as it is. Without a
+   * typed key, it changes nothing.
+   */
+  remember: boolean | null
+  /** The answer to whether the saved key may unlock without a connection, when that was asked. */
+  offlineUse?: boolean | null
 }
 
 /**
@@ -23,16 +28,26 @@ export function signInUseCase(
   secretKeys: SecretKeyRepository,
   pinUnlock: Pick<PinUnlockRepository, 'dropUntrusted'>,
 ) {
-  return async ({ email, password, secretKey, remember }: SignInInput): Promise<User> => {
+  return async ({
+    email,
+    password,
+    secretKey,
+    remember,
+    offlineUse = null,
+  }: SignInInput): Promise<User> => {
     const address = email.trim()
     const saved = secretKey === null ? await secretKeys.find(address) : null
     if (secretKey === null && saved === null) throw new AuthFailure({ kind: 'savedSecretKeyLost' })
     const key = normalizeSecretKey(secretKey ?? saved ?? '')
     if (!isSecretKey(key)) throw new AuthFailure({ kind: 'invalidSecretKey' })
 
-    const user = await auth.signIn({ email: address, password, secretKey: key })
+    const onlineOnly = secretKey === null && secretKeys.offlineUse(address) !== true
+    const user = await auth.signIn({ email: address, password, secretKey: key, onlineOnly })
 
-    if (secretKey !== null) {
+    if (secretKey === null) {
+      // Only an answer given with the server's sign-in counts: whoever holds the device could tick it.
+      if (onlineOnly && offlineUse !== null) secretKeys.setOfflineUse(address, offlineUse)
+    } else if (remember !== null) {
       if (remember) await secretKeys.remember(address, key)
       else await secretKeys.forget(address)
       await pinUnlock.dropUntrusted()

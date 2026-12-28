@@ -1,3 +1,4 @@
+import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { safeStorage } from '@/core/platform/safeStorage'
 import type { SecretKeyRepository } from '../../domain/AuthRepository'
 import { normalizeEmail } from '../../domain/secretKey'
@@ -23,6 +24,8 @@ export const SECRET_KEY_STORAGE_KEY = 'uangku.device-secret-key'
 interface Entry extends DeviceSealed {
   v: 1
   email: string
+  /** `SecretKeyRepository.offlineUse`; missing when it was never asked. */
+  offline?: boolean
 }
 
 /** What the first version stored: the key as text. Read once, then encrypted. */
@@ -43,7 +46,7 @@ export class SecretKeyStorage implements SecretKeyRepository {
     if (!entry || entry.email !== normalizeEmail(email)) return null
 
     if ('secretKey' in entry) {
-      await this.remember(entry.email, entry.secretKey)
+      await this.keep(entry.email, entry.secretKey)
       return entry.secretKey
     }
 
@@ -57,12 +60,29 @@ export class SecretKeyStorage implements SecretKeyRepository {
   }
 
   /** Best effort: when this browser can't keep a device key, nothing is stored, never plain text. */
-  async remember(email: string, secretKey: string): Promise<void> {
+  remember(email: string, secretKey: string): Promise<void> {
+    // In offline mode the checkbox says what a remembered key does, so ticking it is the answer.
+    return this.keep(email, secretKey, offlineModeEnabled() ? true : undefined)
+  }
+
+  offlineUse(email: string): boolean | null {
+    const entry = this.read()
+    if (!entry || entry.email !== normalizeEmail(email) || !('kid' in entry)) return null
+    return typeof entry.offline === 'boolean' ? entry.offline : null
+  }
+
+  setOfflineUse(email: string, allowed: boolean): void {
+    const entry = this.read()
+    if (!entry || entry.email !== normalizeEmail(email) || !('kid' in entry)) return
+    safeStorage.set(SECRET_KEY_STORAGE_KEY, JSON.stringify({ ...entry, offline: allowed }))
+  }
+
+  private async keep(email: string, secretKey: string, offline?: boolean): Promise<void> {
     const address = normalizeEmail(email)
     const previous = this.read()
     try {
       const sealed = await sealOnDevice(this.keys, secretKey, address)
-      const entry: Entry = { v: 1, email: address, ...sealed }
+      const entry: Entry = { v: 1, email: address, ...sealed, offline }
       safeStorage.set(SECRET_KEY_STORAGE_KEY, JSON.stringify(entry))
       if (this.read()?.email !== address) await this.keys.delete(sealed.kid)
     } catch {

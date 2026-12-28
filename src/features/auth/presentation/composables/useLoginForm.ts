@@ -34,6 +34,10 @@ export function useLoginForm() {
   // Typing another key where one is saved replaces it, unless the user says otherwise.
   const remember = ref(isRemembered())
   const useAnotherKey = ref(false)
+  /** The saved key may not unlock without the server, which is not there: it has to be typed. */
+  const needsKey = ref(false)
+  /** The answer to `asksOfflineUse`. */
+  const offlineUse = ref(false)
   const showPassword = ref(false)
   const triedContinue = ref(false)
   const triedSignIn = ref(false)
@@ -52,7 +56,16 @@ export function useLoginForm() {
   const hasRememberedKey = computed(
     () => step.value === 'unlock' && authUseCases.hasRememberedSecretKey(email.value),
   )
-  const usesRememberedKey = computed(() => hasRememberedKey.value && !useAnotherKey.value)
+  const usesRememberedKey = computed(
+    () => hasRememberedKey.value && !useAnotherKey.value && !needsKey.value,
+  )
+  /** Asked once, of a key saved before it could unlock without a connection. */
+  const asksOfflineUse = computed(
+    () =>
+      offlineModeEnabled() &&
+      usesRememberedKey.value &&
+      authUseCases.savedKeyOfflineUse(email.value) === null,
+  )
 
   function isRemembered() {
     return email.value !== '' && authUseCases.hasRememberedSecretKey(email.value)
@@ -86,6 +99,18 @@ export function useLoginForm() {
     failure.value = ''
   })
 
+  // Once the server answers the saved key will do again, unless one is already being typed.
+  watch(
+    isOffline,
+    (offline) => {
+      if (offline) {
+        needsKey.value =
+          hasRememberedKey.value && authUseCases.savedKeyOfflineUse(email.value) !== true
+      } else if (!secretKey.value) needsKey.value = false
+    },
+    { immediate: true },
+  )
+
   // The PIN needs the server, so a page opened without a connection asks for the password. Once the
   // server answers the PIN is there again, but never in place of what is already being typed.
   watch([isOffline, () => session.user], () => {
@@ -118,6 +143,8 @@ export function useLoginForm() {
     secretKey.value = ''
     remember.value = false
     useAnotherKey.value = false
+    needsKey.value = false
+    offlineUse.value = false
     showPassword.value = false
     triedSignIn.value = false
     failure.value = ''
@@ -182,7 +209,9 @@ export function useLoginForm() {
         email: email.value,
         password: password.value,
         secretKey: usesRememberedKey.value ? null : secretKey.value,
-        remember: remember.value,
+        // A key typed only for want of a connection says nothing about the saved one.
+        remember: needsKey.value ? null : remember.value,
+        offlineUse: asksOfflineUse.value ? offlineUse.value : null,
       })
       await goOn()
       if (pinUseCases.shouldOfferUnlock()) pinOffer.open()
@@ -191,6 +220,10 @@ export function useLoginForm() {
       // The saved key is gone (and forgotten): ask for it, keeping the message on screen.
       if (error instanceof AuthFailure && error.error.kind === 'savedSecretKeyLost') {
         useAnotherKey.value = true
+        triedSignIn.value = false
+      }
+      if (error instanceof AuthFailure && error.error.kind === 'secretKeyNeeded') {
+        needsKey.value = true
         triedSignIn.value = false
       }
     } finally {
@@ -210,6 +243,9 @@ export function useLoginForm() {
     secretKey,
     remember,
     useAnotherKey,
+    needsKey,
+    asksOfflineUse,
+    offlineUse,
     showPassword,
     busy,
     pin,

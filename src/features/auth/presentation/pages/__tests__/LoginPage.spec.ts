@@ -24,6 +24,7 @@ const useCases = vi.hoisted(() => ({
   signIn: vi.fn<(input: unknown) => Promise<unknown>>(async () => ({})),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
+  savedKeyOfflineUse: vi.fn<(email: string) => boolean | null>(() => true),
 }))
 const pinUseCases = vi.hoisted(() => ({
   canUnlock: vi.fn<() => boolean>(() => false),
@@ -39,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks()
   useCases.hasRememberedSecretKey.mockReturnValue(false)
+  useCases.savedKeyOfflineUse.mockReturnValue(true)
   pinUseCases.canUnlock.mockReturnValue(false)
   pinUseCases.shouldOfferUnlock.mockReturnValue(false)
   localStorage.clear()
@@ -116,6 +118,7 @@ describe('LoginPage', () => {
       password: 'example-password',
       secretKey: KEY,
       remember: true,
+      offlineUse: null,
     })
     expect(replace).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
   })
@@ -221,6 +224,48 @@ describe('LoginPage', () => {
     await another.trigger('click')
 
     expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true)
+  })
+
+  it('asks once whether a key saved before offline mode may unlock without a connection', async () => {
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    useCases.savedKeyOfflineUse.mockReturnValue(null)
+    expect((await goToUnlockStep()).text()).not.toContain('Also use it without a connection')
+
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    const wrapper = await goToUnlockStep()
+    expect(wrapper.text()).toContain('Also use it without a connection')
+    const box = wrapper.get<HTMLInputElement>('input[type="checkbox"]')
+    expect(box.element.checked).toBe(false)
+    await signIn(wrapper, '')
+    expect(useCases.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secretKey: null, offlineUse: false }),
+    )
+
+    await box.setValue(true)
+    await signIn(wrapper, '')
+    expect(useCases.signIn).toHaveBeenLastCalledWith(expect.objectContaining({ offlineUse: true }))
+
+    useCases.savedKeyOfflineUse.mockReturnValue(false)
+    const answered = await goToUnlockStep()
+    expect(answered.text()).not.toContain('Also use it without a connection')
+    await signIn(answered, '')
+    expect(useCases.signIn).toHaveBeenLastCalledWith(expect.objectContaining({ offlineUse: null }))
+  })
+
+  it('has the key typed without a connection when the saved one may not be used', async () => {
+    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    useCases.savedKeyOfflineUse.mockReturnValue(null)
+    useCases.signIn.mockRejectedValueOnce(new AuthFailure({ kind: 'secretKeyNeeded' }))
+    const wrapper = await goToUnlockStep()
+    await signIn(wrapper, '')
+
+    expect(wrapper.text()).toContain('Enter your Secret Key to unlock without a connection')
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    await signIn(wrapper)
+    expect(useCases.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secretKey: KEY, remember: null, offlineUse: null }),
+    )
   })
 
   it('says when it unlocks without a connection', () => {

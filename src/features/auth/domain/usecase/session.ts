@@ -55,6 +55,11 @@ export function hasRememberedSecretKeyUseCase(secretKeys: SecretKeyRepository) {
   return (email: string): boolean => secretKeys.has(email.trim())
 }
 
+/** Whether the saved Secret Key may unlock without the server; null when that was never asked. */
+export function savedKeyOfflineUseUseCase(secretKeys: SecretKeyRepository) {
+  return (email: string): boolean | null => secretKeys.offlineUse(email.trim())
+}
+
 /** Whether this device can unlock without the server, and for whom. */
 export function offlineAccessUseCase(offline: OfflineAccessRepository) {
   return (): OfflineAccess => offline.access()

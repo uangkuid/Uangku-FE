@@ -27,6 +27,8 @@ function fakeSecretKeys() {
     find: vi.fn<SecretKeyRepository['find']>(),
     remember: vi.fn<SecretKeyRepository['remember']>(async () => {}),
     forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
+    offlineUse: vi.fn<SecretKeyRepository['offlineUse']>(() => null),
+    setOfflineUse: vi.fn<SecretKeyRepository['setOfflineUse']>(),
   }
 }
 
