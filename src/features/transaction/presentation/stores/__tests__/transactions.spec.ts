@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ApiError } from '@/core/network/ApiError'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { user } from '@/features/category/__tests__/fixtures'
 import { transfer, userTransaction } from '@/features/transaction/__tests__/fixtures'
@@ -36,7 +37,11 @@ const uc = vi.hoisted(() => ({
   removeTransfer: vi.fn<() => Promise<{ out: number; in: number }>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
-vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
+const renameSubCategory = vi.hoisted(() => vi.fn<() => Promise<object>>())
+const getSubCategories = vi.hoisted(() => vi.fn<() => Promise<object[]>>())
+vi.mock('@/features/category/di', () => ({
+  categoryUseCases: { renameSubCategory, getSubCategories },
+}))
 const readBalance = vi.hoisted(() => vi.fn<(id: string) => Promise<number>>())
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: {
@@ -121,6 +126,39 @@ describe('transactions store', () => {
     await store.load([2024])
     expect(uc.getTransactions).toHaveBeenCalledTimes(1)
     expect(store.statusOf([2024, 2025])).toBe('ready')
+  })
+
+  it('lists a renamed subcategory by its new name', async () => {
+    const coffee = { id: 's1', name: 'Coffee' }
+    uc.getTransactions.mockResolvedValue([userTransaction('t1', { subCategory: coffee })])
+    const store = useTransactionsStore()
+    await store.load([2025])
+
+    renameSubCategory.mockResolvedValue({ id: 's1', name: 'Beans' })
+    await useCategoriesStore().renameSubCategory(
+      { ...coffee, categoryId: 'expense-food', familyId: null },
+      'Beans',
+    )
+
+    expect(store.find('t1')?.subCategoryName).toBe('Beans')
+  })
+
+  it('names a subcategory by its new name in what is answered after the rename', async () => {
+    const coffee = { id: 's1', name: 'Coffee' }
+    const known = { ...coffee, categoryId: 'expense-food', familyId: null }
+    getSubCategories.mockResolvedValue([{ ...known, name: 'Beans' }])
+    await useCategoriesStore().loadSubCategories('expense-food')
+    const store = useTransactionsStore()
+    await store.load([2025])
+    // Sent with the old name, before the rename.
+    uc.record.mockResolvedValue({
+      transaction: userTransaction('t3', { categoryId: 'expense-food', subCategory: coffee }),
+      balance: 0,
+    })
+
+    await store.record({ walletId: 'w-cash' } as TransactionDraft)
+
+    expect(store.find('t3')?.subCategoryName).toBe('Beans')
   })
 
   it('tries again after an error', async () => {

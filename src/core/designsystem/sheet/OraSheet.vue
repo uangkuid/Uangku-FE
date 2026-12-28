@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { inject, provide } from 'vue'
 import { useDragToClose } from '../shared/useDragToClose'
+import { SHEET_LEVEL, sheetTop } from './sheetLevel'
 
-defineProps<{
+const props = defineProps<{
   /** Id of the heading, which names the dialog. */
   titleId: string
   title: string
@@ -9,7 +11,15 @@ defineProps<{
   overline: string
   /** Another sheet is stacked on top: this one dims and stops reacting. */
   covered?: boolean
+  /**
+   * How many sheets are under this one, which lowers a phone's bottom sheet so that the one under it
+   * shows. A sheet rendered inside another one knows it by itself.
+   */
+  level?: number
 }>()
+
+const level = props.level ?? inject(SHEET_LEVEL, 0)
+provide(SHEET_LEVEL, level + 1)
 
 const emit = defineEmits<{
   /** The dimmed sheet was clicked. */
@@ -25,7 +35,8 @@ const { dragging, style, handlers, reset } = useDragToClose(() => {
 </script>
 
 <!--
-  M3 modal side sheet, detached from the window edges; on a phone, a bottom sheet with a drag handle.
+  M3 modal side sheet, detached from the window edges; on a phone, a bottom sheet with a drag handle
+  that takes the whole height, however little it holds.
   The caller sizes the side sheet, draws the scrim and moves it in and out: along `sm:translate-x-*`
   and, on a phone, `max-sm:translate-y-*`, with `transform` in the same transition for the drag.
   Slots: `action` (header), `title-end`, default (scrolls) and `footer`.
@@ -35,8 +46,8 @@ const { dragging, style, handlers, reset } = useDragToClose(() => {
     role="dialog"
     aria-modal="true"
     :aria-labelledby="titleId"
-    class="absolute flex flex-col overflow-hidden bg-surface-container-low shadow-elevation-3 max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[calc(100%-48px)] max-sm:w-full max-sm:rounded-t-corner-xl sm:top-4 sm:right-4 sm:bottom-4 sm:rounded-corner-xl-inc"
-    :style="style"
+    class="absolute flex flex-col overflow-hidden bg-surface-container-low shadow-elevation-3 max-sm:inset-x-0 max-sm:bottom-0 max-sm:h-[calc(100%-var(--sheet-top))] max-sm:w-full max-sm:rounded-t-corner-xl sm:top-4 sm:right-4 sm:bottom-4 sm:rounded-corner-xl-inc"
+    :style="[style, { '--sheet-top': sheetTop(level) }]"
     :class="dragging && 'transition-none!'"
   >
     <div class="flex min-h-0 flex-1 flex-col" :inert="covered || undefined">
@@ -45,6 +56,7 @@ const { dragging, style, handlers, reset } = useDragToClose(() => {
         aria-hidden="true"
         data-testid="sheet-handle"
         class="flex h-8 flex-none cursor-grab touch-none items-start justify-center pt-2.5 active:cursor-grabbing sm:hidden"
+        :class="covered && 'opacity-0'"
         v-on="handlers"
       >
         <span class="h-1 w-9 rounded-full bg-on-surface-variant/40"></span>

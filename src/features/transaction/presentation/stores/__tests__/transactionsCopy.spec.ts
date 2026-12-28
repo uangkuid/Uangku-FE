@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { FakeOfflineCache } from '@/core/cache/__tests__/fakeOfflineCache'
 import { offlineCache } from '@/core/cache/OfflineCache'
 import { useSavedCopiesStore } from '@/core/cache/savedCopies'
+import { useCategoriesStore } from '@/features/category/presentation/stores/categories'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { user } from '@/features/category/__tests__/fixtures'
 import { userTransaction } from '@/features/transaction/__tests__/fixtures'
@@ -24,7 +25,8 @@ const uc = vi.hoisted(() => ({
   update: vi.fn<() => Promise<SavedTransaction>>(),
 }))
 vi.mock('@/features/transaction/di', () => ({ transactionUseCases: uc }))
-vi.mock('@/features/category/di', () => ({ categoryUseCases: {} }))
+const renameSubCategory = vi.hoisted(() => vi.fn<() => Promise<object>>())
+vi.mock('@/features/category/di', () => ({ categoryUseCases: { renameSubCategory } }))
 vi.mock('@/features/wallet/di', () => ({
   walletUseCases: {
     getWallets: async () => WALLETS.filter((wallet) => !wallet.family),
@@ -98,6 +100,32 @@ describe('the transactions on this device', () => {
     await store.load(['all'])
     expect(ids()).toEqual(['t2'])
     expect(useSavedCopiesStore().since).toBeNull()
+  })
+
+  it('take only the new name of a renamed subcategory, keeping what another tab added', async () => {
+    const coffee = { id: 's1', name: 'Coffee' }
+    const row = userTransaction('t1', { subCategory: coffee })
+    uc.getTransactions.mockResolvedValue([row])
+    await useTransactionsStore().load([2025])
+    const copy = cache.copies.get('transactions:2025')!
+    // Another tab read since, and found one more.
+    cache.copies.set('transactions:2025', {
+      value: [row, userTransaction('t9')],
+      savedAt: copy.savedAt + 1,
+    })
+
+    renameSubCategory.mockResolvedValue({ id: 's1', name: 'Beans' })
+    await useCategoriesStore().renameSubCategory(
+      { ...coffee, categoryId: 'expense-food', familyId: null },
+      'Beans',
+    )
+    await flushPromises()
+
+    const after = cache.copies.get('transactions:2025')!
+    const rows = after.value as UserTransaction[]
+    expect(rows.map(({ id }) => id)).toEqual(['t1', 't9'])
+    expect(rows[0]!.subCategory?.name).toBe('Beans')
+    expect(after.savedAt).toBe(copy.savedAt + 1)
   })
 
   it('follow a change that went through, and not one in doubt', async () => {

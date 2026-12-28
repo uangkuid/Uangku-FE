@@ -13,4 +13,14 @@ export const categoryApi = {
     const id = encodeURIComponent(categoryId)
     return apiRequest<SubCategoryDto[]>(`/categories/${id}?page=${page}`)
   },
+
+  createSubCategory(categoryId: string, name: string) {
+    const id = encodeURIComponent(categoryId)
+    return apiRequest<SubCategoryDto>(`/categories/${id}`, { method: 'POST', body: { name } })
+  },
+
+  renameSubCategory(categoryId: string, subCategoryId: string, name: string) {
+    const path = `${encodeURIComponent(categoryId)}/${encodeURIComponent(subCategoryId)}`
+    return apiRequest<SubCategoryDto>(`/categories/${path}`, { method: 'PUT', body: { name } })
+  },
 }

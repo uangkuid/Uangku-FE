@@ -14,4 +14,15 @@ export class CategoryRepositoryImpl implements CategoryRepository {
     const dtos = await fetchAllPages((page) => categoryApi.subCategories(categoryId, page))
     return dtos.map((dto) => toSubCategory(dto, categoryId))
   }
+
+  async createSubCategory(categoryId: string, name: string): Promise<SubCategory> {
+    const { data } = await categoryApi.createSubCategory(categoryId, name)
+    return toSubCategory(data, categoryId)
+  }
+
+  async renameSubCategory(subCategory: SubCategory, name: string): Promise<SubCategory> {
+    const { categoryId, id } = subCategory
+    const { data } = await categoryApi.renameSubCategory(categoryId, id, name)
+    return toSubCategory(data, categoryId)
+  }
 }

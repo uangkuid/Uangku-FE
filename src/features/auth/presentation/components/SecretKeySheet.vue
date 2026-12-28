@@ -61,7 +61,7 @@ async function download() {
   tab was unlocked with: it is in memory only, whether or not the device remembers it.
 -->
 <template>
-  <OraModalSheet title="Secret Key" overline="My Account" tall @close="emit('close')">
+  <OraModalSheet title="Secret Key" overline="My Account" @close="emit('close')">
     <div class="flex flex-col gap-5 px-7 pt-2 pb-6">
       <p class="text-body-large text-on-surface-variant">
         You need your Secret Key, email and password to sign in on a new device. Orata does not

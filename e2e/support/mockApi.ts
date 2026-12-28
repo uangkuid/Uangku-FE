@@ -322,6 +322,10 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     }
     return true
   }
+  // This page's own too: a test makes and renames them.
+  const subCategories = new Map<string, string[]>(
+    CATEGORIES.map(({ id, name }) => [id, [...(SUB_CATEGORIES[name] ?? [])]]),
+  )
   const STALE = 'Snapshot not found or does not match the last snapshot'
 
   // The avatar a `GET /user` answers with: none until one is uploaded.
@@ -367,9 +371,15 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
 
     const subCategoriesOf = /^\/categories\/([^/]+)$/.exec(path)
     if (request.method() === 'GET' && subCategoriesOf) {
-      const parent = CATEGORIES.find((category) => category.id === subCategoriesOf[1])
-      const names = SUB_CATEGORIES[parent?.name ?? ''] ?? []
-      return replyPage(names.map((name) => ({ id: `${parent!.id}-${name}`, name, families: null })))
+      const parent = subCategoriesOf[1]!
+      const names = subCategories.get(parent) ?? []
+      return replyPage(names.map((name) => ({ id: `${parent}-${name}`, name, families: null })))
+    }
+    if (request.method() === 'POST' && subCategoriesOf) {
+      const parent = subCategoriesOf[1]!
+      const made = String(body.name)
+      subCategories.get(parent)?.push(made)
+      return reply(200, { id: `${parent}-${made}`, name: made }, 'Create sub category successful')
     }
 
     const snapshotOf = /^\/wallet\/([^/]+)\/snapshot$/.exec(path)

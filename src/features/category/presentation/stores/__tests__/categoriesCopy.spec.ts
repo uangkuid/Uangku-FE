@@ -17,6 +17,7 @@ const cache = offlineCache as unknown as FakeOfflineCache
 const uc = vi.hoisted(() => ({
   getCategories: vi.fn<() => Promise<Category[]>>(),
   getSubCategories: vi.fn<(id: string) => Promise<SubCategory[]>>(),
+  createSubCategory: vi.fn<() => Promise<SubCategory>>(),
 }))
 vi.mock('@/features/category/di', () => ({ categoryUseCases: uc }))
 
@@ -66,6 +67,22 @@ it('asks again for a list that could not be renewed', async () => {
   vi.useRealTimers()
   // Once read, once in vain, once again; then it is fresh.
   expect(uc.getCategories).toHaveBeenCalledTimes(3)
+})
+
+it('leaves the copy as old as it was after a save that failed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const store = useCategoriesStore()
+  await store.loadSubCategories('food')
+  const { savedAt } = cache.copies.get('subcategories:food')!
+
+  vi.setSystemTime(Date.now() + 1000)
+  uc.createSubCategory.mockRejectedValueOnce(new Error('offline'))
+  uc.getSubCategories.mockRejectedValueOnce(new Error('offline'))
+  await expect(store.createSubCategory('food', 'Beans')).rejects.toThrow('offline')
+  await flushPromises()
+  vi.useRealTimers()
+
+  expect(cache.copies.get('subcategories:food')!.savedAt).toBe(savedAt)
 })
 
 it('does not keep an answer for whoever signed in since', async () => {
