@@ -69,7 +69,7 @@ export const pinUseCases = {
 }
 
 export const passwordUseCases = {
-  check: checkPasswordUseCase(passwordRepository),
+  check: checkPasswordUseCase(passwordRepository, pinUnlockRepository),
   requestCode: requestPasswordCodeUseCase(passwordRepository),
   change: changePasswordUseCase(passwordRepository, pinUnlockRepository),
 }

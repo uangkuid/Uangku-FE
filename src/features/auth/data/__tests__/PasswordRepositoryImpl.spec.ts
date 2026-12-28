@@ -264,7 +264,7 @@ describe('PasswordRepositoryImpl.change', () => {
     await expect(passwords.change(CHANGE)).rejects.toMatchObject({ error: { kind: 'unreachable' } })
 
     state.reachable = true
-    await passwords.check('the old password')
+    await expect(passwords.check('the old password')).resolves.toBeNull()
 
     expect(useSessionStore().confirmation).toBe(PASSWORD_CHANGED_NOTICE)
     expect(crypto.completeLogin).not.toHaveBeenCalled()

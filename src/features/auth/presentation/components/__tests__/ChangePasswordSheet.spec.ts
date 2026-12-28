@@ -8,7 +8,7 @@ import type { PinCode } from '@/features/auth/domain/model/Pin'
 import ChangePasswordSheet from '../ChangePasswordSheet.vue'
 
 const { check, requestCode, change } = vi.hoisted(() => ({
-  check: vi.fn<(password: string) => Promise<string>>(),
+  check: vi.fn<(password: string) => Promise<string | null>>(),
   requestCode: vi.fn<() => Promise<PinCode>>(),
   change: vi.fn<(change: PasswordChange) => Promise<void>>(),
 }))

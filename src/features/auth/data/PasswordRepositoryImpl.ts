@@ -30,13 +30,12 @@ export class PasswordRepositoryImpl implements PasswordRepository {
     private readonly offline: Pick<OfflineAccessRepository, 'drop'> = new OfflineVault(),
   ) {}
 
-  async check(password: string): Promise<string> {
+  async check(password: string): Promise<string | null> {
     try {
       const { email, owner, secretKey, keys } = this.current()
       const crypto = uangkuCrypto()
       const { salt, iterations } = (await authApi.salt(email)).data
-      // The session has just ended, and the sheet with it: no proof is ever used.
-      if (this.settle(owner, salt)) return ''
+      if (this.settle(owner, salt)) return null
       const { authKey, preparation } = await crypto.prepareLogin(
         password,
         secretKey,

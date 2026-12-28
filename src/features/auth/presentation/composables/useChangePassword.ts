@@ -63,7 +63,10 @@ export function useChangePassword() {
   async function check() {
     checking.value = true
     try {
-      proof = await passwordUseCases.check(current.value)
+      const checked = await passwordUseCases.check(current.value)
+      // An earlier change had been made: signing out follows, which closes this sheet.
+      if (checked === null) return
+      proof = checked
       step.value = 2
     } catch (error) {
       const reason = reasonOf(error)

@@ -3,8 +3,17 @@ import type { PasswordChange } from '../model/Password'
 import type { PinCode } from '../model/Pin'
 import type { PinUnlockRepository } from '../PinUnlockRepository'
 
-export function checkPasswordUseCase(passwords: PasswordRepository) {
-  return (password: string): Promise<string> => passwords.check(password)
+/** Null means that an earlier change had been made: it ends as `changePasswordUseCase` does. */
+export function checkPasswordUseCase(
+  passwords: PasswordRepository,
+  pinUnlock: Pick<PinUnlockRepository, 'prepareForget'>,
+) {
+  return async (password: string): Promise<string | null> => {
+    const forget = pinUnlock.prepareForget()
+    const proof = await passwords.check(password)
+    if (proof === null) await forget()
+    return proof
+  }
 }
 
 export function requestPasswordCodeUseCase(passwords: PasswordRepository) {

@@ -9,9 +9,10 @@ import type { PinCode } from './model/Pin'
 export interface PasswordRepository {
   /**
    * Checks the current password on this device, without sending anything about it. Resolves with the
-   * proof of it that `change` takes to the server.
+   * proof of it that `change` takes to the server, or with null when a change that got no answer
+   * turns out to have been made: the user is then signed out, as after `change`.
    */
-  check(password: string): Promise<string>
+  check(password: string): Promise<string | null>
 
   /** Emails the code that confirms the change. Its predecessor stops working. */
   requestCode(): Promise<PinCode>
