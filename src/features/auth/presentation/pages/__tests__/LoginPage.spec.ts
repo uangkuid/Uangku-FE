@@ -24,7 +24,6 @@ const useCases = vi.hoisted(() => ({
   signIn: vi.fn<(input: unknown) => Promise<unknown>>(async () => ({})),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
-  isTrustedDevice: vi.fn<(email: string) => boolean>(() => false),
 }))
 const pinUseCases = vi.hoisted(() => ({
   canUnlock: vi.fn<() => boolean>(() => false),
@@ -40,7 +39,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks()
   useCases.hasRememberedSecretKey.mockReturnValue(false)
-  useCases.isTrustedDevice.mockReturnValue(false)
   pinUseCases.canUnlock.mockReturnValue(false)
   pinUseCases.shouldOfferUnlock.mockReturnValue(false)
   localStorage.clear()
@@ -150,9 +148,7 @@ describe('LoginPage', () => {
     expect(wrapper.text()).toContain('Secret Key saved on this device')
     await signIn(wrapper, '')
 
-    expect(useCases.signIn).toHaveBeenCalledWith(
-      expect.objectContaining({ secretKey: null, remember: false }),
-    )
+    expect(useCases.signIn).toHaveBeenCalledWith(expect.objectContaining({ secretKey: null }))
   })
 
   it('asks for the key again when the saved one can no longer be read', async () => {
@@ -201,37 +197,23 @@ describe('LoginPage', () => {
     expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('')
   })
 
-  it('asks to trust the device in offline mode, also when its key was saved before', async () => {
+  it('asks nothing for offline mode, and says what a remembered key means then', async () => {
     localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
-    useCases.hasRememberedSecretKey.mockReturnValue(true)
     const wrapper = await goToUnlockStep()
+    const box = wrapper.get<HTMLInputElement>('input[type="checkbox"]')
 
-    expect(wrapper.get('label:has(input[type="checkbox"])').text()).toBe('Trust this device')
-    await wrapper.get('input[type="checkbox"]').setValue(true)
-    await signIn(wrapper, '')
-
-    expect(useCases.signIn).toHaveBeenCalledWith(
-      expect.objectContaining({ secretKey: null, remember: true }),
+    expect(wrapper.get('label:has(input[type="checkbox"])').text()).toBe(
+      'Remember Secret Key on this device',
+    )
+    expect(box.element.checked).toBe(false)
+    expect(wrapper.get(`#${box.attributes('aria-describedby')}`).text()).toContain(
+      'even without a connection',
     )
   })
 
-  it('does not opt in by default when signing in with a previously saved key', async () => {
+  it('asks for no tick with a saved key, and keeps it for another one', async () => {
     localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
     useCases.hasRememberedSecretKey.mockReturnValue(true)
-    const wrapper = await goToUnlockStep()
-
-    expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(false)
-    await signIn(wrapper, '')
-
-    expect(useCases.signIn).toHaveBeenCalledWith(
-      expect.objectContaining({ secretKey: null, remember: false }),
-    )
-  })
-
-  it('does not ask again on a trusted device, and keeps the tick for another key', async () => {
-    localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
-    useCases.hasRememberedSecretKey.mockReturnValue(true)
-    useCases.isTrustedDevice.mockReturnValue(true)
     const wrapper = await goToUnlockStep()
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
 
@@ -282,11 +264,8 @@ describe('LoginPage', () => {
 })
 
 describe('LoginPage with the PIN', () => {
-  function mountLocked() {
-    pinUseCases.canUnlock.mockReturnValue(true)
-    const session = useSessionStore()
-    session.setAccessToken('access')
-    session.lock({
+  function lockSession() {
+    useSessionStore().lock({
       id: 'u1',
       name: 'Budi',
       email: 'budi@uangku.id',
@@ -294,6 +273,11 @@ describe('LoginPage with the PIN', () => {
       isPinEnabled: true,
       family: null,
     })
+  }
+  function mountLocked() {
+    pinUseCases.canUnlock.mockReturnValue(true)
+    useSessionStore().setAccessToken('access')
+    lockSession()
     return mountLogin()
   }
   const pinInput = (wrapper: ReturnType<typeof mountLogin>) =>
@@ -369,6 +353,39 @@ describe('LoginPage with the PIN', () => {
     await button(wrapper, 'Use PIN instead').trigger('click')
 
     expect(wrapper.find('#password').exists()).toBe(false)
+  })
+
+  describe('opened without a connection', () => {
+    function mountOffline() {
+      const session = useSessionStore()
+      lockSession()
+      pinUseCases.canUnlock.mockImplementation(() => !session.offline)
+      const wrapper = mountLogin()
+      expect(wrapper.find('#password').exists()).toBe(true)
+      expect(button(wrapper, 'Use PIN instead')).toBeUndefined()
+      return wrapper
+    }
+
+    it('asks for the PIN once the server answers', async () => {
+      const wrapper = mountOffline()
+
+      useSessionStore().setAccessToken('token')
+      await flushPromises()
+
+      expect(wrapper.find('#password').exists()).toBe(false)
+      expect(pinInput(wrapper).element.value).toBe('')
+    })
+
+    it('keeps a password that is being typed, and offers the PIN beside it', async () => {
+      const wrapper = mountOffline()
+      await wrapper.get('#password').setValue('half-a-pass')
+
+      useSessionStore().setAccessToken('token')
+      await flushPromises()
+
+      expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('half-a-pass')
+      expect(button(wrapper, 'Use PIN instead')).toBeDefined()
+    })
   })
 
   it('offers the PIN after a sign-in with the password, once the page has changed', async () => {

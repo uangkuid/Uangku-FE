@@ -6,8 +6,6 @@ export interface Credentials {
   password: string
   /** Already normalized and checked with `isSecretKey`. */
   secretKey: string
-  /** The user trusts this device: it may unlock without a connection from now on. */
-  trusted: boolean
 }
 
 /** The session with the backend. Every method throws `AuthFailure`. */

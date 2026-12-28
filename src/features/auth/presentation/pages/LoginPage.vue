@@ -38,7 +38,6 @@ const {
   onUnlockWithPin,
   isLocked,
   isOffline,
-  asksTrust,
   offlineMode,
   usesRememberedKey,
   emailError,
@@ -229,21 +228,21 @@ watch(usesPin, async (shown) => {
         >
           <template #icon><IconKey /></template>
         </OraTextField>
-        <div v-if="asksTrust" class="-my-2 flex flex-col">
+        <div v-if="!usesRememberedKey" class="-my-2 flex flex-col">
           <label class="-ml-2.5 flex items-center gap-1 text-body-medium">
             <OraCheckbox
               v-model="remember"
-              :aria-describedby="offlineMode ? 'trust-note' : undefined"
+              :aria-describedby="offlineMode ? 'remember-note' : undefined"
             />
-            {{ offlineMode ? 'Trust this device' : 'Remember Secret Key on this device' }}
+            Remember Secret Key on this device
           </label>
           <span
             v-if="offlineMode"
-            id="trust-note"
+            id="remember-note"
             class="pl-7.5 text-body-small text-on-surface-variant"
           >
-            Only on a device you own. It remembers your Secret Key, and your password then unlocks
-            Orata even without a connection.
+            Only on a device you own. You'll then unlock with just your password, even without a
+            connection.
           </span>
         </div>
       </template>

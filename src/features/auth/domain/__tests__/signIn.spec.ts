@@ -15,7 +15,7 @@ const USER: User = {
   family: null,
 }
 
-function fakes(remembered: string | null = null, trusted = false) {
+function fakes(remembered: string | null = null) {
   const auth: AuthRepository = {
     restoreSession: vi.fn<AuthRepository['restoreSession']>(),
     signIn: vi.fn<AuthRepository['signIn']>(async () => USER),
@@ -33,7 +33,7 @@ function fakes(remembered: string | null = null, trusted = false) {
     forget: vi.fn<SecretKeyRepository['forget']>(async () => {}),
   }
   const dropUntrusted = vi.fn<() => Promise<void>>(async () => {})
-  const signIn = signInUseCase(auth, secretKeys, { isTrusted: () => trusted }, { dropUntrusted })
+  const signIn = signInUseCase(auth, secretKeys, { dropUntrusted })
   return { auth, secretKeys, dropUntrusted, signIn }
 }
 
@@ -66,7 +66,6 @@ describe('signInUseCase', () => {
       email: 'budi@uangku.id',
       password: 'pw',
       secretKey: KEY,
-      trusted: true,
     })
     expect(secretKeys.remember).toHaveBeenCalledWith('budi@uangku.id', KEY)
   })
@@ -97,29 +96,6 @@ describe('signInUseCase', () => {
 
     expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ secretKey: KEY }))
     expect(secretKeys.forget).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    [false, false, false],
-    [true, false, true],
-    [false, true, true],
-  ])(
-    'with a remembered key, trusts the device only if it is (%s) or the user says so (%s)',
-    async (already, remember, trusted) => {
-      const { auth, signIn } = fakes(KEY, already)
-
-      await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: null, remember })
-
-      expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ trusted }))
-    },
-  )
-
-  it('stops trusting the device when a key is typed without the tick', async () => {
-    const { auth, signIn } = fakes(KEY, true)
-
-    await signIn({ email: 'budi@uangku.id', password: 'pw', secretKey: KEY, remember: false })
-
-    expect(auth.signIn).toHaveBeenCalledWith(expect.objectContaining({ trusted: false }))
   })
 
   it('asks for the key again when the saved one can no longer be read', async () => {

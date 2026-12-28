@@ -57,7 +57,7 @@ export class PinRepositoryImpl implements PinRepository {
     }
     // Ignored when another account signed in while the request ran.
     if (userId) session.setPinEnabled(userId, true)
-    // A trusted device keeps the profile to unlock with when the server cannot be reached.
+    // In offline mode the device keeps the profile to unlock with when the server cannot be reached.
     if (session.user && session.user.id === userId) this.offline.recordContact(session.user)
     return result
   }

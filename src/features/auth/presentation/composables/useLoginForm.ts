@@ -31,7 +31,8 @@ export function useLoginForm() {
   const email = ref(isLocked.value ? (session.user?.email ?? '') : '')
   const password = ref('')
   const secretKey = ref('')
-  const remember = ref(isTrusted())
+  // Typing another key where one is saved replaces it, unless the user says otherwise.
+  const remember = ref(isRemembered())
   const useAnotherKey = ref(false)
   const showPassword = ref(false)
   const triedContinue = ref(false)
@@ -52,16 +53,9 @@ export function useLoginForm() {
     () => step.value === 'unlock' && authUseCases.hasRememberedSecretKey(email.value),
   )
   const usesRememberedKey = computed(() => hasRememberedKey.value && !useAnotherKey.value)
-  /**
-   * The box that trusts this device. With a saved key it only shows while offline mode has not been
-   * agreed to here, as for a key saved before there was one.
-   */
-  const asksTrust = computed(
-    () => !usesRememberedKey.value || (offlineModeEnabled() && !isTrusted()),
-  )
 
-  function isTrusted() {
-    return email.value !== '' && authUseCases.isTrustedDevice(email.value)
+  function isRemembered() {
+    return email.value !== '' && authUseCases.hasRememberedSecretKey(email.value)
   }
 
   const emailError = computed(() => {
@@ -92,6 +86,16 @@ export function useLoginForm() {
     failure.value = ''
   })
 
+  // The PIN needs the server, so a page opened without a connection asks for the password. Once the
+  // server answers the PIN is there again, but never in place of what is already being typed.
+  watch([isOffline, () => session.user], () => {
+    const could = canUsePin.value
+    canUsePin.value = pinUseCases.canUnlock()
+    if (canUsePin.value && !could) {
+      prefersPassword.value = busy.value || password.value !== '' || secretKey.value !== ''
+    }
+  })
+
   // Like a phone's lock screen, the last digit submits.
   watch(pin, (value) => {
     if (!value) return
@@ -103,7 +107,7 @@ export function useLoginForm() {
   function onContinue() {
     triedContinue.value = !isEmailValid.value
     if (!isEmailValid.value) return
-    remember.value = isTrusted()
+    remember.value = isRemembered()
     step.value = 'unlock'
   }
 
@@ -216,7 +220,6 @@ export function useLoginForm() {
     onUnlockWithPin,
     isLocked,
     isOffline,
-    asksTrust,
     offlineMode: offlineModeEnabled(),
     usesRememberedKey,
     emailError,

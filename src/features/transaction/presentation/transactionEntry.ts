@@ -43,11 +43,16 @@ export interface TransactionEntry extends TransactionDetail {
   /** The id of the user who recorded it. */
   recordedBy: string
   /** See `UserTransaction`. */
-  unsynced?: 'pending' | 'failed'
+  unsynced?: UserTransaction['unsynced']
 }
 
 /** What the tag of one that is only on this device says. */
 export const UNSYNCED_TAG = { pending: 'Not synced', failed: "Couldn't sync" }
+
+/** Its tag, if it needs one: not while it is only just being sent. */
+export function tagOf({ unsynced }: Pick<UserTransaction, 'unsynced'>) {
+  return unsynced === 'sending' ? undefined : unsynced
+}
 
 /**
  * Its wallet and category come from their own lists, which may still be on their way. So does
@@ -135,7 +140,7 @@ export function uncountedText(entries: { unreadable: boolean }[]): string {
 
 /** The props of an entry's `TransactionRow`: the row passes anything more on to its button. */
 export function rowOf(entry: TransactionEntry) {
-  const { category, categoryName, iconUrl, amount, wallet, family, unreadable, unsynced } = entry
+  const { category, categoryName, iconUrl, amount, wallet, family, unreadable } = entry
   const date = formatShortDate(entry.date)
   const notes = rowNotes(entry)
   const transfer = !!entry.transfer
@@ -150,6 +155,6 @@ export function rowOf(entry: TransactionEntry) {
     unreadable,
     date,
     transfer,
-    unsynced,
+    unsynced: tagOf(entry),
   }
 }

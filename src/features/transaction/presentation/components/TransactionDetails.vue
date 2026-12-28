@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import { useMemberNames } from '@/features/family/presentation/composables/useMemberNames'
 import type { useTransactionDetails } from '../composables/useTransactionDetails'
+import { tagOf } from '../transactionEntry'
 import TransactionDetailSheet from './TransactionDetailSheet.vue'
 
 const props = defineProps<{
@@ -30,7 +31,7 @@ const recordedBy = computed(() => {
       :unverified="details.entry.unverified"
       :recorded-by="recordedBy"
       :locked="details.locked"
-      :unsynced="details.entry.unsynced"
+      :unsynced="tagOf(details.entry)"
       :sync-text="details.syncText"
       :hidden="hidden"
       :removing="details.removing"

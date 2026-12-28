@@ -37,7 +37,4 @@ export interface RegistrationRepository {
 
   /** Wipes prepared keys that no account uses. */
   discard(): void
-
-  /** Whether the user trusts this device with the account just made (`OfflineAccessRepository`). */
-  trustDevice(trusted: boolean): void
 }

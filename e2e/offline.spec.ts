@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { ACCOUNT, mockBackend, signIn, unlock } from './support/mockApi'
+import { ACCOUNT, accountKeys, mockBackend, signIn, unlock } from './support/mockApi'
 import { expect, test, type Page } from './support/test'
 
 // Only the built app has a service worker.
@@ -80,14 +80,14 @@ test('keeps nothing the backend sent among the app files', async ({ page }) => {
   expect(urls.filter((path) => path.startsWith('/api'))).toEqual([])
 })
 
-test('unlocks a trusted device without a connection, until the server ends the session', async ({
+test('unlocks without a connection, until the server ends the session', async ({
   page,
   context,
   browserName,
 }) => {
   // eslint-disable-next-line playwright/no-skipped-test
   test.skip(browserName !== 'chromium', 'Playwright only emulates offline reloads in Chromium.')
-  // Offline mode is off in a build until its last phase is done.
+  // Offline mode is off in a build without `VITE_OFFLINE_MODE`.
   await page.addInitScript(() => localStorage.setItem('uangku.offline-preview', 'true'))
   await mockBackend(page)
   await page.goto('/design-system')
@@ -95,7 +95,7 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await page.goto('/login')
   await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
   await page.getByRole('button', { name: 'Continue' }).click()
-  await unlock(page, { remember: true })
+  await unlock(page)
   const greeting = page.getByRole('heading', { name: /^Good (morning|afternoon|evening)/ })
   await expect(greeting).toBeVisible()
   await expect(page.getByText('Warteg')).toBeVisible()
@@ -113,10 +113,11 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await expect(page.getByText('unlock Orata on this device without a connection')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(ACCOUNT.email)
   await page.getByPlaceholder('Enter your password').fill('wrong-password')
+  await page.getByRole('textbox', { name: 'Secret Key' }).fill((await accountKeys()).secretKey)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('alert')).toContainText('Password or Secret Key is incorrect.')
 
-  await unlock(page, { secretKey: false })
+  await unlock(page)
   await expect(greeting).toBeVisible()
   await expect(page.getByLabel(`Account, ${ACCOUNT.name}`)).toBeVisible()
 
@@ -155,6 +156,29 @@ test('unlocks a trusted device without a connection, until the server ends the s
   await context.setOffline(true)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
+})
+
+test('asks for the Secret Key too without a connection, where it is not remembered', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // eslint-disable-next-line playwright/no-skipped-test
+  test.skip(browserName !== 'chromium', 'Playwright only emulates offline reloads in Chromium.')
+  await page.addInitScript(() => localStorage.setItem('uangku.offline-preview', 'true'))
+  await signIn(page, '/')
+  await installed(page)
+  await expect(page.getByText('Warteg')).toBeVisible()
+
+  await page.unroute('**/api/**')
+  await context.setOffline(true)
+  await page.reload()
+  await page.getByPlaceholder('Enter your password').fill(ACCOUNT.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Secret key is required')).toBeVisible()
+
+  await unlock(page)
+  await expect(page.getByText('Warteg')).toBeVisible()
 })
 
 test('records without a connection, and saves it once when there is one', async ({
@@ -220,4 +244,63 @@ test('records without a connection, and saves it once when there is one', async 
   await unlock(page, { secretKey: false })
   await expect(total).toHaveText('Rp 1.705.000')
   await expect(row).toHaveCount(1)
+})
+
+test('records at once on a slow connection, and takes it back while it is sent', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('uangku.offline-preview', 'true'))
+  const backend = await mockBackend(page)
+  await page.goto('/login')
+  await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await unlock(page, { remember: true })
+  const total = page.getByTestId('total-balance')
+  await expect(total).toHaveText('Rp 1.750.000')
+  await expect(page.getByText('Warteg')).toBeVisible()
+
+  // The backend takes its time: nothing is stored until the test lets it.
+  let answer = () => {}
+  await page.route('**/api/transaction', async (route) => {
+    if (route.request().method() === 'POST') {
+      await new Promise<void>((resolve) => (answer = resolve))
+    }
+    await route.fallback()
+  })
+  const record = async (notes: string) => {
+    const sent = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith('/api/transaction'),
+    )
+    await page.getByRole('button', { name: 'New transaction' }).click()
+    const sheet = page.getByRole('dialog', { name: 'New transaction' })
+    await sheet.getByRole('textbox', { name: 'Amount' }).fill('45000')
+    await sheet.getByRole('radio', { name: 'Food' }).click()
+    await sheet.getByRole('textbox', { name: 'Notes' }).fill(notes)
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await sent
+  }
+
+  await record('Bakso on 2G')
+  const row = page.getByRole('button', { name: /Bakso on 2G/ })
+  await expect(row).toBeVisible()
+  await expect(total).toHaveText('Rp 1.705.000')
+  expect(backend.createdTransactions).toHaveLength(0)
+  // It says so only once it takes long.
+  await expect(row).toContainText('Not synced')
+  answer()
+  await expect(row).not.toContainText('Not synced')
+  expect(backend.createdTransactions).toHaveLength(1)
+
+  await record('Bakso by mistake')
+  const mistake = page.getByRole('button', { name: /Bakso by mistake/ })
+  await mistake.click()
+  const details = page.getByRole('dialog', { name: 'Transaction Detail' })
+  await details.getByRole('button', { name: 'Delete' }).click()
+  await details.getByRole('button', { name: 'Delete' }).click()
+  answer()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(mistake).toHaveCount(0)
+  await expect(total).toHaveText('Rp 1.705.000')
+  expect(backend.createdTransactions).toHaveLength(2)
 })

@@ -1,6 +1,6 @@
 # Plan: offline mode (PWA)
 
-Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 sampai 4 selesai** (fase 2 sampai 4 di balik flag, mati sampai prasyarat §4 aktif di server). Dasar:
+Status: **disetujui** Product Owner, kelima usulan §3 apa adanya (26 Des 2026). **Fase 1 sampai 4b selesai** (fase 2 sampai 4b di balik flag, mati sampai prasyarat §4 aktif di server). Dasar:
 `docs/api-contract.md` §2, §3.5, §4.10, §4.11, §5.5; kode `features/auth`, `transaction`, `wallet`;
 backend `UserSessionServiceImplement`; core lib `docs/handover-core-database-cache.md`.
 
@@ -43,17 +43,18 @@ Yang sudah menguntungkan kita:
 
 | # | Pertanyaan | Keputusan |
 | --- | --- | --- |
-| 1 | Di perangkat mana offline aktif? | Hanya perangkat yang dipercaya: checkbox "Remember Secret Key" menjadi **"Trust this device"**, yang mengingat Secret Key **dan** mengaktifkan offline |
+| 1 | Di perangkat mana offline aktif? | **Setiap perangkat yang login** (diubah 28 Des 2026). "Remember Secret Key on this device" tetap pilihan user; tanpa itu, unlock offline juga meminta Secret Key. Semula hanya perangkat dengan "Trust this device" dicentang |
 | 2 | Wallet apa yang bisa dipakai offline? | **Personal dulu**, termasuk transfer antar wallet personal. Family di fase 5 |
 | 3 | Sign out saat ada yang belum sync? | Peringatan berisi jumlahnya: "Sync now" atau "Sign out and delete". Tanpa pilihan user, tidak ada yang dihapus |
 | 4 | Berapa lama boleh offline? | Unlock offline sampai **30 hari** sejak terakhir terhubung. Setelah itu wajib online, tetapi antrean tidak dihapus |
 | 5 | Backend memberi toleransi refresh token (§4)? | **Ya, sebelum rilis** |
 
-**Konsekuensi keputusan 1.** Saat ini menebak password harus lewat server, yang membatasi 10 percobaan per
-menit. Dengan offline, orang yang menguasai perangkat dan penyimpanan browsernya bisa menebak password
-tanpa batas itu, karena Secret Key juga tersimpan di sana. Penahannya tinggal kekuatan password dan
-PBKDF2 600.000 iterasi. Ini wajar untuk perangkat milik sendiri, tidak untuk komputer bersama, sehingga
-harus dipilih user secara sadar.
+**Konsekuensi keputusan 1.** Menebak password secara online harus lewat server, yang membatasi 10 percobaan
+per menit. Dengan offline batas itu tidak ada bagi orang yang menguasai penyimpanan browser. Kalau Secret Key
+tidak diingat di perangkat, menebak password saja tidak cukup. Kalau diingat, penahannya tinggal kekuatan
+password dan PBKDF2 600.000 iterasi, sehingga mengingatnya harus dipilih user secara sadar: di mode offline
+kotaknya tidak tercentang dari awal, juga di Emergency Kit. Di komputer bersama, salinan data (terenkripsi)
+tinggal di sana sampai user sign out, atau sesinya diakhiri server.
 
 ## 4. Prasyarat backend: refresh token di koneksi buruk
 
@@ -92,7 +93,7 @@ saat app terbuka dan sudah di-unlock**. UI tidak boleh menjanjikan sync di latar
 
 ### 5.2 Unlock offline
 
-- Setelah login online di perangkat terpercaya, simpan **vault**: user ID, email, profil yang dibutuhkan
+- Setelah setiap login online, simpan **vault**: user ID, email, profil yang dibutuhkan
   layar, `salt`, `iterations`, private key terbungkus, public key, dan waktu terakhir terhubung. Password,
   access token, dan kunci terbuka tidak pernah disimpan.
 - Aturan saat app dibuka:
@@ -226,7 +227,7 @@ Catatan hasil (selesai):
 - Diuji di Chromium (e2e, dan alur update dengan dua tab lewat `server.ts`). Firefox dan Safari hanya
   lewat CI, tanpa reload offline. HP fisik belum diuji.
 
-**Fase 2: unlock offline.** Vault, "Trust this device", aturan §5.2, sign out membersihkan vault.
+**Fase 2: unlock offline.** Vault, "Trust this device" (dihapus 28 Des 2026, keputusan 1), aturan §5.2, sign out membersihkan vault.
 _Selesai bila:_ reload tanpa jaringan lalu password yang benar membuka app, dan yang salah ditolak.
 
 Catatan hasil (selesai):
@@ -304,6 +305,42 @@ online, dan saldonya sama dengan perhitungan server.
 - **Belum ada:** sakelar offline di My Account, saran memasang app, dan pengingat antrean yang sudah lama.
   Kartu antrean di My Account hanya muncul kalau ada isinya.
 
+**Fase 4b: simpan terasa instan.** Form tertutup begitu transaksi aman di IndexedDB, dan pengiriman berjalan
+di belakang. Sebelumnya form menunggu jawaban server sampai 5 detik.
+_Selesai bila:_ dengan POST yang ditahan, form tertutup serta baris dan saldonya berubah, dan Undo tidak
+meninggalkan apa pun di server maupun antrean.
+
+Cakupan: transaksi dan transfer **baru** di wallet **personal**, selama `outbox.canKeep()`. Yang lain tetap
+menunggu server: wallet family (fase 5), ubah dan hapus transaksi yang sudah sync, serta perangkat yang
+tidak bisa menyimpan antrean.
+
+Catatan hasil (selesai):
+
+- `outbox.add` selesai setelah entri tersimpan. Penolakan server datang setelah form tertutup: entri menjadi
+  `failed` dengan isi utuh, dan banner menyebutnya. Ini menggantikan catatan fase 4 tentang form yang menunggu.
+- Entri baru berstatus `sending` selama paling lama 3 detik (`QUIET_MS`): sudah ikut di daftar dan saldo, tanpa
+  tag, keterangan, atau banner. Label muncul lebih cepat kalau percobaan pertama gagal atau koneksi mati.
+- Undo dan Delete saat sedang dikirim menunggu jawabannya paling lama 5 detik (`ANSWER_WAIT_MS`), lalu menghapus
+  yang di server. Kalau jawabannya tetap tidak pasti, user diminta mencoba lagi nanti.
+- **Edit** pada saat yang sama tidak menunggu: kalau transaksi terkirim selagi form ubah terbuka, menyimpannya
+  ditolak dengan "This is being synced, or just was".
+- Kirim hanya berjalan selama app terbuka dan ter-unlock (§5). Tab yang ditutup sebelum request berangkat
+  mengirimnya setelah unlock berikutnya di perangkat itu.
+- Diukur di Chromium desktop dengan POST yang ditahan, dari menekan Save sampai barisnya tampil di Home: 10–16 ms,
+  dan 73–88 ms dengan CPU diperlambat 6 kali. HP fisik belum diukur.
+
+**Rilis (menyalakan flag).** Yang tersisa:
+
+1. Toleransi refresh token (§4) sudah di-merge ke `main` Uangku-BE (PR 258, 60 detik). Pastikan sudah
+   ter-deploy di produksi dengan `JWT_REFRESH_TOKEN_GRACE_SECONDS` di atas 0.
+2. ~~Gabungkan `feat/offline-settings`.~~ Selesai (28 Des 2026): saran pasang app di My Account, pengingat
+   setelah antrean menunggu 3 hari, `navigator.storage.persist()` begitu ada transaksi yang tertinggal
+   di perangkat setelah dicoba kirim, dan "Trust this device" dihapus (keputusan 1).
+3. ~~Uji unlock offline bersama unlock PIN.~~ Selesai (28 Des 2026): tanpa koneksi hanya password, dan PIN
+   muncul lagi begitu server menjawab, tanpa menghapus password yang sedang diketik
+   (`e2e/pin-unlock.spec.ts`).
+4. Uji manual §7 di HP fisik, lalu build dengan `VITE_OFFLINE_MODE=true`.
+
 **Fase 5: wallet family.** Setelah fase 4 stabil. Tambahannya: rotasi kunci (423 dan 409 `key_version`),
 penulis yang belum diverifikasi, dan user yang dikeluarkan saat offline.
 
@@ -326,7 +363,7 @@ belum berguna. Perubahan BE (§4) bisa dikerjakan paralel dan harus aktif sebelu
 | Risiko | Penanganan |
 | --- | --- |
 | Refresh hilang mencabut semua sesi | Perubahan BE §4 |
-| Password ditebak dari perangkat curian | Hanya perangkat terpercaya, KDF kuat, batas 30 hari. Batas hari hanya aturan di app, bukan penahan bagi yang menguasai penyimpanan |
+| Password ditebak dari perangkat curian | Secret Key hanya diingat atas pilihan user, KDF kuat, batas 30 hari. Batas hari hanya aturan di app, bukan penahan bagi yang menguasai penyimpanan |
 | Browser menghapus antrean | `persist()`, saran pemasangan, jumlah antrean selalu terlihat |
 | Service worker menyajikan versi lama | Prompt update, `sw.js` tanpa cache, versi skema IndexedDB |
 | Saldo lokal berbeda dengan perangkat lain | Diberi keterangan, dan dihitung ulang dari snapshot terbaru saat sync |

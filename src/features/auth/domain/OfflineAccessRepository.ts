@@ -9,17 +9,14 @@ export type OfflineAccess =
   | { state: 'expired' }
   | { state: 'none' }
 
-/** What lets a device the user trusts unlock without a connection. */
+/** What lets the device the user signed in on unlock without a connection. */
 export interface OfflineAccessRepository {
-  /** Whether the user chose to trust this device for `email`. Signing out does not change that. */
-  isTrusted(email: string): boolean
   /** Whether this device can unlock without the server now, and for whom. */
   access(): OfflineAccess
   /** The server confirmed this user's session: the days count from now. */
   recordContact(user: User): void
   /**
-   * Takes the access away until the next sign-in with the server, also while offline mode is off. The
-   * device stays trusted. With `userId`, only when the access is that user's.
+   * Takes the access away until the next sign-in with the server, also while offline mode is off. With `userId`, only when the access is that user's.
    */
   drop(userId?: string): void
 }

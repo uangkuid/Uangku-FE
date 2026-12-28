@@ -33,7 +33,7 @@ interface Contents extends SavedCopy<unknown> {
 /**
  * Copies of what the server answered, for the screens to show without a connection
  * (`docs/offline-mode-plan.md` §5.3). They are sealed with a key that only the user's own keys open,
- * and kept only on a device that this user trusts. It is a convenience: a copy that is missing, cannot
+ * and kept only for whom this device can unlock without the server. It is a convenience: a copy that is missing, cannot
  * be kept or does not open is never an error, only no copy.
  */
 export class OfflineCache {

@@ -10,9 +10,8 @@ export function restoreSessionUseCase(auth: AuthRepository) {
 }
 
 /**
- * Ends the session. A remembered Secret Key stays: the device is still trusted, and the key alone
- * opens nothing without the password. Unlocking with the PIN or without a connection takes a new
- * sign-in.
+ * Ends the session. A remembered Secret Key stays: the key alone opens nothing without the
+ * password. Unlocking with the PIN or without a connection takes a new sign-in.
  */
 export function signOutUseCase(
   auth: AuthRepository,
@@ -54,11 +53,6 @@ export function updateIncomeDayUseCase(auth: AuthRepository) {
 /** Whether a Secret Key is remembered on this device for `email`. It stays encrypted until sign-in. */
 export function hasRememberedSecretKeyUseCase(secretKeys: SecretKeyRepository) {
   return (email: string): boolean => secretKeys.has(email.trim())
-}
-
-/** Whether the user trusts this device for `email`. */
-export function isTrustedDeviceUseCase(offline: OfflineAccessRepository) {
-  return (email: string): boolean => offline.isTrusted(email)
 }
 
 /** Whether this device can unlock without the server, and for whom. */

@@ -34,8 +34,8 @@ afterEach(() => {
 })
 
 describe('OfflineVault', () => {
-  it('keeps what a trusted device unlocks with, without the photo', () => {
-    vault.trust(USER, KEYS)
+  it('keeps what the device unlocks with, without the photo', () => {
+    vault.keep(USER, KEYS)
 
     expect(vault.access()).toEqual({ state: 'ready', user: { ...USER, avatar: null } })
     expect(vault.find(' budi@uangku.id ')).toMatchObject(KEYS)
@@ -43,7 +43,7 @@ describe('OfflineVault', () => {
   })
 
   it('expires 30 days after the server was last reached', () => {
-    vault.trust(USER, KEYS)
+    vault.keep(USER, KEYS)
 
     vi.advanceTimersByTime(20 * DAY)
     vault.recordContact(USER)
@@ -56,7 +56,7 @@ describe('OfflineVault', () => {
   })
 
   it('does not count a contact of another account', () => {
-    vault.trust(USER, KEYS)
+    vault.keep(USER, KEYS)
     vi.advanceTimersByTime(31 * DAY)
 
     vault.recordContact({ ...USER, id: 'u2' })
@@ -64,22 +64,22 @@ describe('OfflineVault', () => {
     expect(vault.access().state).toBe('expired')
   })
 
-  it('drops the keys but stays trusted', () => {
-    vault.trust(USER, KEYS)
+  it('leaves nothing behind once it is dropped', () => {
+    vault.keep(USER, KEYS)
 
     vault.drop()
 
     expect(vault.access()).toEqual({ state: 'none' })
-    expect(vault.isTrusted('budi@uangku.id')).toBe(true)
-    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).not.toContain('WRAPPED')
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
   })
 
-  it('leaves nothing of another account that signs in without trusting the device', () => {
-    vault.trust(USER, KEYS)
+  it('is for the account that signed in last', () => {
+    vault.keep(USER, KEYS)
 
-    vault.distrust({ ...USER, id: 'u2', email: 'ani@uangku.id' })
+    vault.keep({ ...USER, id: 'u2', email: 'ani@uangku.id' }, KEYS)
 
-    expect(vault.access()).toEqual({ state: 'none' })
+    expect(vault.find('budi@uangku.id')).toBeNull()
+    expect(vault.access()).toMatchObject({ state: 'ready', user: { id: 'u2' } })
   })
 
   it('ignores an entry that is not one', () => {
@@ -91,10 +91,9 @@ describe('OfflineVault', () => {
 
   it.each([
     ['a sign-out', () => vault.drop()],
-    ['another account', () => vault.trust({ ...USER, id: 'u2', email: 'ani@uangku.id' }, KEYS)],
-    ['an untrusting sign-in', () => vault.distrust(USER)],
+    ['another account', () => vault.keep({ ...USER, id: 'u2', email: 'ani@uangku.id' }, KEYS)],
   ])('is emptied by %s while offline mode is off', (_what, act) => {
-    vault.trust(USER, KEYS)
+    vault.keep(USER, KEYS)
     localStorage.removeItem(OFFLINE_PREVIEW_KEY)
 
     act()
@@ -104,7 +103,7 @@ describe('OfflineVault', () => {
   })
 
   it("leaves another user's keys when one is named", () => {
-    vault.trust(USER, KEYS)
+    vault.keep(USER, KEYS)
 
     vault.drop('u2')
     expect(vault.access().state).toBe('ready')
@@ -113,14 +112,14 @@ describe('OfflineVault', () => {
   })
 
   it('does nothing while offline mode is off', () => {
-    vault.trust(USER, KEYS)
+    vault.keep(USER, KEYS)
     localStorage.removeItem(OFFLINE_PREVIEW_KEY)
 
     expect(vault.access()).toEqual({ state: 'none' })
-    expect(vault.isTrusted('budi@uangku.id')).toBe(false)
+    expect(vault.find('budi@uangku.id')).toBeNull()
 
     localStorage.clear()
-    vault.trust(USER, KEYS)
+    vault.keep(USER, KEYS)
     expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
   })
 })

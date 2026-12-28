@@ -25,7 +25,6 @@ import {
 import {
   dropOfflineAccessUseCase,
   hasRememberedSecretKeyUseCase,
-  isTrustedDeviceUseCase,
   offlineAccessUseCase,
   readIncomeDayUseCase,
   recordContactUseCase,
@@ -67,12 +66,12 @@ export const registrationUseCases = {
     walletUseCases.createWallet(name),
   ),
   discard: discardRegistrationUseCase(registrationRepository),
-  finish: finishRegistrationUseCase(secretKeyStorage, registrationRepository),
+  finish: finishRegistrationUseCase(secretKeyStorage),
 }
 
 export const authUseCases = {
   restoreSession: restoreSessionUseCase(authRepository),
-  signIn: signInUseCase(authRepository, secretKeyStorage, offlineVault, pinUnlockRepository),
+  signIn: signInUseCase(authRepository, secretKeyStorage, pinUnlockRepository),
   signOut: signOutUseCase(authRepository, pinUnlockRepository),
   secretKey: secretKeyUseCase(authRepository),
   updateAvatar: updateAvatarUseCase(authRepository),
@@ -80,7 +79,6 @@ export const authUseCases = {
   readIncomeDay: readIncomeDayUseCase(authRepository),
   updateIncomeDay: updateIncomeDayUseCase(authRepository),
   hasRememberedSecretKey: hasRememberedSecretKeyUseCase(secretKeyStorage),
-  isTrustedDevice: isTrustedDeviceUseCase(offlineVault),
   offlineAccess: offlineAccessUseCase(offlineVault),
   recordContact: recordContactUseCase(offlineVault),
   dropOfflineAccess: dropOfflineAccessUseCase(offlineVault),

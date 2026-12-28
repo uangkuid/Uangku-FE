@@ -704,7 +704,7 @@ export async function unlock(page: Page, { secretKey = true, remember = false } 
   if (secretKey) {
     await page.getByRole('textbox', { name: 'Secret Key' }).fill((await accountKeys()).secretKey)
     if (remember) {
-      await page.getByRole('checkbox', { name: /Remember Secret Key|Trust this device/ }).check()
+      await page.getByRole('checkbox', { name: 'Remember Secret Key on this device' }).check()
     }
   }
   await page.getByRole('button', { name: 'Sign in' }).click()

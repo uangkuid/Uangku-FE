@@ -93,7 +93,6 @@ const CREDENTIALS = {
   email: 'budi@uangku.id',
   password: 'pw',
   secretKey: 'UANGKU-ABC123-DEF456-GH789-JK012-MN345',
-  trusted: false,
 }
 
 type Answer = { status?: number; body: unknown }
@@ -213,7 +212,6 @@ describe('signIn', () => {
 })
 
 describe('unlocking without the server', () => {
-  const TRUSTED = { ...CREDENTIALS, trusted: true }
   const online = {
     '/auth/salt': { body: envelope({ salt: 'SALT', iterations: 600000 }) },
     '/auth/login': { body: envelope(LOGIN) },
@@ -234,16 +232,16 @@ describe('unlocking without the server', () => {
   beforeEach(async () => {
     localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
     backend(online)
-    await new AuthRepositoryImpl().signIn(TRUSTED)
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
   })
 
   it('opens the keys the device kept, without a request', async () => {
     const fetchMock = reloadOffline()
 
-    const user = await new AuthRepositoryImpl().signIn(TRUSTED)
+    const user = await new AuthRepositoryImpl().signIn(CREDENTIALS)
 
     expect(user).toMatchObject({ id: 'u1', name: 'Budi' })
-    expect(crypto.prepareLogin).toHaveBeenCalledWith('pw', TRUSTED.secretKey, 'SALT', 600000)
+    expect(crypto.prepareLogin).toHaveBeenCalledWith('pw', CREDENTIALS.secretKey, 'SALT', 600000)
     expect(crypto.completeLogin).toHaveBeenCalledWith(
       crypto.preparation,
       'WRAPPED',
@@ -259,7 +257,7 @@ describe('unlocking without the server', () => {
   it('keeps no password, Secret Key or token', () => {
     const kept = localStorage.getItem(OFFLINE_VAULT_KEY)!
 
-    expect(kept).not.toContain(TRUSTED.secretKey)
+    expect(kept).not.toContain(CREDENTIALS.secretKey)
     expect(kept).not.toContain('"pw"')
     expect(kept).not.toContain('"access"')
   })
@@ -270,7 +268,7 @@ describe('unlocking without the server', () => {
       new crypto.UangkuCryptoError('INTEGRITY_CHECK_FAILURE'),
     )
 
-    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toEqual(
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
       new AuthFailure({ kind: 'wrongOffline' }),
     )
     expect(keyring.session).toBeNull()
@@ -281,7 +279,7 @@ describe('unlocking without the server', () => {
     useSessionStore().lock({ ...USER_DTO, isPinEnabled: true } as never)
     down()
 
-    await new AuthRepositoryImpl().signIn(TRUSTED)
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
 
     expect(useSessionStore().status).toBe('unlocked')
   })
@@ -298,7 +296,7 @@ describe('unlocking without the server', () => {
     const session = useSessionStore()
     session.reset()
 
-    const signingIn = new AuthRepositoryImpl().signIn(TRUSTED)
+    const signingIn = new AuthRepositoryImpl().signIn(CREDENTIALS)
     await vi.advanceTimersByTimeAsync(4_999)
     expect(session.status).toBe('unknown')
 
@@ -317,7 +315,7 @@ describe('unlocking without the server', () => {
     })
     crypto.prepareLogin.mockClear()
 
-    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toEqual(
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
       new AuthFailure({ kind: 'unreachable' }),
     )
     expect(crypto.prepareLogin).not.toHaveBeenCalled()
@@ -331,7 +329,7 @@ describe('unlocking without the server', () => {
       '/auth/login': { status: 400, body: envelope(null, 400, WRONG_CREDENTIALS) },
     })
 
-    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toEqual(
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toEqual(
       new AuthFailure({ kind: 'invalidCredentials' }),
     )
   })
@@ -343,7 +341,7 @@ describe('unlocking without the server', () => {
       return crypto.session
     })
 
-    await expect(new AuthRepositoryImpl().signIn(TRUSTED)).rejects.toBeInstanceOf(AuthFailure)
+    await expect(new AuthRepositoryImpl().signIn(CREDENTIALS)).rejects.toBeInstanceOf(AuthFailure)
     expect(crypto.session.destroy).toHaveBeenCalled()
     expect(keyring.session).toBeNull()
   })
@@ -353,12 +351,12 @@ describe('unlocking without the server', () => {
     await new AuthRepositoryImpl().signOut()
 
     expect(new OfflineVault().access()).toEqual({ state: 'none' })
-    expect(new OfflineVault().isTrusted('budi@uangku.id')).toBe(true)
+    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
   })
 
   it('leaves an unlocked session unlocked when a late answer confirms it', async () => {
     reloadOffline()
-    await new AuthRepositoryImpl().signIn(TRUSTED)
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
     backend({
       '/auth/refresh-token': { body: envelope({ token: tokenFor('u1') }) },
       '/user': { body: envelope({ ...USER_DTO, name: 'Budi Santoso' }) },
@@ -373,7 +371,7 @@ describe('unlocking without the server', () => {
 
   it('ends the session of a blocked account, however late the answer', async () => {
     reloadOffline()
-    await new AuthRepositoryImpl().signIn(TRUSTED)
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
     backend({
       '/auth/refresh-token': { body: envelope({ token: tokenFor('u1') }) },
       '/user': { status: 403, body: envelope(null, 403, 'Akun dinonaktifkan') },
@@ -389,20 +387,11 @@ describe('unlocking without the server', () => {
     expect(keyring.isUnlocked).toBe(false)
   })
 
-  it('stops trusting the device when it is unlocked offline without the tick', async () => {
-    reloadOffline()
-
-    await new AuthRepositoryImpl().signIn(CREDENTIALS)
-
-    expect(useSessionStore().status).toBe('unlocked')
-    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
-  })
-
   it('does not count an offline unlock as a contact', async () => {
     const before = localStorage.getItem(OFFLINE_VAULT_KEY)
     reloadOffline()
 
-    await new AuthRepositoryImpl().signIn(TRUSTED)
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
 
     expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBe(before)
   })
@@ -413,14 +402,6 @@ describe('unlocking without the server', () => {
     await new AuthRepositoryImpl().signOut()
 
     expect(new OfflineVault().access()).toEqual({ state: 'none' })
-  })
-
-  it('stops for a device that is no longer trusted', async () => {
-    backend(online)
-
-    await new AuthRepositoryImpl().signIn(CREDENTIALS)
-
-    expect(localStorage.getItem(OFFLINE_VAULT_KEY)).toBeNull()
   })
 })
 

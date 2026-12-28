@@ -71,7 +71,7 @@ const save = async (wrapper: Page) => {
 }
 
 describe('EmergencyKitPage', () => {
-  it('does not trust the device in offline mode unless the user ticks it', async () => {
+  it('does not remember the key in offline mode unless the user ticks it', async () => {
     localStorage.setItem(OFFLINE_PREVIEW_KEY, 'true')
     const wrapper = await open()
     localStorage.clear()

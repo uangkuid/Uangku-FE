@@ -29,6 +29,8 @@ export interface UnsyncedChange {
   amount: number
   /** When it was first sent, in milliseconds; null while the backend certainly does not have it. */
   sentAt: number | null
+  /** The balance counts it without saying so: the backend is about to have it. */
+  quiet?: boolean
 }
 
 /**
@@ -36,7 +38,7 @@ export interface UnsyncedChange {
  * (each calls `load`): the personal ones, and the family's that the user was added to. They are read
  * once per page load; a new wallet, a rename and sleep reach the backend first and then change this
  * list, so it stays right without a second read. Only the family's, which others change too, are read
- * again (`refreshFamily`). Until the personal ones are answered, a trusted device shows its copy.
+ * again (`refreshFamily`). Until the personal ones are answered, the device shows its copy.
  */
 export const useWalletsStore = defineStore('wallets', () => {
   const session = useSessionStore()
@@ -58,7 +60,10 @@ export const useWalletsStore = defineStore('wallets', () => {
             const { included, unsure } = changesTo(wallet)
             if (!(included.length || unsure.length) || wallet.unreadable) return wallet
             const balance = included.reduce((sum, { amount }) => sum + amount, wallet.balance)
-            const count = { included: included.length, unsure: unsure.length }
+            const count = {
+              included: included.filter(({ quiet }) => !quiet).length,
+              unsure: unsure.length,
+            }
             return { ...wallet, balance, unsynced: count }
           })
         : list.value,
@@ -373,7 +378,9 @@ export const useWalletsStore = defineStore('wallets', () => {
   function unsyncedIn(counted: WalletAccount[]): UnsyncedCount {
     const changes = counted.filter((wallet) => wallet.unsynced).map(changesTo)
     const unsure = new Set(changes.flatMap((each) => each.unsure.map(({ id }) => id)))
-    const included = new Set(changes.flatMap((each) => each.included.map(({ id }) => id)))
+    const included = new Set(
+      changes.flatMap((each) => each.included.filter(({ quiet }) => !quiet).map(({ id }) => id)),
+    )
     // One that is unsure in either wallet is unsure in the total.
     for (const id of unsure) included.delete(id)
     return { included: included.size, unsure: unsure.size }

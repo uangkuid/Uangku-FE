@@ -44,7 +44,8 @@ export function useTransactionDetails() {
   /** Why it can be neither changed nor deleted here; of a transfer, both sides have to be. */
   const locked = computed(() => {
     if (queued.value) {
-      return queued.value.attempted
+      // Deleting waits for an answer that is due any time now.
+      return queued.value.attempted && !outbox.isQuiet(queued.value)
         ? "It was sent, and the answer is still to come. You can change it once it's synced."
         : ''
     }

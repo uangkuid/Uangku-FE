@@ -25,6 +25,7 @@ import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraSwitch from '@/core/designsystem/switch/OraSwitch.vue'
 import { useThemeStore } from '@/core/layout/theme'
 import { userInitials } from '@/core/model'
+import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanvas'
 import { useChangeName } from '@/features/auth/presentation/composables/useChangeName'
@@ -40,6 +41,7 @@ import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
+import InstallAppCard from './InstallAppCard.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
 import SecretKeySheet from './SecretKeySheet.vue'
 import SetPinSheet from './SetPinSheet.vue'
@@ -304,6 +306,8 @@ async function onPhotoPicked(event: Event) {
           </template>
         </OraListItem>
       </OraList>
+
+      <InstallAppCard v-if="offlineModeEnabled()" />
 
       <OraList>
         <OraListItem>

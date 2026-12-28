@@ -6,7 +6,7 @@ const SAVE_AFTER_MS = 300
 
 /**
  * The highest revision seen of each record of one kind. A lower one later on is a rollback: the server
- * serving an older, still validly signed version. On a trusted device those that were proven outlive a
+ * serving an older, still validly signed version. In offline mode those that were proven outlive a
  * reload. The others do not: a number that the server made up would lock the record out for good.
  */
 export class HighestRevisions {
