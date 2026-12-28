@@ -214,6 +214,73 @@ describe('PasswordRepositoryImpl.change', () => {
     expect(useSessionStore().status).toBe('unlocked')
   })
 
+  /** The change's answer is lost, and the salt can't be read until `reachable` says so. */
+  function lostServer() {
+    const state = { reachable: false, salt: 'new-salt' }
+    const fetchMock = stubFetch((path) => {
+      if (path === '/api/auth/change-password') return new TypeError('connection reset')
+      if (path !== '/api/auth/salt') return ok
+      if (!state.reachable) return new TypeError('connection reset')
+      return { body: envelope({ salt: state.salt, iterations: 600_000 }) }
+    })
+    const sentChanges = () =>
+      fetchMock.mock.calls.filter(([url]) => url === '/api/auth/change-password').length
+    return { state, sentChanges }
+  }
+
+  it('settles an unknown outcome before another change is made', async () => {
+    const { state, sentChanges } = lostServer()
+
+    await expect(passwords.change(CHANGE)).rejects.toMatchObject({
+      error: { kind: 'unreachable' },
+    })
+    await expect(passwords.change(CHANGE)).rejects.toMatchObject({
+      error: { kind: 'unreachable' },
+    })
+    expect(useSessionStore().status).toBe('unlocked')
+    state.reachable = true
+    await passwords.change(CHANGE)
+
+    expect(crypto.changeCredentials).toHaveBeenCalledOnce()
+    expect(sentChanges()).toBe(1)
+    expect(useSessionStore().confirmation).toBe(PASSWORD_CHANGED_NOTICE)
+    expect(drop).toHaveBeenCalledWith(USER.id)
+  })
+
+  it('tries again once the earlier change turns out not to have been made', async () => {
+    const { state, sentChanges } = lostServer()
+    await expect(passwords.change(CHANGE)).rejects.toMatchObject({ error: { kind: 'unreachable' } })
+
+    state.reachable = true
+    state.salt = 'old-salt'
+    await expect(passwords.change(CHANGE)).rejects.toMatchObject({ error: { kind: 'unreachable' } })
+
+    expect(sentChanges()).toBe(2)
+    expect(useSessionStore().status).toBe('unlocked')
+  })
+
+  it('settles an unknown outcome when the current password is checked again', async () => {
+    const { state } = lostServer()
+    await expect(passwords.change(CHANGE)).rejects.toMatchObject({ error: { kind: 'unreachable' } })
+
+    state.reachable = true
+    await passwords.check('the old password')
+
+    expect(useSessionStore().confirmation).toBe(PASSWORD_CHANGED_NOTICE)
+    expect(crypto.completeLogin).not.toHaveBeenCalled()
+  })
+
+  it('forgets an unknown outcome at the next unlock', async () => {
+    const { state } = lostServer()
+    await expect(passwords.change(CHANGE)).rejects.toMatchObject({ error: { kind: 'unreachable' } })
+
+    keyring.set(session(), USER.id, 'ORATA-KEY', KEYS)
+    state.reachable = true
+    await expect(passwords.check('the new password')).resolves.toBe('old-auth')
+
+    expect(useSessionStore().status).toBe('unlocked')
+  })
+
   it('leaves another account that signed in meanwhile alone', async () => {
     stubFetch((path) => {
       if (path === '/api/auth/change-password') useSessionStore().unlock({ ...USER, id: 'u2' })

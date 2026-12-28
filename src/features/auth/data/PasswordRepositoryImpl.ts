@@ -1,4 +1,4 @@
-import { UangkuCryptoError } from '@uangku/core-crypto'
+import { UangkuCryptoError, type UnlockedSession } from '@uangku/core-crypto'
 import { keyring } from '@/core/crypto/keyring'
 import { checkOwner, currentOwner } from '@/core/crypto/ownEnvelopes'
 import { uangkuCrypto } from '@/core/crypto/uangkuCrypto'
@@ -19,6 +19,13 @@ export const PASSWORD_CHANGED_NOTICE = 'Password changed. Sign in again.'
 
 /** `docs/api-contract.md` §4.5. */
 export class PasswordRepositoryImpl implements PasswordRepository {
+  /**
+   * The new salt of a change that got no answer while the account's could not be read either. It is
+   * the only way left to tell whether it was made, and it is about that unlock only: after a later
+   * sign-in the account may well have it.
+   */
+  private unsettled: { unlocked: UnlockedSession; salt: string } | null = null
+
   constructor(
     private readonly offline: Pick<OfflineAccessRepository, 'drop'> = new OfflineVault(),
   ) {}
@@ -28,6 +35,8 @@ export class PasswordRepositoryImpl implements PasswordRepository {
       const { email, owner, secretKey, keys } = this.current()
       const crypto = uangkuCrypto()
       const { salt, iterations } = (await authApi.salt(email)).data
+      // The session has just ended, and the sheet with it: no proof is ever used.
+      if (this.settle(owner, salt)) return ''
       const { authKey, preparation } = await crypto.prepareLogin(
         password,
         secretKey,
@@ -72,6 +81,10 @@ export class PasswordRepositoryImpl implements PasswordRepository {
       const { owner, secretKey } = current
       email = current.email
       userId = owner.userId
+      // An earlier try is settled before another one is made, which would have another salt.
+      if (this.unsettled?.unlocked === owner.session) {
+        if (this.settle(owner, (await authApi.salt(email)).data.salt)) return
+      }
       const crypto = uangkuCrypto()
       const next = await crypto.changeCredentials(
         owner.session,
@@ -95,7 +108,7 @@ export class PasswordRepositoryImpl implements PasswordRepository {
           uuid,
         })
       } catch (error) {
-        if (!(await this.tookEffect(error, email, salt))) throw error
+        if (!(await this.tookEffect(error, email, salt, owner.session))) throw error
       }
     } catch (error) {
       throw new AuthFailure(toPasswordError(error))
@@ -106,9 +119,15 @@ export class PasswordRepositoryImpl implements PasswordRepository {
   /**
    * Whether a change that got no clear answer was made all the same: the account then has the new
    * salt. Telling the user it failed would leave them typing a password that no longer works. A 409
-   * counts too: the backend answers it for any failure, also one after the change was stored.
+   * counts too: the backend answers it for any failure, also one after the change was stored. It
+   * stores the salt in the transaction that ends every session and PIN enrolment.
    */
-  private async tookEffect(error: unknown, email: string, salt: string): Promise<boolean> {
+  private async tookEffect(
+    error: unknown,
+    email: string,
+    salt: string,
+    unlocked: UnlockedSession,
+  ): Promise<boolean> {
     const unclear =
       error instanceof ApiError &&
       (error.status === 0 || error.status === 401 || error.status === 409 || error.status >= 500)
@@ -116,8 +135,20 @@ export class PasswordRepositoryImpl implements PasswordRepository {
     try {
       return (await authApi.salt(email)).data.salt === salt
     } catch {
+      this.unsettled = { unlocked, salt }
       return false
     }
+  }
+
+  /** Signs out if the unsettled try did change the password, which `accountSalt` then shows. */
+  private settle(
+    owner: { userId: string; session: UnlockedSession },
+    accountSalt: string,
+  ): boolean {
+    const { unsettled } = this
+    if (unsettled?.unlocked !== owner.session || unsettled.salt !== accountSalt) return false
+    this.end(useSessionStore(), owner.userId)
+    return true
   }
 
   /**

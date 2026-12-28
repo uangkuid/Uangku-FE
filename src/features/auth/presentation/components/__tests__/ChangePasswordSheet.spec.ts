@@ -105,6 +105,23 @@ describe('ChangePasswordSheet', () => {
     expect(primary(wrapper).attributes('disabled')).toBeUndefined()
   })
 
+  it('does not go on with passwords edited while the code was sent', async () => {
+    let send!: (code: PinCode) => void
+    requestCode.mockReturnValueOnce(new Promise<PinCode>((resolve) => (send = resolve)))
+    const wrapper = mountSheet()
+    await toCode(wrapper)
+
+    await type(wrapper, 'new-password', 'another password')
+    send({ email: 'orata@uangku.com', uuid: 'code-1' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Step 2 of 3')
+    await type(wrapper, 'confirm-password', 'another password')
+    await submit(wrapper)
+    expect(wrapper.text()).toContain('Step 3 of 3')
+    expect(requestCode).toHaveBeenCalledOnce()
+  })
+
   it('emails the code and changes the password with it', async () => {
     const wrapper = mountSheet()
     await toCode(wrapper)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
+import { nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
 import OtpField from '@/features/auth/presentation/components/OtpField.vue'
@@ -60,9 +60,15 @@ const {
 // What ended the session, e.g. a changed password, is confirmed for a while, and once.
 const session = useSessionStore()
 let dismissal: ReturnType<typeof setTimeout> | undefined
-onMounted(() => {
-  if (session.confirmation) dismissal = setTimeout(session.dismissConfirmation, 8_000)
-})
+// It can also arrive after this screen: a lost answer is settled once the session has ended.
+watch(
+  () => session.confirmation,
+  (confirmation) => {
+    clearTimeout(dismissal)
+    if (confirmation) dismissal = setTimeout(session.dismissConfirmation, 8_000)
+  },
+  { immediate: true },
+)
 onUnmounted(() => {
   clearTimeout(dismissal)
   session.dismissConfirmation()

@@ -98,7 +98,8 @@ export function useChangePassword() {
     failure.value = ''
     if (step.value === 1) await check()
     else if (step.value === 2) {
-      if (stands() || (await send())) step.value = 3
+      // The passwords can be edited while the code is sent, so they are checked again after it.
+      if ((stands() || (await send())) && canContinue.value) step.value = 3
     } else await change()
   }
 

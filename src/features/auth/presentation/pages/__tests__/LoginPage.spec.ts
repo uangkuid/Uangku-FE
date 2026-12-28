@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -297,6 +298,20 @@ describe('LoginPage', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Password changed. Sign in again.')
     wrapper.unmount()
     expect(session.confirmation).toBeNull()
+  })
+
+  it('dismisses a confirmation that arrives while it is open', async () => {
+    vi.useFakeTimers()
+    const session = useSessionStore()
+    const wrapper = mountLogin()
+
+    session.confirm('Password changed. Sign in again.')
+    await nextTick()
+    expect(wrapper.text()).toContain('Password changed. Sign in again.')
+
+    vi.advanceTimersByTime(8_000)
+    expect(session.confirmation).toBeNull()
+    vi.useRealTimers()
   })
 
   it('toggles password visibility', async () => {

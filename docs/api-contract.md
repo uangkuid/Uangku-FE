@@ -686,9 +686,11 @@ untuk kegagalan lain, **juga yang terjadi setelah kredensial tersimpan**; `429`.
 
 Di FE (`PasswordRepositoryImpl`): password lama diperiksa di perangkat dulu, dengan membuka private key yang
 masih terbungkus (disimpan `keyring` di memori sejak unlock). Kalau jawaban `change-password` tidak jelas
-(tidak sampai, `401`, `409`, `5xx`), `POST /auth/salt` dibaca: salt yang sudah baru berarti berhasil. Setelah
-berhasil FE tidak memanggil logout, hanya membuang state lokal (§2.6); antrean outbox dibiarkan karena
-keypair-nya sama.
+(tidak sampai, `401`, `409`, `5xx`), `POST /auth/salt` dibaca: salt yang sudah baru berarti berhasil (server
+menyimpannya dalam satu transaksi dengan pencabutan sesi dan perangkat PIN). Kalau salt juga tidak bisa
+dibaca, FE mengingat salt barunya selama sesi unlock itu dan mengeceknya dulu sebelum percobaan berikutnya.
+Setelah berhasil FE tidak memanggil logout, hanya membuang state lokal (§2.6); antrean outbox dibiarkan
+karena keypair-nya sama.
 
 ### 4.6 Lupa password (data lama hilang)
 

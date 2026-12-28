@@ -670,6 +670,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
         wrappedPrivateKey = String(body.new_wrapped_private_key)
         wrappedSignPrivateKey = String(body.new_wrapped_sign_private_key)
         backend.hasSession = false
+        backend.pinDevices.clear()
         return reply(200, null, 'Change password success')
       case 'POST /auth/pin/init':
         return reply(200, null, 'Init pin success')
