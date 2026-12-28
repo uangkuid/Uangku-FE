@@ -266,6 +266,19 @@ describe('AccountSheet', () => {
     expect(signOut).not.toHaveBeenCalled()
   })
 
+  it('opens the Privacy Policy over the account sheet', async () => {
+    const wrapper = mountSheet()
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Privacy Policy')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('Who we are')
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
   it.each([
     ['Family', 'family'],
     ['Wallet', 'wallets'],
