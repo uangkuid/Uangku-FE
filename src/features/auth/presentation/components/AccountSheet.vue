@@ -45,6 +45,7 @@ import DateSettingsSheet from './DateSettingsSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import InstallAppCard from './InstallAppCard.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
+import PrivacyPolicySheet from './PrivacyPolicySheet.vue'
 import SecretKeySheet from './SecretKeySheet.vue'
 import SetPinSheet from './SetPinSheet.vue'
 import TurnOffPinSheet from './TurnOffPinSheet.vue'
@@ -68,6 +69,7 @@ const dateSettings = useOverlay()
 const safetyNumber = useOverlay()
 const secretKey = useOverlay()
 const category = useOverlay()
+const privacyPolicy = useOverlay()
 /** Sheets stacked over the category list. */
 const aboveCategory = ref(0)
 const session = useSessionStore()
@@ -209,6 +211,7 @@ async function onPhotoPicked(event: Event) {
       turnOffPin.isOpen ||
       secretKey.isOpen ||
       category.isOpen ||
+      privacyPolicy.isOpen ||
       askLogout.isOpen
     "
     :receded="
@@ -220,7 +223,8 @@ async function onPhotoPicked(event: Event) {
           safetyNumber.isOpen ||
           setPin.isOpen ||
           turnOffPin.isOpen ||
-          secretKey.isOpen
+          secretKey.isOpen ||
+          privacyPolicy.isOpen
     "
     @close="emit('close')"
   >
@@ -345,7 +349,12 @@ async function onPhotoPicked(event: Event) {
       </OraList>
 
       <OraList>
-        <OraListItem :as="ComingSoonLink">
+        <OraListItem
+          as="button"
+          class="w-full"
+          aria-haspopup="dialog"
+          @click="privacyPolicy.open()"
+        >
           <template #leading><IconDocument class="size-6 text-on-surface-variant" /></template>
           <template #headline>Privacy Policy</template>
           <template #trailing><IconChevronRight class="size-6" /></template>
@@ -439,6 +448,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <SecretKeySheet v-if="secretKey.isOpen" @close="secretKey.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <PrivacyPolicySheet v-if="privacyPolicy.isOpen" @close="privacyPolicy.close()" />
     </OraOverlay>
     <OraOverlay>
       <OwnSafetyNumberSheet v-if="safetyNumber.isOpen" @close="safetyNumber.close()" />
