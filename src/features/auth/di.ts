@@ -1,11 +1,17 @@
 import { walletUseCases } from '@/features/wallet/di'
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
+import { DeviceSessionRepositoryImpl } from './data/DeviceSessionRepositoryImpl'
 import { OfflineVault } from './data/local/OfflineVault'
 import { PasswordRepositoryImpl } from './data/PasswordRepositoryImpl'
 import { PinRepositoryImpl } from './data/PinRepositoryImpl'
 import { PinUnlockRepositoryImpl } from './data/PinUnlockRepositoryImpl'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
 import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
+import {
+  listDevicesUseCase,
+  signOutDeviceUseCase,
+  signOutOtherDevicesUseCase,
+} from './domain/usecase/devices'
 import {
   canUnlockWithPinUseCase,
   declinePinUnlockUseCase,
@@ -56,6 +62,7 @@ const secretKeyStorage = new SecretKeyStorage()
 const pinUnlockRepository = new PinUnlockRepositoryImpl(secretKeyStorage)
 const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
 const passwordRepository = new PasswordRepositoryImpl(offlineVault)
+const deviceSessionRepository = new DeviceSessionRepositoryImpl()
 
 export const pinUseCases = {
   requestCode: requestPinCodeUseCase(pinRepository),
@@ -66,6 +73,12 @@ export const pinUseCases = {
   shouldOfferUnlock: shouldOfferPinUnlockUseCase(pinUnlockRepository),
   enrolUnlock: enrolPinUnlockUseCase(pinUnlockRepository),
   declineUnlock: declinePinUnlockUseCase(pinUnlockRepository),
+}
+
+export const deviceUseCases = {
+  list: listDevicesUseCase(deviceSessionRepository),
+  signOut: signOutDeviceUseCase(deviceSessionRepository),
+  signOutOthers: signOutOtherDevicesUseCase(deviceSessionRepository),
 }
 
 export const passwordUseCases = {
