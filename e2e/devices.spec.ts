@@ -1,6 +1,9 @@
 import { ACCOUNT, signIn } from './support/mockApi'
 import { test, expect, type Page } from './support/test'
 
+// The sheet shows days in the browser's time, and the fake devices signed in at +07:00.
+test.use({ timezoneId: 'Asia/Jakarta' })
+
 async function openDevices(page: Page) {
   await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
   await page
