@@ -2,7 +2,8 @@ import { UangkuCryptoError } from '@uangku/core-crypto'
 import type { User } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
 import type { AuthError } from '../../domain/model/AuthError'
-import type { UserDto } from './dto'
+import type { DeviceSession } from '../../domain/model/DeviceSession'
+import type { DeviceSessionDto, UserDto } from './dto'
 
 /** The backend's login message for a wrong email, password or Secret Key. */
 export const WRONG_CREDENTIALS = 'Wrong email or credentials!'
@@ -37,8 +38,8 @@ export function toPhotoError(error: unknown): AuthError {
 }
 
 /**
- * Maps a failed `PUT /user` or `PUT /user/date`: a 400 is about the value, not the credentials it
- * means at sign-in.
+ * Maps a failed request about the account's settings or devices: a 400 is about what was sent, not
+ * the credentials it means at sign-in.
  */
 export function toSettingError(error: unknown): AuthError {
   if (error instanceof ApiError && error.status === 400) return { kind: 'unexpected' }
@@ -132,6 +133,22 @@ export function toUser(dto: UserDto): User {
     isPinEnabled: Boolean(dto.config?.is_pin_enabled),
     family: dto.family ? { id: dto.family.id, role: dto.family.role } : null,
   }
+}
+
+export function toDeviceSession(dto: DeviceSessionDto): DeviceSession {
+  return {
+    id: dto.id,
+    name: dto.device_name,
+    type: dto.device_type,
+    current: dto.is_current,
+    signedInAt: toTime(dto.signed_in_at),
+    lastActiveAt: toTime(dto.last_active_at),
+  }
+}
+
+function toTime(value: string | null): number | null {
+  const time = value ? Date.parse(value) : NaN
+  return Number.isNaN(time) ? null : time
 }
 
 /** Maps a request or crypto failure to an `AuthError` (`docs/api-contract.md` §1.5, §3.1, §4.3). */

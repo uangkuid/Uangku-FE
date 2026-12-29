@@ -84,3 +84,13 @@ export interface ChangePasswordRequestDto {
   otp: string
   uuid: string
 }
+
+/** One entry of `GET /user/sessions`. */
+export interface DeviceSessionDto {
+  id: string
+  device_name: string | null
+  device_type: 'phone' | 'tablet' | 'computer' | null
+  is_current: boolean
+  signed_in_at: string | null
+  last_active_at: string | null
+}

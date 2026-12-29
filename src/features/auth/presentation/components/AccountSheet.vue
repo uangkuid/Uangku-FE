@@ -5,6 +5,7 @@ import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
 import IconCalendar from '@/core/designsystem/icons/IconCalendar.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
+import IconDevices from '@/core/designsystem/icons/IconDevices.vue'
 import IconDocument from '@/core/designsystem/icons/IconDocument.vue'
 import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
@@ -44,6 +45,7 @@ import CategoryListSheet from '@/features/category/presentation/components/Categ
 import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import ChangePasswordSheet from './ChangePasswordSheet.vue'
 import DateSettingsSheet from './DateSettingsSheet.vue'
+import DevicesSheet from './DevicesSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import InstallAppCard from './InstallAppCard.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
@@ -98,9 +100,11 @@ const cards = computed<Row[][]>(() => [
   ],
 ])
 const changePassword = useOverlay(isChangingPassword)
+const devices = useOverlay()
 const securityRows: Row[] = [
   { label: 'Change Password', icon: IconPassword, open: () => changePassword.open() },
   { label: 'Change Secret Key', icon: IconKey },
+  { label: 'Devices', icon: IconDevices, open: () => devices.open() },
 ]
 
 /** What an `OraListItem` needs to be the row's link or button. */
@@ -216,6 +220,7 @@ async function onPhotoPicked(event: Event) {
       category.isOpen ||
       privacyPolicy.isOpen ||
       changePassword.isOpen ||
+      devices.isOpen ||
       askLogout.isOpen
     "
     :receded="
@@ -229,7 +234,8 @@ async function onPhotoPicked(event: Event) {
           turnOffPin.isOpen ||
           secretKey.isOpen ||
           privacyPolicy.isOpen ||
-          changePassword.isOpen
+          changePassword.isOpen ||
+          devices.isOpen
     "
     @close="emit('close')"
   >
@@ -446,6 +452,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <ChangePasswordSheet v-if="changePassword.isOpen" @close="changePassword.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <DevicesSheet v-if="devices.isOpen" @close="devices.close()" />
     </OraOverlay>
     <OraOverlay>
       <CategoryListSheet

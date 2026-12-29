@@ -651,6 +651,19 @@ ditimpa.
 - `POST /auth/refresh-token`: tanpa body, `X-Client-Type: web` → `200 { "data": { "token": "…" } }` + `Set-Cookie`. Detail di §2.3.
 - `POST /auth/logout` 🔒: tanpa body, `X-Client-Type: web` → `200`, cookie dihapus. Detail di §2.5.
 
+Perangkat yang sedang masuk (butuh Bearer saja, tidak membaca cookie; `401` di-refresh seperti endpoint
+biasa):
+
+| Endpoint | Sukses | Catatan |
+| --- | --- | --- |
+| `GET /user/sessions` 🔒 | `data: [{ id, device_name, device_type, is_current, signed_in_at, last_active_at }]` | Perangkat ini paling atas, sisanya yang paling baru dipakai. `device_name` dan `device_type` (`phone` \| `tablet` \| `computer`) bisa `null`. `last_active_at` presisi ±5 menit |
+| `DELETE /user/sessions/{id}` 🔒 | `200`, `data: null` | `200` juga kalau sudah tidak ada. `400` kalau `id` perangkat ini (pakai `logout`). 20/menit |
+| `DELETE /user/sessions` 🔒 | `200`, `data: { revoked }` | Semua selain perangkat ini. 10/menit |
+
+`id` tetap sama selama perangkat masih masuk, juga setelah token dirotasi. Perangkat yang dikeluarkan
+langsung kehilangan access token, refresh token, dan unlock dengan PIN; ia tahu saat request berikutnya
+(`401`, refresh `401`, layar login).
+
 ### 4.5 Ganti password / Secret Key (sedang login, data tetap aman)
 
 Urutan: `pre-change-password` → `otp/send/change-password` → `change-password`.

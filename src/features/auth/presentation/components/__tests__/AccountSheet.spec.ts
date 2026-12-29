@@ -255,6 +255,7 @@ describe('AccountSheet', () => {
       'Require PIN',
       'Change Password',
       'Change Secret Key',
+      'Devices',
       'Privacy Policy',
     ]) {
       expect(wrapper.text()).toContain(label)

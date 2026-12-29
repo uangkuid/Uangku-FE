@@ -274,6 +274,45 @@ export interface FakeBackend {
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
   family: { id: string; role: 'Owner' | 'Admin' | 'Member' } | null
+  /** What `GET /user/sessions` answers, this device first; signing one out takes it away. */
+  devices: FakeDevice[]
+}
+
+export interface FakeDevice {
+  id: string
+  device_name: string | null
+  device_type: 'phone' | 'tablet' | 'computer' | null
+  is_current: boolean
+  signed_in_at: string
+  last_active_at: string
+}
+
+/** This browser and two others, one of which was last used long ago. */
+function signedInDevices(): FakeDevice[] {
+  const signedIn = '2026-12-02T09:00:00+07:00'
+  const device = (
+    id: string,
+    name: string,
+    type: FakeDevice['device_type'],
+    lastActive: string,
+  ): FakeDevice => ({
+    id,
+    device_name: name,
+    device_type: type,
+    is_current: false,
+    signed_in_at: signedIn,
+    last_active_at: lastActive,
+  })
+  return [
+    { ...device('here', 'Chrome on Windows', 'computer', signedIn), is_current: true },
+    device(
+      'phone',
+      'Safari on iPhone',
+      'phone',
+      new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    ),
+    device('laptop', 'Firefox on macOS', 'computer', '2026-12-14T10:00:00+07:00'),
+  ]
 }
 
 /** The URL the fake backend serves a new avatar from: a 1x1 PNG, which the CSP allows (`data:`). */
@@ -307,6 +346,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     createdFamilies: [],
     joins: [],
     family: null,
+    devices: signedInDevices(),
   }
   let transactions = (await transactionRecords()).map((transaction) => ({ ...transaction }))
   /** Stores a write's balance, or says that it does not build on the last snapshot. */
@@ -528,7 +568,20 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       return reply(200, null, 'Transaction updated successfully')
     }
 
+    const deviceOf = /^\/user\/sessions\/([^/]+)$/.exec(path)
+    if (request.method() === 'DELETE' && deviceOf) {
+      backend.devices = backend.devices.filter((device) => device.id !== deviceOf[1])
+      return reply(200, null, 'Sign out device success')
+    }
+
     switch (`${request.method()} ${path}`) {
+      case 'GET /user/sessions':
+        return reply(200, backend.devices, 'Success get sessions')
+      case 'DELETE /user/sessions': {
+        const revoked = backend.devices.filter((device) => !device.is_current).length
+        backend.devices = backend.devices.filter((device) => device.is_current)
+        return reply(200, { revoked }, 'Sign out other devices success')
+      }
       case 'GET /transaction': {
         const query = url.searchParams
         const size = Number(query.get('per_page') ?? 10)
