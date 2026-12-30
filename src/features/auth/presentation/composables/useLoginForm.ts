@@ -226,6 +226,7 @@ export function useLoginForm() {
     if (passkey.stage.value === 'opening') return
     passkey.cancel()
     prefersTyping.value = !prefersTyping.value
+    prefersPassword.value = false
     pin.value = ''
     wrongPin.value = ''
     failure.value = ''

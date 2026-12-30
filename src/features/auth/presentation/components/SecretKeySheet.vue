@@ -69,7 +69,8 @@ async function download() {
       </p>
       <SecretKeyField v-if="secretKey" key-name="Secret Key" :secret-key="secretKey" />
       <p v-else role="alert" class="text-body-medium text-error">
-        Couldn't read your Secret Key. Sign in again and try once more.
+        You signed in with a passkey, which doesn't use your Secret Key. Find the key in your
+        Emergency Kit. To see it here, sign out, then sign in with your password.
       </p>
       <OraBanner v-if="failed" tone="error" role="alert">
         Couldn't make your Emergency Kit. Try again, and copy your Secret Key somewhere safe.

@@ -525,10 +525,13 @@ describe('signing in with a passkey', () => {
 
     await press(wrapper)
     expect(wrapper.get('[role="status"]').text()).toBe('Waiting for your passkey…')
+    expect(wrapper.find('a').exists()).toBe(true)
     used()
     await nextTick()
     expect(wrapper.get('[role="status"]').text()).toBe('Unlocking your data…')
     expect(buttonNamed(wrapper, 'Continue')!.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Create account')
+    expect(wrapper.find('a').exists()).toBe(false)
 
     finish({ kind: 'signedIn', user: LOCKED_USER })
     await flushPromises()
@@ -654,6 +657,12 @@ describe('unlocking with a passkey', () => {
 
     pinUseCases.canUnlock.mockReturnValue(true)
     const withPin = mountLogin()
+    await buttonNamed(withPin, 'Use PIN instead')!.trigger('click')
+    expect(withPin.text()).toContain('Enter your PIN to unlock it.')
+
+    // Also after the password was chosen over the PIN in between.
+    await buttonNamed(withPin, 'Use password instead')!.trigger('click')
+    await buttonNamed(withPin, 'Use passkey instead')!.trigger('click')
     await buttonNamed(withPin, 'Use PIN instead')!.trigger('click')
     expect(withPin.text()).toContain('Enter your PIN to unlock it.')
   })

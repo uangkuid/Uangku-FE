@@ -178,6 +178,7 @@ function toTime(value: string | null): number | null {
 
 /** Maps a request or crypto failure to an `AuthError` (`docs/api-contract.md` §1.5, §3.1, §4.3). */
 export function toAuthError(error: unknown): AuthError {
+  if (error instanceof AuthFailure) return error.error
   if (error instanceof ApiError) return fromApiError(error)
   if (error instanceof UangkuCryptoError) return fromCryptoError(error.code)
   return { kind: 'unexpected' }

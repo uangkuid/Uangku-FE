@@ -14,6 +14,8 @@ export type AuthError =
   | { kind: 'wrongOffline' }
   /** No server, and the saved Secret Key may only be used with one: it has to be typed. */
   | { kind: 'secretKeyNeeded' }
+  /** Opened with a passkey, so this tab has no Secret Key to make new credentials with. */
+  | { kind: 'passwordSignInNeeded' }
   | { kind: 'wrongPin'; attemptsLeft: number | null }
   /** Too many wrong PINs: the server takes none until the next sign-in with the password. */
   | { kind: 'pinBlocked' }

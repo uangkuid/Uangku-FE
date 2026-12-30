@@ -345,7 +345,15 @@ function onUnlock() {
     </p>
     <p v-else class="mt-1 text-center text-body-medium text-on-surface-variant">
       New to Orata?
+      <!-- A sign-in under way cannot be stopped, and would replace the sign-up page. -->
+      <span
+        v-if="busy || passkeyStage === 'opening'"
+        class="text-label-large font-semibold text-primary opacity-60"
+      >
+        Create account
+      </span>
       <RouterLink
+        v-else
         :to="{ name: 'register' }"
         class="focus-ring rounded-corner-xs text-label-large font-semibold text-primary hover:underline"
       >
