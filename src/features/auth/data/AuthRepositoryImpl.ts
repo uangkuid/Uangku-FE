@@ -13,6 +13,7 @@ import { AuthFailure } from '../domain/model/AuthError'
 import type { IncomeDay } from '../domain/model/IncomeDay'
 import { openIncomeDay, sealIncomeDay } from './incomeDay'
 import { OfflineVault, type Vault } from './local/OfflineVault'
+import { openSession } from './openSession'
 import { authApi, userApi } from './remote/authApi'
 import { toAuthError, toPhotoError, toSettingError, toUser } from './remote/mappers'
 
@@ -136,27 +137,7 @@ export class AuthRepositoryImpl implements AuthRepository {
           login.wrapped_sign_private_key,
           login.sign_public_key,
         )
-        let user: User
-        try {
-          user = toUser((await userApi.profileWith(login.token)).data)
-        } catch (error) {
-          unlocked.destroy()
-          throw error
-        }
-
-        const session = useSessionStore()
-        const keys = {
-          publicKey: login.public_key,
-          wrappedPrivateKey: login.wrapped_private_key,
-          signPublicKey: login.sign_public_key,
-          wrappedSignPrivateKey: login.wrapped_sign_private_key,
-        }
-        keyring.set(unlocked, user.id, secretKey, keys)
-        session.setAccessToken(login.token)
-        session.unlock(user)
-        this.offline.keep(user, { salt, iterations, ...keys })
-        broadcastAuth({ type: 'login', userId: user.id })
-        return user
+        return await openSession(this.offline, login, { salt, iterations }, unlocked, secretKey)
       } catch (error) {
         throw new AuthFailure(toAuthError(error))
       }

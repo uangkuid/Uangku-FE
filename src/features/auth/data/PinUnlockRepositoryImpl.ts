@@ -33,6 +33,8 @@ export class PinUnlockRepositoryImpl implements PinUnlockRepository {
       !session.offline &&
       user !== null &&
       user.isPinEnabled &&
+      // A session opened with a passkey does not hold what the PIN would seal.
+      keyring.session?.canSealPin === true &&
       this.secretKeys.has(user.email)
     )
   }

@@ -41,7 +41,11 @@ const USER: User = {
 }
 
 const fakeSession = () =>
-  ({ isDestroyed: false, destroy: vi.fn<() => void>() }) as unknown as UnlockedSession
+  ({
+    isDestroyed: false,
+    canSealPin: true,
+    destroy: vi.fn<() => void>(),
+  }) as unknown as UnlockedSession
 
 const ok: FakeResponse = { body: envelope(null) }
 const UNLOCKED: FakeResponse = {
@@ -408,4 +412,11 @@ describe('the offer', () => {
     )()
     expect(repository.isOfferDeclined()).toBe(false)
   })
+})
+
+it('does not enrol a session opened with a passkey, which cannot seal a PIN', () => {
+  const opened = { isDestroyed: false, canSealPin: false, destroy: vi.fn<() => void>() }
+  keyring.set(opened as unknown as UnlockedSession, USER.id)
+
+  expect(repository.canEnrol()).toBe(false)
 })

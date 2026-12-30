@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../../domain/model/AuthError'
+import type { PasskeyPrompt, PasskeySignIn } from '../../../domain/PasskeyRepository'
 import { usePinUnlockOfferStore } from '../../stores/pinUnlockOffer'
 import LoginPage from '../LoginPage.vue'
 
@@ -32,7 +33,14 @@ const pinUseCases = vi.hoisted(() => ({
   unlock: vi.fn<(pin: string) => Promise<unknown>>(async () => ({})),
   shouldOfferUnlock: vi.fn<() => boolean>(() => false),
 }))
-vi.mock('@/features/auth/di', () => ({ authUseCases: useCases, pinUseCases }))
+const passkeyUseCases = vi.hoisted(() => ({
+  isSupported: vi.fn<() => boolean>(() => false),
+  canUnlock: vi.fn<() => boolean>(() => false),
+  prepare: vi.fn<(purpose: string) => Promise<void>>(async () => {}),
+  signIn: vi.fn<(prompt: PasskeyPrompt) => Promise<PasskeySignIn>>(),
+  unlock: vi.fn<(prompt: PasskeyPrompt) => Promise<unknown>>(async () => ({})),
+}))
+vi.mock('@/features/auth/di', () => ({ authUseCases: useCases, passkeyUseCases, pinUseCases }))
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -44,6 +52,10 @@ afterEach(() => {
   useCases.savedKeyOfflineUse.mockReturnValue(true)
   pinUseCases.canUnlock.mockReturnValue(false)
   pinUseCases.shouldOfferUnlock.mockReturnValue(false)
+  passkeyUseCases.isSupported.mockReturnValue(false)
+  passkeyUseCases.canUnlock.mockReturnValue(false)
+  passkeyUseCases.signIn.mockReset()
+  vi.useRealTimers()
   localStorage.clear()
   route.query = {}
 })
@@ -469,5 +481,215 @@ describe('LoginPage with the PIN', () => {
     await signIn(await goToUnlockStep())
 
     expect(usePinUnlockOfferStore().isOpen).toBe(true)
+  })
+})
+
+const LOCKED_USER = {
+  id: 'u1',
+  name: 'Budi',
+  email: 'budi@uangku.id',
+  avatar: null,
+  isPinEnabled: false,
+  family: null,
+}
+const buttonNamed = (wrapper: ReturnType<typeof mountLogin>, name: string) =>
+  wrapper.findAll('button').find((button) => button.text() === name)
+const failWith = (error: ConstructorParameters<typeof AuthFailure>[0]) => new AuthFailure(error)
+
+describe('signing in with a passkey', () => {
+  beforeEach(() => passkeyUseCases.isSupported.mockReturnValue(true))
+
+  async function press(wrapper: ReturnType<typeof mountLogin>) {
+    await buttonNamed(wrapper, 'Sign in with passkey')!.trigger('click')
+    await flushPromises()
+  }
+
+  it('is not offered by a browser without passkeys', () => {
+    passkeyUseCases.isSupported.mockReturnValue(false)
+    const wrapper = mountLogin()
+
+    expect(buttonNamed(wrapper, 'Sign in with passkey')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('OR')
+    expect(passkeyUseCases.prepare).not.toHaveBeenCalled()
+  })
+
+  it('gets the challenge ahead, says what it waits for, and opens home', async () => {
+    let finish!: (result: PasskeySignIn) => void
+    let used!: () => void
+    passkeyUseCases.signIn.mockImplementation(({ onUsed }) => {
+      used = onUsed!
+      return new Promise((resolve) => (finish = resolve))
+    })
+    const wrapper = mountLogin()
+    expect(passkeyUseCases.prepare).toHaveBeenCalledExactlyOnceWith('signIn')
+
+    await press(wrapper)
+    expect(wrapper.get('[role="status"]').text()).toBe('Waiting for your passkey…')
+    expect(wrapper.find('a').exists()).toBe(true)
+    used()
+    await nextTick()
+    expect(wrapper.get('[role="status"]').text()).toBe('Unlocking your data…')
+    expect(buttonNamed(wrapper, 'Continue')!.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Create account')
+    expect(wrapper.find('a').exists()).toBe(false)
+
+    finish({ kind: 'signedIn', user: LOCKED_USER })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
+    expect(pinUseCases.shouldOfferUnlock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ kind: 'passkeyFailed' }, "Passkey sign-in didn't finish. Try again, or use your email."],
+    [
+      { kind: 'passkeyUnknown' },
+      'That passkey no longer works with Orata. Sign in with your email instead.',
+    ],
+    [{ kind: 'unreachable' }, "We couldn't reach Orata. Check your connection and try again."],
+  ] as const)('explains %o and can be tried again', async (error, text) => {
+    passkeyUseCases.signIn.mockRejectedValue(failWith(error))
+    const wrapper = mountLogin()
+
+    await press(wrapper)
+
+    expect(wrapper.get('[role="alert"]').text()).toBe(text)
+    expect(passkeyUseCases.prepare).toHaveBeenCalledTimes(2)
+    await press(wrapper)
+    expect(passkeyUseCases.signIn).toHaveBeenCalledTimes(2)
+  })
+
+  it('rests for as long as the server asks after too many tries', async () => {
+    vi.useFakeTimers()
+    passkeyUseCases.signIn.mockRejectedValue(failWith({ kind: 'rateLimited', retryAfter: 30 }))
+    const wrapper = mountLogin()
+
+    await press(wrapper)
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      'Too many tries. Wait a minute, then try again.',
+    )
+    expect(buttonNamed(wrapper, 'Sign in with passkey')!.attributes('disabled')).toBeDefined()
+    expect(passkeyUseCases.prepare).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(buttonNamed(wrapper, 'Sign in with passkey')!.attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('asks for the password of the account whose passkey cannot open the data', async () => {
+    passkeyUseCases.signIn.mockResolvedValue({ kind: 'passwordNeeded', email: 'budi@uangku.id' })
+    const wrapper = mountLogin()
+
+    await press(wrapper)
+
+    expect(wrapper.get<HTMLInputElement>('#locked-email').element.value).toBe('budi@uangku.id')
+    expect(wrapper.text()).toContain(
+      "You're verified, but this passkey can't open your data here. Enter your password and Secret Key.",
+    )
+    await signIn(wrapper)
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'budi@uangku.id' }),
+    )
+  })
+
+  it('closes the dialog when the user goes on with the email', async () => {
+    let signal!: AbortSignal
+    passkeyUseCases.signIn.mockImplementation((prompt) => {
+      signal = prompt.signal!
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(failWith({ kind: 'passkeyFailed' }))),
+      )
+    })
+    const wrapper = mountLogin()
+    await press(wrapper)
+
+    await wrapper.get('#email').setValue('orata@email.com')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(signal.aborted).toBe(true)
+    expect(wrapper.find('#password').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('replaces the challenge while the page stays open', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountLogin()
+    await vi.advanceTimersByTimeAsync(240_000)
+    expect(passkeyUseCases.prepare).toHaveBeenCalledTimes(3)
+
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(240_000)
+    expect(passkeyUseCases.prepare).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('unlocking with a passkey', () => {
+  beforeEach(() => {
+    passkeyUseCases.isSupported.mockReturnValue(true)
+    passkeyUseCases.canUnlock.mockReturnValue(true)
+    const session = useSessionStore()
+    session.setAccessToken('access')
+    session.lock(LOCKED_USER)
+  })
+
+  it('comes before the PIN, and goes back to where the user was', async () => {
+    pinUseCases.canUnlock.mockReturnValue(true)
+    route.query = { redirect: '/wallets' }
+    const wrapper = mountLogin()
+    expect(passkeyUseCases.prepare).toHaveBeenCalledExactlyOnceWith('unlock')
+    expect(wrapper.find('#password').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Use your passkey to unlock your data.')
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(passkeyUseCases.unlock).toHaveBeenCalledOnce()
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/wallets')
+  })
+
+  it('gives way to the PIN or the password, and back', async () => {
+    const wrapper = mountLogin()
+
+    await buttonNamed(wrapper, 'Use password instead')!.trigger('click')
+    expect(wrapper.find('#password').exists()).toBe(true)
+    await buttonNamed(wrapper, 'Use passkey instead')!.trigger('click')
+    expect(buttonNamed(wrapper, 'Unlock with passkey')).toBeDefined()
+
+    pinUseCases.canUnlock.mockReturnValue(true)
+    const withPin = mountLogin()
+    await buttonNamed(withPin, 'Use PIN instead')!.trigger('click')
+    expect(withPin.text()).toContain('Enter your PIN to unlock it.')
+
+    // Also after the password was chosen over the PIN in between.
+    await buttonNamed(withPin, 'Use password instead')!.trigger('click')
+    await buttonNamed(withPin, 'Use passkey instead')!.trigger('click')
+    await buttonNamed(withPin, 'Use PIN instead')!.trigger('click')
+    expect(withPin.text()).toContain('Enter your PIN to unlock it.')
+  })
+
+  it('stays after a failure that may pass', async () => {
+    passkeyUseCases.unlock.mockRejectedValueOnce(failWith({ kind: 'passkeyFailed' }))
+    const wrapper = mountLogin()
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      "Your passkey didn't work. Try again, or use your password.",
+    )
+    expect(buttonNamed(wrapper, 'Unlock with passkey')).toBeDefined()
+  })
+
+  it('asks for the password once the passkey is of no use here', async () => {
+    const wrapper = mountLogin()
+    passkeyUseCases.unlock.mockRejectedValueOnce(failWith({ kind: 'passkeyUnknown' }))
+    passkeyUseCases.canUnlock.mockReturnValue(false)
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('#password').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toContain('no longer works with Orata')
+    expect(buttonNamed(wrapper, 'Use passkey instead')).toBeUndefined()
   })
 })

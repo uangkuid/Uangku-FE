@@ -1,7 +1,7 @@
 import { UangkuCryptoError } from '@uangku/core-crypto'
 import type { User } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
-import type { AuthError } from '../../domain/model/AuthError'
+import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
 import type { DeviceSession } from '../../domain/model/DeviceSession'
 import type { DeviceSessionDto, UserDto } from './dto'
 
@@ -123,6 +123,31 @@ export function toPinUnlockError(error: unknown): AuthError {
   return toAuthError(error)
 }
 
+/** The server knows no such passkey, or not for this account (§4.13). */
+export function isUnknownPasskey(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 410
+}
+
+/** Maps a failed dialog, request or crypto call of using a passkey (§4.13). */
+export function toPasskeyError(error: unknown): AuthError {
+  if (error instanceof AuthFailure) return error.error
+  if (isUnknownPasskey(error)) return { kind: 'passkeyUnknown' }
+  if (error instanceof ApiError) {
+    const reason = (error.data as { reason?: unknown } | null)?.reason
+    if (reason === 'passkey_unavailable') return { kind: 'passkeyUnavailable' }
+    // Also a request that did not validate: neither says anything about a password.
+    if (error.status === 400 && error.data !== null) return { kind: 'passkeyFailed' }
+    return toAuthError(error)
+  }
+  // The dialog: closed, timed out, or refused by the browser or the authenticator.
+  if (error instanceof DOMException) return { kind: 'passkeyFailed' }
+  // The server verified the passkey, yet what it gave does not open what was sealed for it.
+  if (error instanceof UangkuCryptoError && error.code === 'INTEGRITY_CHECK_FAILURE') {
+    return { kind: 'passkeyCannotUnlock' }
+  }
+  return toAuthError(error)
+}
+
 export function toUser(dto: UserDto): User {
   return {
     id: dto.id,
@@ -153,6 +178,7 @@ function toTime(value: string | null): number | null {
 
 /** Maps a request or crypto failure to an `AuthError` (`docs/api-contract.md` §1.5, §3.1, §4.3). */
 export function toAuthError(error: unknown): AuthError {
+  if (error instanceof AuthFailure) return error.error
   if (error instanceof ApiError) return fromApiError(error)
   if (error instanceof UangkuCryptoError) return fromCryptoError(error.code)
   return { kind: 'unexpected' }

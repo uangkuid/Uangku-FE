@@ -169,7 +169,8 @@ export class PasswordRepositoryImpl implements PasswordRepository {
     const email = useSessionStore().user?.email
     const owner = currentOwner()
     const { secretKey, wrappedKeys } = keyring
-    if (!email || !secretKey || !wrappedKeys) throw new Error('The keys are locked')
+    if (!email || !wrappedKeys) throw new Error('The keys are locked')
+    if (!secretKey) throw new AuthFailure({ kind: 'passwordSignInNeeded' })
     return { email, owner, secretKey, keys: wrappedKeys }
   }
 }

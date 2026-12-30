@@ -14,11 +14,21 @@ export type AuthError =
   | { kind: 'wrongOffline' }
   /** No server, and the saved Secret Key may only be used with one: it has to be typed. */
   | { kind: 'secretKeyNeeded' }
+  /** Opened with a passkey, so this tab has no Secret Key to make new credentials with. */
+  | { kind: 'passwordSignInNeeded' }
   | { kind: 'wrongPin'; attemptsLeft: number | null }
   /** Too many wrong PINs: the server takes none until the next sign-in with the password. */
   | { kind: 'pinBlocked' }
   /** This device can no longer unlock with the PIN (expired, revoked, or its key is unreadable). */
   | { kind: 'pinUnlockGone' }
+  /** The passkey dialog was closed or timed out, or the server could not verify what it gave. */
+  | { kind: 'passkeyFailed' }
+  /** The account no longer has this passkey. */
+  | { kind: 'passkeyUnknown' }
+  /** This passkey, or this browser, gives nothing that opens the data. */
+  | { kind: 'passkeyCannotUnlock' }
+  /** The server has passkeys switched off. */
+  | { kind: 'passkeyUnavailable' }
   | { kind: 'accountDisabled'; message: string }
   | { kind: 'rateLimited'; retryAfter: number | null }
   /** No network, a server error, or a server or proxy that rejects this origin. */
