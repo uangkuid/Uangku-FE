@@ -270,6 +270,8 @@ export interface FakeBackend {
   createdPins: Record<string, unknown>[]
   /** The devices that unlock with the PIN: the server's secret of each, by id. */
   pinDevices: Map<string, string>
+  /** The account's passkeys: its keys sealed for each, by credential id. */
+  passkeys: Map<string, Record<string, string>>
   /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
@@ -342,6 +344,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     passwordChanges: [],
     createdPins: [],
     pinDevices: new Map(),
+    passkeys: new Map(),
     avatarUploads: [],
     createdFamilies: [],
     joins: [],
@@ -390,6 +393,25 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     const reason = wrongPins === 5 ? 'pin_blocked' : 'invalid_pin'
     return { reason, attempts_left: 5 - wrongPins }
   }
+
+  let challenges = 0
+  const passkeyChallenge = (allowCredentials: object[]) => ({
+    challenge_id: `challenge-${++challenges}`,
+    options: {
+      challenge: 'AAAA',
+      rpId: 'localhost',
+      userVerification: 'required',
+      allowCredentials,
+    },
+  })
+  const vault = () => ({
+    salt,
+    iterations: ITERATIONS,
+    public_key: publicKey,
+    wrapped_private_key: wrappedPrivateKey,
+    sign_public_key: signPublicKey,
+    wrapped_sign_private_key: wrappedSignPrivateKey,
+  })
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -681,6 +703,30 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           sign_public_key: signPublicKey,
           wrapped_sign_private_key: wrappedSignPrivateKey,
         })
+      case 'POST /auth/passkey/login/options':
+        return reply(200, passkeyChallenge([]))
+      case 'POST /auth/passkey/unlock/options':
+        return reply(
+          200,
+          passkeyChallenge([...backend.passkeys.keys()].map((id) => ({ id, type: 'public-key' }))),
+        )
+      case 'POST /auth/passkey/unlock':
+      case 'POST /auth/passkey/login': {
+        const passkey = backend.passkeys.get(String((body.credential as { id?: unknown }).id))
+        if (!passkey) return reply(410, { reason: 'passkey_unknown' }, 'Not on any account')
+        if (path.endsWith('/unlock')) return reply(200, { ...vault(), ...passkey })
+        if (!body.can_unlock) return reply(200, { email: ACCOUNT.email })
+        backend.hasSession = true
+        backend.logins += 1
+        return reply(200, {
+          id: ACCOUNT.id,
+          name: ACCOUNT.name,
+          avatar: null,
+          token: 'access-token',
+          ...vault(),
+          ...passkey,
+        })
+      }
       case 'POST /auth/refresh-token':
         return backend.hasSession
           ? reply(200, { token: 'access-token' })

@@ -1,3 +1,5 @@
+import type { PasskeyRequestJson } from '@/core/platform/webauthn'
+
 /** Response shapes of the auth endpoints, as the backend sends them (`docs/api-contract.md` §4). */
 
 export interface SaltDto {
@@ -15,6 +17,24 @@ export interface LoginDto {
   /** ECDSA P-256, base64 SPKI DER: verifies what this user signs (envelope v3). */
   sign_public_key: string
   wrapped_sign_private_key: string
+}
+
+/** What a passkey opens (§4.13): the account's keys, wrapped under the password and the passkey. */
+export interface PasskeyVaultDto extends SaltDto {
+  public_key: string
+  wrapped_private_key: string
+  sign_public_key: string
+  wrapped_sign_private_key: string
+  passkey_wrapped_private_key: string
+  passkey_wrapped_sign_private_key: string
+}
+
+/** `POST /auth/passkey/login` with `can_unlock` true (§4.13). */
+export interface PasskeyLoginDto extends LoginDto, PasskeyVaultDto {}
+
+export interface PasskeyChallengeDto {
+  challenge_id: string
+  options: PasskeyRequestJson
 }
 
 export interface CodeDto {

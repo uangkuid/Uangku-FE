@@ -6,13 +6,12 @@ import OtpField from '@/features/auth/presentation/components/OtpField.vue'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
 import { useLoginForm } from '@/features/auth/presentation/composables/useLoginForm'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
-import IconApple from '@/core/designsystem/icons/IconApple.vue'
 import IconArrowLeft from '@/core/designsystem/icons/IconArrowLeft.vue'
 import IconCheck from '@/core/designsystem/icons/IconCheck.vue'
 import IconEye from '@/core/designsystem/icons/IconEye.vue'
-import IconGoogle from '@/core/designsystem/icons/IconGoogle.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import IconMail from '@/core/designsystem/icons/IconMail.vue'
+import IconPasskey from '@/core/designsystem/icons/IconPasskey.vue'
 import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraBusyStatus from '@/core/designsystem/busy-status/OraBusyStatus.vue'
@@ -42,6 +41,16 @@ const {
   canUsePin,
   togglePin,
   onUnlockWithPin,
+  isPasskeySupported,
+  passkeyStage,
+  isPasskeyResting,
+  passkeyFailure,
+  passkeyVerified,
+  usesPasskey,
+  canUsePasskey,
+  togglePasskey,
+  onSignInWithPasskey,
+  onUnlockWithPasskey,
   isLocked,
   isOffline,
   offlineMode,
@@ -88,11 +97,16 @@ watch(
 
 // It is under the form, below the edge of a phone's screen when the PIN gives way to the password.
 const banner = useTemplateRef('banner')
-watch(usesPin, async (shown) => {
-  if (shown) return
+watch([usesPin, usesPasskey], async ([pinShown, passkeyShown]) => {
+  if (pinShown || passkeyShown) return
   await nextTick()
   banner.value?.$el.scrollIntoView?.({ block: 'nearest' })
 })
+
+function onUnlock() {
+  if (usesPasskey.value) return onUnlockWithPasskey()
+  return usesPin.value ? onUnlockWithPin() : onSignIn()
+}
 </script>
 
 <template>
@@ -107,7 +121,7 @@ watch(usesPin, async (shown) => {
       </OraIconButton>
     </template>
 
-    <StepProgress :current="step === 'email' ? 1 : 2" :total="2" />
+    <StepProgress v-if="!usesPasskey" :current="step === 'email' ? 1 : 2" :total="2" />
 
     <form
       v-if="step === 'email'"
@@ -123,16 +137,24 @@ watch(usesPin, async (shown) => {
         dashboard.
       </p>
 
-      <OraButton variant="outlined" size="m">
-        <IconGoogle />
-        <span class="flex-1 pr-8.5 text-center">Sign in with Google</span>
-      </OraButton>
-      <OraButton variant="outlined" size="m">
-        <IconApple />
-        <span class="flex-1 pr-8.5 text-center">Sign in with Apple</span>
-      </OraButton>
+      <template v-if="isPasskeySupported">
+        <OraBusyStatus v-if="passkeyStage !== 'idle'">
+          {{ passkeyStage === 'waiting' ? 'Waiting for your passkey…' : 'Unlocking your data…' }}
+        </OraBusyStatus>
+        <OraButton
+          v-else
+          variant="outlined"
+          size="m"
+          :disabled="isPasskeyResting"
+          @click="onSignInWithPasskey"
+        >
+          <IconPasskey />
+          Sign in with passkey
+        </OraButton>
+        <OraBanner v-if="passkeyFailure" tone="error" role="alert">{{ passkeyFailure }}</OraBanner>
 
-      <OraDivider>OR</OraDivider>
+        <OraDivider>OR</OraDivider>
+      </template>
 
       <OraTextField
         id="email"
@@ -148,27 +170,30 @@ watch(usesPin, async (shown) => {
         <template #icon><IconMail /></template>
       </OraTextField>
 
-      <OraButton type="submit" size="m">Continue</OraButton>
+      <OraButton type="submit" size="m" :disabled="passkeyStage === 'opening'">Continue</OraButton>
     </form>
 
-    <form
-      v-else
-      class="flex flex-col gap-4.5"
-      novalidate
-      @submit.prevent="usesPin ? onUnlockWithPin() : onSignIn()"
-    >
+    <form v-else class="flex flex-col gap-4.5" novalidate @submit.prevent="onUnlock">
       <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
         Unlock your data
       </h1>
       <p class="text-body-large text-on-surface-variant">
-        <template v-if="isOffline">
+        <template v-if="usesPasskey">
+          You're still signed in. Use your passkey to unlock your data.
+        </template>
+        <template v-else-if="isOffline">
           You can unlock Orata on this device without a connection.
         </template>
         <template v-else-if="isLocked">
           You're still signed in, but your data stays locked after the page reloads.
         </template>
         <template v-if="usesPin">Enter your PIN to unlock it.</template>
-        <template v-else>
+        <template v-else-if="passkeyVerified">
+          You're verified, but this passkey can't open your data here. Enter your password{{
+            usesRememberedKey ? '' : ' and Secret Key'
+          }}.
+        </template>
+        <template v-else-if="!usesPasskey">
           Enter your password and secret key. Both stay on this device and are never sent to us.
         </template>
       </p>
@@ -189,7 +214,7 @@ watch(usesPin, async (shown) => {
             v-if="isLocked"
             variant="text"
             aria-label="Not you? Sign out"
-            :disabled="busy"
+            :disabled="busy || passkeyStage !== 'idle'"
             @click="changeAccount"
           >
             Sign out
@@ -205,7 +230,7 @@ watch(usesPin, async (shown) => {
           <template #label>PIN</template>
         </OtpField>
       </div>
-      <template v-else>
+      <template v-else-if="!usesPasskey">
         <OraTextField
           id="password"
           v-model="password"
@@ -283,12 +308,23 @@ watch(usesPin, async (shown) => {
         </div>
       </template>
 
-      <OraBusyStatus v-if="busy">Unlocking your data…</OraBusyStatus>
+      <OraBusyStatus v-if="busy || passkeyStage !== 'idle'">Unlocking your data…</OraBusyStatus>
+      <OraButton v-else-if="usesPasskey" type="submit" size="m" :disabled="isPasskeyResting">
+        <IconPasskey />
+        Unlock with passkey
+      </OraButton>
       <OraButton v-else type="submit" size="m" :disabled="usesPin && pin.length < PIN_LENGTH">
         {{ usesPin ? 'Unlock' : 'Sign in' }}
       </OraButton>
-      <OraButton v-if="canUsePin && !busy" variant="text" @click="togglePin">
+      <OraButton v-if="canUsePin && !usesPasskey && !busy" variant="text" @click="togglePin">
         {{ usesPin ? 'Use password instead' : 'Use PIN instead' }}
+      </OraButton>
+      <OraButton
+        v-if="canUsePasskey && !usesPasskey && !busy"
+        variant="text"
+        @click="togglePasskey"
+      >
+        Use passkey instead
       </OraButton>
 
       <OraBanner v-if="message" ref="banner" tone="error" :role="hasFailure ? 'alert' : undefined">
@@ -296,7 +332,18 @@ watch(usesPin, async (shown) => {
       </OraBanner>
     </form>
 
-    <p class="mt-1 text-center text-body-medium text-on-surface-variant">
+    <p v-if="usesPasskey" class="mt-1 text-center text-body-medium text-on-surface-variant">
+      Prefer typing?
+      <button
+        type="button"
+        class="focus-ring cursor-pointer rounded-corner-xs text-label-large font-semibold text-primary hover:underline disabled:cursor-default disabled:opacity-60"
+        :disabled="passkeyStage === 'opening'"
+        @click="togglePasskey"
+      >
+        {{ canUsePin ? 'Use PIN instead' : 'Use password instead' }}
+      </button>
+    </p>
+    <p v-else class="mt-1 text-center text-body-medium text-on-surface-variant">
       New to Orata?
       <RouterLink
         :to="{ name: 'register' }"

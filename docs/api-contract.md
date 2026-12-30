@@ -195,6 +195,7 @@ pencurian token, dan server mencabut **semua** sesi user, termasuk di HP-nya.
 - Kecuali endpoint PIN (`/auth/pin*`, §4.7): itu request biasa dari user yang sudah login, jadi `401`
   di sana berarti access token kedaluwarsa dan harus di-refresh. PIN atau OTP salah dibalas `400`.
   Sama untuk `pre-change-password` dan `change-password` (§4.5): password lama atau OTP salah dibalas `400`.
+  Juga `/auth/passkey/unlock` dan `/auth/passkey/unlock/options` (§4.13).
 
 | Respons `POST /auth/refresh-token` (web)                       | Tindakan client                                                  |
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -459,7 +460,7 @@ dengan mobile.
   akun, menerima siaran `logout` dari tab lain, atau saat objek itu tidak dipakai lagi.
   `LoginPreparation` bisa langsung di-destroy setelah `completeLogin`.
 - Setelah reload, sesi bisa pulih lewat refresh (§2.2), tapi data tetap terkunci sampai user
-  memasukkan password + Secret Key lagi, atau PIN di perangkat yang terdaftar (§4.7). UI perlu state "terkunci" yang terpisah dari "belum login".
+  memasukkan password + Secret Key lagi, PIN di perangkat yang terdaftar (§4.7), atau passkey (§4.13). UI perlu state "terkunci" yang terpisah dari "belum login".
 - Untuk cache terenkripsi di IndexedDB, pakai `createCacheKey` dan simpan hanya
   `wrappedCacheKeyBase64`. Setelah ganti kredensial, panggil `rewrapCacheKey` dengan sesi baru.
   FE memakainya untuk salinan baca offline (`OfflineCache`, di balik flag; `docs/offline-mode-plan.md` fase 3):
@@ -1166,6 +1167,35 @@ isinya id undangan, kode, kunci preview, fingerprint key family, dan Family Secr
 `POST /family/join` tidak punya kode error, jadi `data/remote/mappers.ts` memetakan `message` dari `400`
 ke `FamilyInviteError`.
 
+### 4.13 Passkey
+
+Kontrak lengkap: `docs/encryption.md` §11.2 di Uangku-BE. FE baru memakai **masuk** dan **buka kunci**; menambah dan
+menghapus passkey belum dibuat.
+
+| Endpoint                               | Body                                       | Sukses                                                                                                                                           |
+| -------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /auth/passkey/login/options`     | —                                          | `{ challenge_id, options }`                                                                                                                      |
+| `POST /auth/passkey/login` (web)       | `{ challenge_id, credential, can_unlock }` | Seperti `login` (§4.3) ditambah `passkey_wrapped_private_key` dan `passkey_wrapped_sign_private_key`; `can_unlock: false` → hanya `{ email }`, tanpa sesi |
+| `POST /auth/passkey/unlock/options` 🔒 | —                                          | `{ challenge_id, options }`                                                                                                                      |
+| `POST /auth/passkey/unlock` 🔒         | `{ challenge_id, credential }`             | Kunci terbungkus yang sama, tanpa token                                                                                                          |
+
+- **Output PRF passkey adalah kunci pembuka data dan tidak pernah dikirim.** `core/platform/webauthn.ts` menyusun
+  `credential` sendiri dengan `clientExtensionResults: {}` (server menolak request yang memuat hasil PRF), dan
+  `PasskeyRepositoryImpl` menimpa byte-nya dengan nol setelah dipakai. Jangan pakai `credential.toJSON()`.
+- Passkey tanpa PRF (tergantung browser dan password manager) hanya membuktikan siapa user-nya: login mengirim
+  `can_unlock: false`, lalu layar meminta password dan Secret Key untuk email dari jawaban itu.
+- Challenge berlaku 5 menit dan sekali pakai. FE memintanya sebelum tombol ditekan, karena Safari mewajibkan dialog
+  dibuka langsung dari klik, dan menggantinya tiap 2 menit selama halaman terlihat.
+- Dialog passkey dibuka **di luar** lock `uangku-auth`; hanya `POST /auth/passkey/login` yang di dalamnya.
+- `data.reason`: `410 passkey_unknown` (passkey tidak ada di akun mana pun, atau akun ini tidak punya lagi),
+  `400 passkey_invalid`, `503 passkey_unavailable`. Setelah `passkey_unknown` saat masuk, FE memberi tahu password
+  manager lewat `signalUnknownCredential`. Akun diblokir: `400` dengan `data: null`, seperti login.
+- `localStorage` `uangku.passkey-used` berisi user id yang terakhir masuk dengan passkey di browser ini, bukan rahasia.
+  Kalau itu user yang sesinya terkunci, buka kunci menawarkan passkey dulu, sebelum PIN atau password. Dihapus kalau
+  passkey itu ternyata tidak bisa membuka data atau sudah tidak ada.
+- Secret Key tidak dipakai, jadi `keyring.secretKey` bernilai `null` setelahnya, dan sesi ini tidak bisa mendaftarkan
+  PIN (`canSealPin` bernilai `false`). Hanya online.
+
 ---
 
 ## 5. Alur end-to-end
@@ -1319,6 +1349,8 @@ Lebih dari batas → `429` dengan header `Retry-After`. Body-nya bukan amplop Ua
 | `POST /auth/change-password`, `/otp/send/change-password`, `/otp/send/pin`, `/otp/send/forgot-pin` | 5/menit per user, kuota per route                          |
 | `POST /auth/pin`, `POST /auth/pin/reset`                                                           | 5/menit, kuota terpisah                                    |
 | `POST /auth/pin/devices`, `POST /auth/pin/devices/{id}/unlock`                                     | 10/menit, kuota terpisah                                   |
+| `POST /auth/passkey/login/options`, `POST /auth/passkey/unlock/options`                            | 20/menit, kuota terpisah                                   |
+| `POST /auth/passkey/login`, `POST /auth/passkey/unlock`                                            | 10/menit, kuota terpisah                                   |
 | `POST /auth/pin/verify` + `DELETE /auth/pin`                                                       | 5/menit, **berbagi** kuota                                 |
 | `GET /family/{id}/secret-wrap`                                                                     | 5/menit dan 30/jam per user                                |
 | `POST /family/{id}/invite`, `POST /family/join`                                                    | 10/menit dan 60/jam per user, kuota per route              |

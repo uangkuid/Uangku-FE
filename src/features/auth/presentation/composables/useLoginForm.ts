@@ -2,13 +2,14 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { authUseCases, pinUseCases } from '../../di'
+import { authUseCases, passkeyUseCases, pinUseCases } from '../../di'
 import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
 import { PIN_LENGTH } from '../../domain/model/Pin'
 import { isSecretKey, normalizeSecretKey } from '../../domain/secretKey'
-import { authErrorMessage, reasonOf } from '../authErrorCopy'
+import { authErrorMessage, passkeyErrorMessage, reasonOf } from '../authErrorCopy'
 import { safeRedirect } from '../guards/authGuard'
 import { usePinUnlockOfferStore } from '../stores/pinUnlockOffer'
+import { usePasskeyPrompt } from './usePasskeyPrompt'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
@@ -16,7 +17,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
  * The login screen's state and actions, like a screen ViewModel. Two steps: the email, then the
  * password and Secret Key that unlock the data. When the session is `locked` (it survived a reload
  * but the keys did not), the form opens on the second step for the signed-in email, and asks for the
- * PIN instead on a device that may unlock with it.
+ * PIN instead on a device that may unlock with it. A passkey does both steps at once, and is asked for
+ * first to unlock where one was used before.
  */
 export function useLoginForm() {
   const router = useRouter()
@@ -48,9 +50,31 @@ export function useLoginForm() {
   const prefersPassword = ref(false)
   /** Read again when a PIN is refused for good: what is stored is not reactive. */
   const canUsePin = ref(pinUseCases.canUnlock())
-  const usesPin = computed(
-    () => isLocked.value && !isOffline.value && canUsePin.value && !prefersPassword.value,
+  /** Read again when a passkey turns out not to work here, like `canUsePin`. */
+  const canUsePasskey = ref(passkeyUseCases.canUnlock())
+  /** The user would rather not use the passkey for now. */
+  const prefersTyping = ref(false)
+  const usesPasskey = computed(
+    () => isLocked.value && !isOffline.value && canUsePasskey.value && !prefersTyping.value,
   )
+  const usesPin = computed(
+    () =>
+      isLocked.value &&
+      !isOffline.value &&
+      canUsePin.value &&
+      !prefersPassword.value &&
+      !usesPasskey.value,
+  )
+
+  const isPasskeySupported = passkeyUseCases.isSupported()
+  const passkey = usePasskeyPrompt(() => {
+    if (step.value === 'email') return isPasskeySupported ? 'signIn' : null
+    return usesPasskey.value ? 'unlock' : null
+  })
+  /** Why signing in with a passkey failed, shown at its button. */
+  const passkeyFailure = ref('')
+  /** The passkey was right, but the data takes the password and Secret Key. */
+  const passkeyVerified = ref(false)
 
   const isEmailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()))
   const hasRememberedKey = computed(
@@ -117,8 +141,22 @@ export function useLoginForm() {
     const could = canUsePin.value
     canUsePin.value = pinUseCases.canUnlock()
     if (canUsePin.value && !could) {
-      prefersPassword.value = busy.value || password.value !== '' || secretKey.value !== ''
+      prefersPassword.value = isTyping()
     }
+    const couldPasskey = canUsePasskey.value
+    canUsePasskey.value = passkeyUseCases.canUnlock()
+    if (canUsePasskey.value && !couldPasskey) prefersTyping.value = isTyping() || pin.value !== ''
+  })
+
+  function isTyping() {
+    return busy.value || password.value !== '' || secretKey.value !== ''
+  }
+
+  // The button works again, so what it said no longer holds.
+  watch(passkey.isCoolingDown, (resting) => {
+    if (resting) return
+    passkeyFailure.value = ''
+    if (usesPasskey.value) failure.value = ''
   })
 
   // Like a phone's lock screen, the last digit submits.
@@ -130,8 +168,15 @@ export function useLoginForm() {
   })
 
   function onContinue() {
+    if (passkey.stage.value === 'opening') return
     triedContinue.value = !isEmailValid.value
     if (!isEmailValid.value) return
+    passkey.cancel()
+    passkeyFailure.value = ''
+    askForPassword()
+  }
+
+  function askForPassword() {
     remember.value = isRemembered()
     step.value = 'unlock'
   }
@@ -145,6 +190,7 @@ export function useLoginForm() {
     useAnotherKey.value = false
     needsKey.value = false
     offlineUse.value = false
+    passkeyVerified.value = false
     showPassword.value = false
     triedSignIn.value = false
     failure.value = ''
@@ -174,6 +220,38 @@ export function useLoginForm() {
   }
 
   const goOn = () => router.replace(safeRedirect(route.query.redirect) ?? { name: 'home' })
+
+  /** Away from the passkey: to the PIN where there is one, else the password. */
+  function togglePasskey() {
+    if (passkey.stage.value === 'opening') return
+    passkey.cancel()
+    prefersTyping.value = !prefersTyping.value
+    pin.value = ''
+    wrongPin.value = ''
+    failure.value = ''
+  }
+
+  async function onSignInWithPasskey() {
+    passkeyFailure.value = ''
+    const result = await passkey.run(passkeyUseCases.signIn, (reason) => {
+      passkeyFailure.value = passkeyErrorMessage(reason, 'signIn')
+    })
+    if (result?.kind === 'signedIn') await goOn()
+    if (result?.kind === 'passwordNeeded') {
+      email.value = result.email
+      passkeyVerified.value = true
+      askForPassword()
+    }
+  }
+
+  async function onUnlockWithPasskey() {
+    failure.value = ''
+    const user = await passkey.run(passkeyUseCases.unlock, (reason) => {
+      failure.value = passkeyErrorMessage(reason, 'unlock')
+      canUsePasskey.value = passkeyUseCases.canUnlock()
+    })
+    if (user) await goOn()
+  }
 
   async function onUnlockWithPin() {
     if (busy.value || pin.value.length < PIN_LENGTH) return
@@ -254,6 +332,16 @@ export function useLoginForm() {
     canUsePin: computed(() => isLocked.value && !isOffline.value && canUsePin.value),
     togglePin,
     onUnlockWithPin,
+    isPasskeySupported,
+    passkeyStage: passkey.stage,
+    isPasskeyResting: passkey.isCoolingDown,
+    passkeyFailure,
+    passkeyVerified,
+    usesPasskey,
+    canUsePasskey: computed(() => isLocked.value && !isOffline.value && canUsePasskey.value),
+    togglePasskey,
+    onSignInWithPasskey,
+    onUnlockWithPasskey,
     isLocked,
     isOffline,
     offlineMode: offlineModeEnabled(),

@@ -1,3 +1,4 @@
+import type { PasskeyPurpose } from '../domain/PasskeyRepository'
 import { AuthFailure, type AuthError } from '../domain/model/AuthError'
 
 export const UNREACHABLE_NOTICE = "We couldn't reach Orata. Check your connection and try again."
@@ -8,6 +9,23 @@ export const OFFLINE_EXPIRED_NOTICE =
 /** Why a use case threw; anything that is not an `AuthFailure` is unexpected. */
 export function reasonOf(error: unknown): AuthError {
   return error instanceof AuthFailure ? error.error : { kind: 'unexpected' }
+}
+
+/** The message of a failed passkey, by what it was used for. */
+export function passkeyErrorMessage(error: AuthError, purpose: PasskeyPurpose): string {
+  if (error.kind === 'rateLimited') return 'Too many tries. Wait a minute, then try again.'
+  if (purpose === 'unlock') {
+    if (error.kind === 'passkeyFailed') {
+      return "Your passkey didn't work. Try again, or use your password."
+    }
+    if (error.kind === 'passkeyUnknown') {
+      return 'That passkey no longer works with Orata. Unlock another way.'
+    }
+    if (error.kind === 'passkeyCannotUnlock') {
+      return "This passkey can't open your data here. Unlock another way."
+    }
+  }
+  return authErrorMessage(error)
 }
 
 /** The message the sign-in and sign-up screens show for each failure. */
@@ -38,6 +56,14 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return 'Too many wrong PINs. Sign in with your password to use your PIN again.'
     case 'pinUnlockGone':
       return "Your PIN can't unlock this device anymore. Enter your password instead."
+    case 'passkeyFailed':
+      return "Passkey sign-in didn't finish. Try again, or use your email."
+    case 'passkeyUnknown':
+      return 'That passkey no longer works with Orata. Sign in with your email instead.'
+    case 'passkeyCannotUnlock':
+      return "This passkey can't open your data here. Sign in with your email instead."
+    case 'passkeyUnavailable':
+      return "Passkeys aren't available right now. Use your password instead."
     case 'accountDisabled':
       return error.message
     case 'rateLimited':
