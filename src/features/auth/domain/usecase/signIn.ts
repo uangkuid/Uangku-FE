@@ -2,7 +2,7 @@ import type { User } from '@/core/model'
 import type { AuthRepository, SecretKeyRepository } from '../AuthRepository'
 import type { PinUnlockRepository } from '../PinUnlockRepository'
 import { AuthFailure } from '../model/AuthError'
-import { isSecretKey, normalizeSecretKey } from '../secretKey'
+import { checkedSecretKey } from '../secretKey'
 
 export interface SignInInput {
   email: string
@@ -38,8 +38,7 @@ export function signInUseCase(
     const address = email.trim()
     const saved = secretKey === null ? await secretKeys.find(address) : null
     if (secretKey === null && saved === null) throw new AuthFailure({ kind: 'savedSecretKeyLost' })
-    const key = normalizeSecretKey(secretKey ?? saved ?? '')
-    if (!isSecretKey(key)) throw new AuthFailure({ kind: 'invalidSecretKey' })
+    const key = checkedSecretKey(secretKey ?? saved ?? '')
 
     const onlineOnly = secretKey === null && secretKeys.offlineUse(address) !== true
     const user = await auth.signIn({ email: address, password, secretKey: key, onlineOnly })

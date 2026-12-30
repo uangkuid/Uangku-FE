@@ -8,14 +8,14 @@ export type AuthError =
   | { kind: 'wrongPassword' }
   /** Sign-up: the code can no longer be used, so a new one must be sent. */
   | { kind: 'codeExpired' }
+  /** Too many wrong guesses: a new code must be sent. */
+  | { kind: 'codeBurned' }
   /** Wrong email, password or Secret Key: the server cannot tell which. */
   | { kind: 'invalidCredentials' }
   /** Unlocking without the server: the password or Secret Key does not open the keys kept here. */
   | { kind: 'wrongOffline' }
   /** No server, and the saved Secret Key may only be used with one: it has to be typed. */
   | { kind: 'secretKeyNeeded' }
-  /** Opened with a passkey, so this tab has no Secret Key to make new credentials with. */
-  | { kind: 'passwordSignInNeeded' }
   | { kind: 'wrongPin'; attemptsLeft: number | null }
   /** Too many wrong PINs: the server takes none until the next sign-in with the password. */
   | { kind: 'pinBlocked' }
@@ -29,6 +29,12 @@ export type AuthError =
   | { kind: 'passkeyCannotUnlock' }
   /** The server has passkeys switched off. */
   | { kind: 'passkeyUnavailable' }
+  /** Adding a passkey: this device or password manager already has one of the account. */
+  | { kind: 'passkeyExists' }
+  /** Adding a passkey: the account has as many as it can have. */
+  | { kind: 'passkeyLimit' }
+  /** The new passkey was made on the device but not saved. `unsure`: it may have been all the same. */
+  | { kind: 'passkeyNotSaved'; unsure: boolean }
   | { kind: 'accountDisabled'; message: string }
   | { kind: 'rateLimited'; retryAfter: number | null }
   /** No network, a server error, or a server or proxy that rejects this origin. */

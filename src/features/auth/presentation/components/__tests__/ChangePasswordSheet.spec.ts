@@ -7,12 +7,16 @@ import type { PasswordChange } from '@/features/auth/domain/model/Password'
 import type { PinCode } from '@/features/auth/domain/model/Pin'
 import ChangePasswordSheet from '../ChangePasswordSheet.vue'
 
-const { check, requestCode, change } = vi.hoisted(() => ({
-  check: vi.fn<(password: string) => Promise<string | null>>(),
+const { secretKey, check, requestCode, change } = vi.hoisted(() => ({
+  secretKey: vi.fn<() => string | null>(),
+  check: vi.fn<(password: string, secretKey: string | null) => Promise<string | null>>(),
   requestCode: vi.fn<() => Promise<PinCode>>(),
   change: vi.fn<(change: PasswordChange) => Promise<void>>(),
 }))
-vi.mock('@/features/auth/di', () => ({ passwordUseCases: { check, requestCode, change } }))
+vi.mock('@/features/auth/di', () => ({
+  authUseCases: { secretKey },
+  passwordUseCases: { check, requestCode, change },
+}))
 
 enableAutoUnmount(afterEach)
 
@@ -26,6 +30,7 @@ beforeEach(() => {
     isPinEnabled: false,
     family: null,
   })
+  secretKey.mockReset().mockReturnValue('ORATA-KEY')
   check.mockReset().mockResolvedValue('proof')
   requestCode.mockReset().mockResolvedValue({ email: 'orata@uangku.com', uuid: 'code-1' })
   change.mockReset().mockResolvedValue()
@@ -65,7 +70,7 @@ describe('ChangePasswordSheet', () => {
 
     await toNewPassword(wrapper)
 
-    expect(check).toHaveBeenCalledExactlyOnceWith('old password')
+    expect(check).toHaveBeenCalledExactlyOnceWith('old password', null)
     expect(wrapper.text()).toContain('Step 2 of 3')
     expect(document.activeElement).toBe(wrapper.get('#new-password').element)
   })
@@ -84,6 +89,43 @@ describe('ChangePasswordSheet', () => {
     await type(wrapper, 'current-password', 'another try')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(primary(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('asks for the Secret Key too when the tab was unlocked with a passkey', async () => {
+    secretKey.mockReturnValue(null)
+    check.mockRejectedValueOnce(new AuthFailure({ kind: 'invalidSecretKey' }))
+    const wrapper = mountSheet()
+    const key = wrapper.get('input[placeholder="Enter your Secret Key"]')
+    await type(wrapper, 'current-password', 'old password')
+    expect(primary(wrapper).attributes('disabled')).toBeDefined()
+
+    await key.setValue('nonsense')
+    await submit(wrapper)
+    expect(key.attributes('aria-invalid')).toBe('true')
+
+    check.mockRejectedValueOnce(new AuthFailure({ kind: 'wrongPassword' }))
+    await key.setValue('ORATA-TYPED')
+    await submit(wrapper)
+    expect(check).toHaveBeenLastCalledWith('old password', 'ORATA-TYPED')
+    expect(wrapper.text()).toContain('Current password or Secret Key is incorrect.')
+  })
+
+  it('does not go on with a Secret Key edited while another one was checked', async () => {
+    secretKey.mockReturnValue(null)
+    let answer!: (proof: string) => void
+    check.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const wrapper = mountSheet()
+    const key = wrapper.get('input[placeholder="Enter your Secret Key"]')
+    await key.setValue('ORATA-CHECKED')
+    await toNewPassword(wrapper)
+    await key.setValue('ORATA-EDITED')
+    answer('proof')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Step 1 of 3')
+
+    await submit(wrapper)
+    expect(check).toHaveBeenLastCalledWith('old password', 'ORATA-EDITED')
+    expect(wrapper.text()).toContain('Step 2 of 3')
   })
 
   it('takes a new password of 8 characters or more, typed the same twice', async () => {
@@ -136,6 +178,7 @@ describe('ChangePasswordSheet', () => {
     expect(change).toHaveBeenCalledExactlyOnceWith({
       currentProof: 'proof',
       newPassword: 'a new password',
+      secretKey: null,
       code: '654321',
       uuid: 'code-1',
     })

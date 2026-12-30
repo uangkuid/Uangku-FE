@@ -1,4 +1,4 @@
-import type { PasskeyRequestJson } from '@/core/platform/webauthn'
+import type { PasskeyCreationJson, PasskeyRequestJson } from '@/core/platform/webauthn'
 
 /** Response shapes of the auth endpoints, as the backend sends them (`docs/api-contract.md` §4). */
 
@@ -35,6 +35,23 @@ export interface PasskeyLoginDto extends LoginDto, PasskeyVaultDto {}
 export interface PasskeyChallengeDto {
   challenge_id: string
   options: PasskeyRequestJson
+}
+
+/** `POST /user/passkeys/options`. */
+export interface PasskeyCreationDto {
+  challenge_id: string
+  options: PasskeyCreationJson
+  /** Asks for another challenge without a new code, for 5 minutes. */
+  grant: string
+}
+
+/** One entry of `GET /user/passkeys`. */
+export interface PasskeyDto {
+  id: string
+  credential_id: string
+  name: string
+  created_at: string | null
+  last_used_at: string | null
 }
 
 export interface CodeDto {

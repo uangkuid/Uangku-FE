@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import { passwordUseCases } from '@/features/auth/di'
+import { authUseCases, passwordUseCases } from '@/features/auth/di'
 import { PASSWORD_MIN_LENGTH } from '@/features/auth/domain/model/Password'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
@@ -16,6 +16,10 @@ export const isChangingPassword = () => changing.value
 export function useChangePassword() {
   const step = ref<1 | 2 | 3>(1)
   const current = ref('')
+  /** Typed only when this tab was unlocked with a passkey, which does not use it. */
+  const secretKey = ref('')
+  const needsSecretKey = authUseCases.secretKey() === null
+  const secretKeyError = ref('')
   const password = ref('')
   const confirmation = ref('')
   const checking = ref(false)
@@ -47,30 +51,43 @@ export function useChangePassword() {
   )
   const canContinue = computed(() => {
     if (busy.value) return false
-    if (step.value === 1) return current.value !== '' && !wrongPassword.value
+    if (step.value === 1) {
+      if (current.value === '' || wrongPassword.value) return false
+      return !needsSecretKey || (secretKey.value.trim() !== '' && !secretKeyError.value)
+    }
     if (step.value === 2) {
       return password.value.length >= PASSWORD_MIN_LENGTH && confirmation.value === password.value
     }
     return sent.value !== null && code.value.length === PIN_LENGTH
   })
 
-  watch(current, () => {
+  watch([current, secretKey], () => {
     wrongPassword.value = false
+    secretKeyError.value = ''
     failure.value = ''
   })
   watch([password, confirmation], () => (failure.value = ''))
 
   async function check() {
     checking.value = true
+    const credentials = () => `${current.value}\n${secretKey.value}`
+    const typed = credentials()
     try {
-      const checked = await passwordUseCases.check(current.value)
+      const checked = await passwordUseCases.check(
+        current.value,
+        needsSecretKey ? secretKey.value : null,
+      )
       // An earlier change had been made: signing out follows, which closes this sheet.
       if (checked === null) return
+      // The Secret Key that was checked is the one the account keeps, so an edited one must be too.
+      if (typed !== credentials()) return
       proof = checked
       step.value = 2
     } catch (error) {
       const reason = reasonOf(error)
+      if (typed !== credentials()) return
       if (reason.kind === 'wrongPassword') wrongPassword.value = true
+      else if (reason.kind === 'invalidSecretKey') secretKeyError.value = authErrorMessage(reason)
       else failure.value = authErrorMessage(reason)
     } finally {
       checking.value = false
@@ -86,6 +103,7 @@ export function useChangePassword() {
       await passwordUseCases.change({
         currentProof: proof,
         newPassword: password.value,
+        secretKey: needsSecretKey ? secretKey.value : null,
         code: code.value,
         uuid: target.uuid,
       })
@@ -115,6 +133,9 @@ export function useChangePassword() {
   return {
     step,
     current,
+    secretKey,
+    needsSecretKey,
+    secretKeyError,
     password,
     confirmation,
     code,

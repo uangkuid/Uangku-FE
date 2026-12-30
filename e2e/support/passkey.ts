@@ -67,8 +67,12 @@ export async function addPasskey(page: Page, backend: FakeBackend) {
   const prfOutput = output ? Uint8Array.from(output) : new Uint8Array(32).fill(1)
   const sealed = await crypto.sealPasskeyUnlock(session, prfOutput)
   backend.passkeys.set(id, {
-    passkey_wrapped_private_key: sealed.wrappedPrivateKeyBase64,
-    passkey_wrapped_sign_private_key: sealed.wrappedSignPrivateKeyBase64,
+    name: 'Google Password Manager',
+    addedAt: '2026-12-02T09:00:00+07:00',
+    keys: {
+      passkey_wrapped_private_key: sealed.wrappedPrivateKeyBase64,
+      passkey_wrapped_sign_private_key: sealed.wrappedSignPrivateKeyBase64,
+    },
   })
   return { id, output }
 }

@@ -11,6 +11,7 @@ import IconFamily from '@/core/designsystem/icons/IconFamily.vue'
 import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import IconLogout from '@/core/designsystem/icons/IconLogout.vue'
 import IconMoon from '@/core/designsystem/icons/IconMoon.vue'
+import IconPasskey from '@/core/designsystem/icons/IconPasskey.vue'
 import IconPassword from '@/core/designsystem/icons/IconPassword.vue'
 import IconShield from '@/core/designsystem/icons/IconShield.vue'
 import IconShieldCheck from '@/core/designsystem/icons/IconShieldCheck.vue'
@@ -48,6 +49,7 @@ import DateSettingsSheet from './DateSettingsSheet.vue'
 import DevicesSheet from './DevicesSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
 import InstallAppCard from './InstallAppCard.vue'
+import PasskeysSheet from './PasskeysSheet.vue'
 import PhotoCropSheet from './PhotoCropSheet.vue'
 import PrivacyPolicySheet from './PrivacyPolicySheet.vue'
 import SecretKeySheet from './SecretKeySheet.vue'
@@ -101,7 +103,11 @@ const cards = computed<Row[][]>(() => [
 ])
 const changePassword = useOverlay(isChangingPassword)
 const devices = useOverlay()
+const passkeys = useOverlay()
+/** Sheets stacked over the passkeys. */
+const abovePasskeys = ref(0)
 const securityRows: Row[] = [
+  { label: 'Passkeys', icon: IconPasskey, open: () => passkeys.open() },
   { label: 'Change Password', icon: IconPassword, open: () => changePassword.open() },
   { label: 'Change Secret Key', icon: IconKey },
   { label: 'Devices', icon: IconDevices, open: () => devices.open() },
@@ -221,21 +227,24 @@ async function onPhotoPicked(event: Event) {
       privacyPolicy.isOpen ||
       changePassword.isOpen ||
       devices.isOpen ||
+      passkeys.isOpen ||
       askLogout.isOpen
     "
     :receded="
       category.isOpen
         ? 1 + aboveCategory
-        : crop.isOpen ||
-          editName.isOpen ||
-          dateSettings.isOpen ||
-          safetyNumber.isOpen ||
-          setPin.isOpen ||
-          turnOffPin.isOpen ||
-          secretKey.isOpen ||
-          privacyPolicy.isOpen ||
-          changePassword.isOpen ||
-          devices.isOpen
+        : passkeys.isOpen
+          ? 1 + abovePasskeys
+          : crop.isOpen ||
+            editName.isOpen ||
+            dateSettings.isOpen ||
+            safetyNumber.isOpen ||
+            setPin.isOpen ||
+            turnOffPin.isOpen ||
+            secretKey.isOpen ||
+            privacyPolicy.isOpen ||
+            changePassword.isOpen ||
+            devices.isOpen
     "
     @close="emit('close')"
   >
@@ -455,6 +464,13 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <DevicesSheet v-if="devices.isOpen" @close="devices.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <PasskeysSheet
+        v-if="passkeys.isOpen"
+        @close="passkeys.close()"
+        @stacked="abovePasskeys = $event"
+      />
     </OraOverlay>
     <OraOverlay>
       <CategoryListSheet

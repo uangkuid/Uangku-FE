@@ -2,6 +2,7 @@ import { walletUseCases } from '@/features/wallet/di'
 import { AuthRepositoryImpl } from './data/AuthRepositoryImpl'
 import { DeviceSessionRepositoryImpl } from './data/DeviceSessionRepositoryImpl'
 import { OfflineVault } from './data/local/OfflineVault'
+import { ManagePasskeyRepositoryImpl } from './data/ManagePasskeyRepositoryImpl'
 import { PasskeyRepositoryImpl } from './data/PasskeyRepositoryImpl'
 import { PasswordRepositoryImpl } from './data/PasswordRepositoryImpl'
 import { PinRepositoryImpl } from './data/PinRepositoryImpl'
@@ -13,6 +14,17 @@ import {
   signOutDeviceUseCase,
   signOutOtherDevicesUseCase,
 } from './domain/usecase/devices'
+import {
+  createPasskeyUseCase,
+  listPasskeysUseCase,
+  prepareAddingPasskeyUseCase,
+  provePasswordUseCase,
+  removePasskeyUseCase,
+  renamePasskeyUseCase,
+  requestAddPasskeyCodeUseCase,
+  requestRemovePasskeyCodeUseCase,
+  startAddingPasskeyUseCase,
+} from './domain/usecase/managePasskeys'
 import {
   canUnlockWithPasskeyUseCase,
   isPasskeySupportedUseCase,
@@ -71,6 +83,7 @@ const pinUnlockRepository = new PinUnlockRepositoryImpl(secretKeyStorage)
 const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
 const passwordRepository = new PasswordRepositoryImpl(offlineVault)
 const passkeyRepository = new PasskeyRepositoryImpl(offlineVault)
+const managePasskeyRepository = new ManagePasskeyRepositoryImpl()
 const deviceSessionRepository = new DeviceSessionRepositoryImpl()
 
 export const pinUseCases = {
@@ -90,6 +103,18 @@ export const passkeyUseCases = {
   prepare: preparePasskeyUseCase(passkeyRepository),
   signIn: signInWithPasskeyUseCase(passkeyRepository),
   unlock: unlockWithPasskeyUseCase(passkeyRepository),
+}
+
+export const managePasskeyUseCases = {
+  list: listPasskeysUseCase(managePasskeyRepository),
+  rename: renamePasskeyUseCase(managePasskeyRepository),
+  prove: provePasswordUseCase(managePasskeyRepository),
+  requestAddCode: requestAddPasskeyCodeUseCase(managePasskeyRepository),
+  start: startAddingPasskeyUseCase(managePasskeyRepository),
+  prepare: prepareAddingPasskeyUseCase(managePasskeyRepository),
+  create: createPasskeyUseCase(managePasskeyRepository),
+  requestRemoveCode: requestRemovePasskeyCodeUseCase(managePasskeyRepository),
+  remove: removePasskeyUseCase(managePasskeyRepository),
 }
 
 export const deviceUseCases = {

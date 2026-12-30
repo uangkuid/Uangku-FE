@@ -655,11 +655,11 @@ ditimpa.
 Perangkat yang sedang masuk (butuh Bearer saja, tidak membaca cookie; `401` di-refresh seperti endpoint
 biasa):
 
-| Endpoint | Sukses | Catatan |
-| --- | --- | --- |
-| `GET /user/sessions` 🔒 | `data: [{ id, device_name, device_type, is_current, signed_in_at, last_active_at }]` | Perangkat ini paling atas, sisanya yang paling baru dipakai. `device_name` dan `device_type` (`phone` \| `tablet` \| `computer`) bisa `null`. `last_active_at` presisi ±5 menit |
-| `DELETE /user/sessions/{id}` 🔒 | `200`, `data: null` | `200` juga kalau sudah tidak ada. `400` kalau `id` perangkat ini (pakai `logout`). 20/menit |
-| `DELETE /user/sessions` 🔒 | `200`, `data: { revoked }` | Semua selain perangkat ini. 10/menit |
+| Endpoint                        | Sukses                                                                               | Catatan                                                                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /user/sessions` 🔒         | `data: [{ id, device_name, device_type, is_current, signed_in_at, last_active_at }]` | Perangkat ini paling atas, sisanya yang paling baru dipakai. `device_name` dan `device_type` (`phone` \| `tablet` \| `computer`) bisa `null`. `last_active_at` presisi ±5 menit |
+| `DELETE /user/sessions/{id}` 🔒 | `200`, `data: null`                                                                  | `200` juga kalau sudah tidak ada. `400` kalau `id` perangkat ini (pakai `logout`). 20/menit                                                                                     |
+| `DELETE /user/sessions` 🔒      | `200`, `data: { revoked }`                                                           | Semua selain perangkat ini. 10/menit                                                                                                                                            |
 
 `id` tetap sama selama perangkat masih masuk, juga setelah token dirotasi. Perangkat yang dikeluarkan
 langsung kehilangan access token, refresh token, dan unlock dengan PIN; ia tahu saat request berikutnya
@@ -669,8 +669,8 @@ langsung kehilangan access token, refresh token, dan unlock dengan PIN; ia tahu 
 
 Urutan: `pre-change-password` → `otp/send/change-password` → `change-password`.
 
-| Endpoint                         | Body        | Sukses                                                  |
-| -------------------------------- | ----------- | ------------------------------------------------------- |
+| Endpoint                            | Body        | Sukses                                                       |
+| ----------------------------------- | ----------- | ------------------------------------------------------------ |
 | `POST /auth/pre-change-password` 🔒 | —           | `200`, `data: null` (`423` kalau pemeriksaan keamanan gagal) |
 | `POST /otp/send/change-password` 🔒 | —           | `200 { "data": { "email", "uuid" } }`                        |
 | `POST /auth/change-password` 🔒     | lihat bawah | `200`, `data: null`, **semua sesi dicabut**, cookie dihapus  |
@@ -768,8 +768,8 @@ jawaban pertama hilang). Sukses mencabut semua perangkat yang terdaftar untuk un
 **Unlock dengan PIN** (kontrak lengkap: `docs/encryption.md` §11.1 di Uangku-BE). Menggantikan password saat sesi
 terkunci (§3.5), hanya di perangkat yang mengingat Secret Key, dan hanya dengan koneksi.
 
-| Endpoint 🔒                 | Body                                                          | Sukses                                                                   |
-| --------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Endpoint 🔒                          | Body      | Sukses                                                                                   |
+| ------------------------------------ | --------- | ---------------------------------------------------------------------------------------- |
 | `POST /auth/pin/devices`             | `{ pin }` | `{ id, secret, expires_at }` (30 hari)                                                   |
 | `POST /auth/pin/devices/{id}/unlock` | `{ pin }` | `{ secret, public_key, wrapped_private_key, sign_public_key, wrapped_sign_private_key }` |
 | `DELETE /auth/pin/devices/{id}`      | —         | `200`, juga bila perangkat sudah tidak ada                                               |
@@ -917,17 +917,17 @@ Body `{ "id": "<UUID buatan klien>", "name": "<envelope>", "amount": "<envelope 
 - Dengan `family_id`: wallet family (enkripsi ke public key family), dan pembuatnya menjadi admin wallet.
 - `400` validasi atau error bisnis (termasuk `id` yang sudah dipakai).
 
-| Endpoint 🔒                                | Guard         | Body                                                                                                                    | Response `data`                                                                        |
-| ------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `PUT /wallet/{id}`                         | wallet admin  | `{ name, amount, revision, family_id? }`: `revision` = tersimpan + 1, **kedua** envelope disegel ulang untuk revisi itu | `{ id, revision }`; `409` + `data.revision` kalau ada penulis lain lebih dulu          |
-| `POST /wallet/{id}/status`                 | wallet admin  | `{ status: "active"\|"inactive" }`                                                                                      | `null`                                                                                 |
+| Endpoint 🔒                                | Guard         | Body                                                                                                                    | Response `data`                                                                                   |
+| ------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `PUT /wallet/{id}`                         | wallet admin  | `{ name, amount, revision, family_id? }`: `revision` = tersimpan + 1, **kedua** envelope disegel ulang untuk revisi itu | `{ id, revision }`; `409` + `data.revision` kalau ada penulis lain lebih dulu                     |
+| `POST /wallet/{id}/status`                 | wallet admin  | `{ status: "active"\|"inactive" }`                                                                                      | `null`                                                                                            |
 | `POST /wallet/{id}/delete-request`         | wallet admin  | —                                                                                                                       | `201 { id, wallet, status: "requested" }`; `400` kalau tidak eligible, `409` kalau sudah diajukan |
-| `GET /wallet/{id}/member` (paginated)      | wallet member | —                                                                                                                       | `[{ id (user id), email (ciphertext server!), avatar, role, created_at, updated_at }]` |
-| `GET /wallet/{id}/family` (paginated)      | wallet admin  | —                                                                                                                       | anggota family yang belum ada di wallet, bentuk sama dengan `member`                   |
-| `POST /wallet/{id}/member`                 | wallet admin  | `{ user_id }`                                                                                                           | `null`. User harus anggota aktif family wallet itu                                     |
-| `POST /wallet/{id}/member/{userId}/revoke` | wallet admin  | —                                                                                                                       | `null`                                                                                 |
-| `GET /wallet/{id}/snapshot`                | wallet member | —                                                                                                                       | snapshot terakhir atau `null`                                                          |
-| `GET /wallet/{id}/transaction`             | wallet member | —                                                                                                                       | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=`                |
+| `GET /wallet/{id}/member` (paginated)      | wallet member | —                                                                                                                       | `[{ id (user id), email (ciphertext server!), avatar, role, created_at, updated_at }]`            |
+| `GET /wallet/{id}/family` (paginated)      | wallet admin  | —                                                                                                                       | anggota family yang belum ada di wallet, bentuk sama dengan `member`                              |
+| `POST /wallet/{id}/member`                 | wallet admin  | `{ user_id }`                                                                                                           | `null`. User harus anggota aktif family wallet itu                                                |
+| `POST /wallet/{id}/member/{userId}/revoke` | wallet admin  | —                                                                                                                       | `null`                                                                                            |
+| `GET /wallet/{id}/snapshot`                | wallet member | —                                                                                                                       | snapshot terakhir atau `null`                                                                     |
+| `GET /wallet/{id}/transaction`             | wallet member | —                                                                                                                       | **selalu `404 "Not implemented"`**, pakai `GET /transaction?wallet_id=`                           |
 
 **Hapus wallet** (BE uangkuid/Uangku-BE#255): item `GET /wallet` membawa `can_request_delete` (sleep, tanpa
 transaksi, pemanggil admin wallet) dan `delete_requested`. Selama diajukan, transaksi dan transfer ke
@@ -1169,15 +1169,15 @@ ke `FamilyInviteError`.
 
 ### 4.13 Passkey
 
-Kontrak lengkap: `docs/encryption.md` §11.2 di Uangku-BE. FE baru memakai **masuk** dan **buka kunci**; menambah dan
-menghapus passkey belum dibuat.
+Kontrak lengkap: `docs/encryption.md` §11.2 di Uangku-BE. Masuk dan buka kunci ada di `PasskeyRepository`; daftar,
+menambah, mengganti nama dan menghapus (My Account → Passkeys) di `ManagePasskeyRepository`.
 
-| Endpoint                               | Body                                       | Sukses                                                                                                                                           |
-| -------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /auth/passkey/login/options`     | —                                          | `{ challenge_id, options }`                                                                                                                      |
+| Endpoint                               | Body                                       | Sukses                                                                                                                                                    |
+| -------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /auth/passkey/login/options`     | —                                          | `{ challenge_id, options }`                                                                                                                               |
 | `POST /auth/passkey/login` (web)       | `{ challenge_id, credential, can_unlock }` | Seperti `login` (§4.3) ditambah `passkey_wrapped_private_key` dan `passkey_wrapped_sign_private_key`; `can_unlock: false` → hanya `{ email }`, tanpa sesi |
-| `POST /auth/passkey/unlock/options` 🔒 | —                                          | `{ challenge_id, options }`                                                                                                                      |
-| `POST /auth/passkey/unlock` 🔒         | `{ challenge_id, credential }`             | Kunci terbungkus yang sama, tanpa token                                                                                                          |
+| `POST /auth/passkey/unlock/options` 🔒 | —                                          | `{ challenge_id, options }`                                                                                                                               |
+| `POST /auth/passkey/unlock` 🔒         | `{ challenge_id, credential }`             | Kunci terbungkus yang sama, tanpa token                                                                                                                   |
 
 - **Output PRF passkey adalah kunci pembuka data dan tidak pernah dikirim.** `core/platform/webauthn.ts` menyusun
   `credential` sendiri dengan `clientExtensionResults: {}` (server menolak request yang memuat hasil PRF), dan
@@ -1194,7 +1194,32 @@ menghapus passkey belum dibuat.
   Kalau itu user yang sesinya terkunci, buka kunci menawarkan passkey dulu, sebelum PIN atau password. Dihapus kalau
   passkey itu ternyata tidak bisa membuka data atau sudah tidak ada.
 - Secret Key tidak dipakai, jadi `keyring.secretKey` bernilai `null` setelahnya, dan sesi ini tidak bisa mendaftarkan
-  PIN (`canSealPin` bernilai `false`). Hanya online.
+  PIN (`canSealPin` bernilai `false`). Hanya online. Ganti password dan menambah passkey lalu meminta Secret Key diketik.
+
+**Mengelola passkey** (semua 🔒):
+
+| Endpoint                        | Body                                                                                | Sukses                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /user/passkeys`            | —                                                                                   | `{ passkeys: [{ id, credential_id, name, created_at, last_used_at }], max }`, terlama dulu |
+| `POST /user/passkeys/code`      | `{ auth_key }`                                                                      | `{ email, uuid }`; panggil lagi untuk kirim ulang                                          |
+| `POST /user/passkeys/options`   | `{ otp, uuid }` atau `{ grant }`                                                    | `{ challenge_id, options, grant }`                                                         |
+| `POST /user/passkeys`           | `{ challenge_id, credential, name, wrapped_private_key, wrapped_sign_private_key }` | Satu passkey                                                                               |
+| `PUT /user/passkeys/{id}`       | `{ name }` (maks. 40)                                                               | Satu passkey                                                                               |
+| `POST /user/passkeys/{id}/code` | —                                                                                   | `{ email, uuid }`                                                                          |
+| `DELETE /user/passkeys/{id}`    | `{ otp, uuid }`                                                                     | `200`, juga kalau passkey-nya sudah tidak ada                                              |
+
+- Urutan menambah: password (`prepareLogin` → `auth_key`, diperiksa server) → kode email → dialog browser →
+  `sealPasskeyUnlock` → simpan. `grant` dipakai untuk mencoba lagi selama 5 menit tanpa kode baru; setelah itu
+  `code_expired`, dan FE kembali ke langkah kode. Challenge sekali pakai, juga kalau simpannya gagal.
+- Banyak authenticator baru memberi output PRF saat passkey **dipakai**, bukan saat dibuat (`prf.enabled` tanpa hasil).
+  FE lalu meminta passkey itu dipakai sekali, dengan challenge buatan sendiri yang tidak dikirim ke server. Tanpa PRF
+  sama sekali, passkey tidak disimpan.
+- Simpan yang tidak dijawab diperiksa lewat `GET /user/passkeys` (`credential_id`). Kalau tidak ada di sana, atau
+  daftarnya juga gagal dibaca, simpannya masih bisa selesai belakangan: layar bilang passkey mungkin sudah tersimpan,
+  dan password manager tidak disuruh menghapusnya.
+- `data.reason`: `400 invalid_credentials | code_invalid | code_expired | code_burned | passkey_invalid`,
+  `409 passkey_limit | passkey_exists`, `410 passkey_unknown`, `503 passkey_unavailable`.
+- Nama awal ditebak dari AAGUID (`data/passkeyName.ts`) dan bisa langsung diganti.
 
 ---
 
@@ -1351,6 +1376,8 @@ Lebih dari batas → `429` dengan header `Retry-After`. Body-nya bukan amplop Ua
 | `POST /auth/pin/devices`, `POST /auth/pin/devices/{id}/unlock`                                     | 10/menit, kuota terpisah                                   |
 | `POST /auth/passkey/login/options`, `POST /auth/passkey/unlock/options`                            | 20/menit, kuota terpisah                                   |
 | `POST /auth/passkey/login`, `POST /auth/passkey/unlock`                                            | 10/menit, kuota terpisah                                   |
+| `POST /user/passkeys/code` + `POST /user/passkeys/{id}/code`                                       | 5/menit dan 20/jam per user, **berbagi** kuota             |
+| `POST /user/passkeys/options`                                                                      | 10/menit per user                                          |
 | `POST /auth/pin/verify` + `DELETE /auth/pin`                                                       | 5/menit, **berbagi** kuota                                 |
 | `GET /family/{id}/secret-wrap`                                                                     | 5/menit dan 30/jam per user                                |
 | `POST /family/{id}/invite`, `POST /family/join`                                                    | 10/menit dan 60/jam per user, kuota per route              |
