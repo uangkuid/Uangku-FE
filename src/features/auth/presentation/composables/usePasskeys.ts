@@ -32,14 +32,16 @@ export function usePasskeys() {
     }
   }
 
-  /** Takes a change over before the list is read again. */
+  /** Takes a change over before the list is read again. A read from before it no longer counts. */
   function put(passkey: Passkey) {
+    latest++
     const known = passkeys.value.some(({ id }) => id === passkey.id)
     passkeys.value = known
       ? passkeys.value.map((other) => (other.id === passkey.id ? passkey : other))
       : [passkey, ...passkeys.value]
   }
   function drop(id: string) {
+    latest++
     passkeys.value = passkeys.value.filter((passkey) => passkey.id !== id)
   }
 

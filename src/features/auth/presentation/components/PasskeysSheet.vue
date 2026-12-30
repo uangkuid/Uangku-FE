@@ -17,6 +17,7 @@ import { passkeyUseCases } from '@/features/auth/di'
 import type { Passkey } from '../../domain/model/Passkey'
 import { isSavingPasskey } from '../composables/useAddPasskey'
 import { usePasskeys } from '../composables/usePasskeys'
+import { isRenamingPasskey } from '../composables/useRenamePasskey'
 import { passkeyActivity } from '../passkeyCopy'
 import AddPasskeySheet from './AddPasskeySheet.vue'
 import EditPasskeySheet from './EditPasskeySheet.vue'
@@ -33,8 +34,8 @@ const supported = passkeyUseCases.isSupported()
 const { passkeys, max, status, readAt, isFull, load, put, drop } = usePasskeys()
 onMounted(load)
 
-const adding = useOverlay(isSavingPasskey)
-const editing = useOverlay<Passkey>()
+const adding = useOverlay(() => isSavingPasskey() || isRenamingPasskey())
+const editing = useOverlay<Passkey>(isRenamingPasskey)
 /** Sheets stacked over the one that edits a passkey. */
 const aboveEdit = ref(0)
 const stacked = computed(() => {

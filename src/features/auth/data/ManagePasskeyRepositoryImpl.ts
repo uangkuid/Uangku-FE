@@ -188,7 +188,7 @@ export class ManagePasskeyRepositoryImpl implements ManagePasskeyRepository {
     if (!noAnswer) discard()
     const telling: AuthError['kind'][] = ['codeExpired', 'passkeyExists', 'passkeyLimit']
     throw new AuthFailure(
-      telling.includes(reason.kind) ? reason : { kind: 'passkeyNotSaved', unsure: false },
+      telling.includes(reason.kind) ? reason : { kind: 'passkeyNotSaved', unsure: noAnswer },
     )
   }
 

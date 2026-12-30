@@ -77,13 +77,14 @@ export function useAddPasskey(onAdded: (passkey: Passkey) => void) {
     checking.value = true
     failure.value = ''
     try {
-      const typed = `${password.value}\n${secretKey.value}`
+      const credentials = () => `${password.value}\n${secretKey.value}`
+      const typed = credentials()
       const proved = await managePasskeyUseCases.prove(
         password.value,
         needsSecretKey ? secretKey.value : null,
       )
       // Edited meanwhile: the button is there for what is typed now.
-      if (closed || typed !== `${password.value}\n${secretKey.value}`) return
+      if (closed || typed !== credentials()) return
       proof = proved
       // The server checks the proof before it sends anything.
       const refusal = await emailed.send()
@@ -91,9 +92,12 @@ export function useAddPasskey(onAdded: (passkey: Passkey) => void) {
         proof = ''
         if (refusal?.kind === 'wrongPassword') {
           failure.value = ''
-          passwordError.value = needsSecretKey
-            ? 'Password or Secret Key is incorrect.'
-            : 'Password is incorrect.'
+          // It is about what was sent, not about what was typed since.
+          if (typed === credentials()) {
+            passwordError.value = needsSecretKey
+              ? 'Password or Secret Key is incorrect.'
+              : 'Password is incorrect.'
+          }
         }
         return
       }

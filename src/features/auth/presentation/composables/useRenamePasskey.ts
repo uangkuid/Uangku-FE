@@ -1,8 +1,12 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, shallowRef, type Ref } from 'vue'
 import { managePasskeyUseCases } from '../../di'
 import type { Passkey } from '../../domain/model/Passkey'
 import { reasonOf } from '../authErrorCopy'
 import { managePasskeyMessage, passkeyNameError } from '../passkeyCopy'
+
+/** The sheet stays while a name is being saved, to say so if that fails. */
+const saving = shallowRef(false)
+export const isRenamingPasskey = () => saving.value
 
 /** Naming a passkey, right after it was added or later. */
 export function useRenamePasskey(
@@ -11,7 +15,6 @@ export function useRenamePasskey(
 ) {
   const name = ref(passkey.value?.name ?? '')
   const nameError = computed(() => passkeyNameError(name.value))
-  const saving = ref(false)
   const failure = ref('')
   /** A save that failed may have been made all the same, so then even the old name is sent. */
   let unsure = false

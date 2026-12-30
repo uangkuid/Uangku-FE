@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type { PasskeyCreation } from '@/features/auth/domain/ManagePasskeyRepository'
 import { AuthFailure, type AuthError } from '@/features/auth/domain/model/AuthError'
@@ -186,6 +187,36 @@ describe('adding one', () => {
     expect(alerts()).toEqual(['Password is incorrect.'])
   })
 
+  it('does not refuse a password typed since', async () => {
+    let refuse!: (error: AuthFailure) => void
+    manage.requestAddCode.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+    await toCode()
+    await fill('#current-password', 'the right one')
+    refuse(failure({ kind: 'wrongPassword' }))
+    await flushPromises()
+    expect(alerts()).toEqual([])
+    expect(button('Continue')[0]!.disabled).toBe(false)
+  })
+
+  it('keeps the added passkey when a read from before it answers late', async () => {
+    const wrapper = await openAdd()
+    let answer!: (list: PasskeyList) => void
+    manage.list.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await press('Cancel')
+    manage.create.mockResolvedValueOnce({
+      kind: 'added',
+      passkey: { ...HELLO, id: 'p3', name: 'New one' },
+    })
+    await press('Add passkey')
+    await fill('#current-password', 'password')
+    await press('Continue')
+    await fillCode()
+    await press('Continue')
+    answer({ passkeys: [HELLO, PHONE], max: 10 })
+    await flushPromises()
+    expect(wrapper.html()).toContain('New one')
+  })
+
   it('asks for the Secret Key after a sign-in with a passkey', async () => {
     secretKey.mockReturnValue(null)
     await toCode()
@@ -319,6 +350,34 @@ describe('editing one', () => {
     await fill(field, 'Laptop')
     await press('Save')
     expect(manage.rename).toHaveBeenCalledExactlyOnceWith('p1', 'Laptop')
+  })
+
+  it('stays on Back while the name is being saved', async () => {
+    let refuse!: (error: AuthFailure) => void
+    manage.rename.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+    await open()
+    await press('Edit Windows Hello')
+    await fill('form input', 'Laptop')
+    await press('Save')
+
+    useOverlayStore().closeTop()
+    refuse(failure({ kind: 'unreachable' }))
+    await flushPromises()
+    expect(text()).toContain('Edit passkey')
+    expect(alerts()).toHaveLength(1)
+
+    useOverlayStore().closeTop()
+    await flushPromises()
+    expect(text()).not.toContain('Edit passkey')
+  })
+
+  it('takes one removed elsewhere away when the code is sent again', async () => {
+    await toRemoval()
+    manage.requestRemoveCode.mockRejectedValueOnce(failure({ kind: 'passkeyUnknown' }))
+    passkeys = [PHONE]
+    await press('Resend code')
+    expect(button('Edit Windows Hello')).toHaveLength(0)
+    expect(text()).not.toContain('Enter it to remove')
   })
 
   it('says what removing the last one means', async () => {

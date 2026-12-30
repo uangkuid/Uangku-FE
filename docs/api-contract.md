@@ -1214,8 +1214,9 @@ menambah, mengganti nama dan menghapus (My Account → Passkeys) di `ManagePassk
 - Banyak authenticator baru memberi output PRF saat passkey **dipakai**, bukan saat dibuat (`prf.enabled` tanpa hasil).
   FE lalu meminta passkey itu dipakai sekali, dengan challenge buatan sendiri yang tidak dikirim ke server. Tanpa PRF
   sama sekali, passkey tidak disimpan.
-- Simpan yang tidak dijawab diperiksa lewat `GET /user/passkeys` (`credential_id`). Kalau daftar itu juga gagal dibaca,
-  layar bilang passkey mungkin sudah tersimpan, dan password manager tidak disuruh menghapusnya.
+- Simpan yang tidak dijawab diperiksa lewat `GET /user/passkeys` (`credential_id`). Kalau tidak ada di sana, atau
+  daftarnya juga gagal dibaca, simpannya masih bisa selesai belakangan: layar bilang passkey mungkin sudah tersimpan,
+  dan password manager tidak disuruh menghapusnya.
 - `data.reason`: `400 invalid_credentials | code_invalid | code_expired | code_burned | passkey_invalid`,
   `409 passkey_limit | passkey_exists`, `410 passkey_unknown`, `503 passkey_unavailable`.
 - Nama awal ditebak dari AAGUID (`data/passkeyName.ts`) dan bisa langsung diganti.

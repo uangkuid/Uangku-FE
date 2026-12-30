@@ -110,6 +110,24 @@ describe('ChangePasswordSheet', () => {
     expect(wrapper.text()).toContain('Current password or Secret Key is incorrect.')
   })
 
+  it('does not go on with a Secret Key edited while another one was checked', async () => {
+    secretKey.mockReturnValue(null)
+    let answer!: (proof: string) => void
+    check.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const wrapper = mountSheet()
+    const key = wrapper.get('input[placeholder="Enter your Secret Key"]')
+    await key.setValue('ORATA-CHECKED')
+    await toNewPassword(wrapper)
+    await key.setValue('ORATA-EDITED')
+    answer('proof')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Step 1 of 3')
+
+    await submit(wrapper)
+    expect(check).toHaveBeenLastCalledWith('old password', 'ORATA-EDITED')
+    expect(wrapper.text()).toContain('Step 2 of 3')
+  })
+
   it('takes a new password of 8 characters or more, typed the same twice', async () => {
     const wrapper = mountSheet()
     await toNewPassword(wrapper)

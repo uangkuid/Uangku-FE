@@ -19,17 +19,18 @@ export function useRemovePasskey(passkey: Passkey, onRemoved: () => void) {
     managePasskeyUseCases.requestRemoveCode(passkey.id),
   )
 
-  async function send() {
+  /** Resolves with whether a code was sent. */
+  async function send(): Promise<boolean> {
     notRemoved.value = ''
     const refusal = await emailed.send()
     // Removed from another device meanwhile.
     if (refusal?.kind === 'passkeyUnknown') onRemoved()
     else if (!refusal) asked.value = true
+    return refusal === null
   }
 
   async function resend() {
-    notRemoved.value = ''
-    await emailed.resend()
+    emailed.resent.value = await send()
   }
 
   async function remove() {

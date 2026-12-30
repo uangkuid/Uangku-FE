@@ -244,7 +244,7 @@ describe('create', () => {
   it('keeps the passkey at the device while its save may still arrive', async () => {
     answers['POST /user/passkeys'] = new TypeError('offline')
     await expect(repository.create('grant')).rejects.toMatchObject({
-      error: { kind: 'passkeyNotSaved', unsure: false },
+      error: { kind: 'passkeyNotSaved', unsure: true },
     })
 
     answers['GET /user/passkeys'] = new TypeError('offline')

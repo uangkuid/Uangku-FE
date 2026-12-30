@@ -70,6 +70,8 @@ export function useChangePassword() {
 
   async function check() {
     checking.value = true
+    const credentials = () => `${current.value}\n${secretKey.value}`
+    const typed = credentials()
     try {
       const checked = await passwordUseCases.check(
         current.value,
@@ -77,10 +79,13 @@ export function useChangePassword() {
       )
       // An earlier change had been made: signing out follows, which closes this sheet.
       if (checked === null) return
+      // The Secret Key that was checked is the one the account keeps, so an edited one must be too.
+      if (typed !== credentials()) return
       proof = checked
       step.value = 2
     } catch (error) {
       const reason = reasonOf(error)
+      if (typed !== credentials()) return
       if (reason.kind === 'wrongPassword') wrongPassword.value = true
       else if (reason.kind === 'invalidSecretKey') secretKeyError.value = authErrorMessage(reason)
       else failure.value = authErrorMessage(reason)
