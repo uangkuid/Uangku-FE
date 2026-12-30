@@ -15,7 +15,7 @@ export interface PolicySection {
 export const POLICY_INTRO =
   'This page says what data Orata collects, what is locked on your device, what we can see, and what your rights are.'
 
-export const POLICY_UPDATED = 'Last updated: 29 December 2026'
+export const POLICY_UPDATED = 'Last updated: 30 December 2026'
 
 export const POLICY_SECTIONS: PolicySection[] = [
   {
@@ -43,6 +43,7 @@ export const POLICY_SECTIONS: PolicySection[] = [
           'Family data: membership, roles, invitations, and family activity history.',
           'Technical data: IP address (including the one logged with family activity), browser or device type, and server logs.',
           'Signed-in devices: a name for each one, such as “Chrome on Windows”, with when it signed in and when it was last active.',
+          'Passkeys, if you add any: a name for each one, its public key, your private keys locked for it, and when it was added and last used. Your fingerprint and face never leave your device.',
         ],
       },
     ],
@@ -68,6 +69,7 @@ export const POLICY_SECTIONS: PolicySection[] = [
           'Who owns a wallet, who is in a family, and who recorded an entry',
           'Your name, profile photo, and account status',
           'The devices you’re signed in on, and when they were last active',
+          'The names of your passkeys, and when each was last used',
           'Your email address, locked with our own key so the support team can read it',
           'How many records there are and their size once locked',
         ],

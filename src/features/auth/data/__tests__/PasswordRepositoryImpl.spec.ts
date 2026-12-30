@@ -117,14 +117,13 @@ describe('PasswordRepositoryImpl.check', () => {
     expect(keyring.session).toBe(unlocked)
   })
 
-  it('needs a sign-in with the password after one with a passkey', async () => {
-    const fetch = server({})
+  it('takes the typed Secret Key after a sign-in with a passkey', async () => {
+    server({})
     keyring.set(session(), USER.id, null, KEYS)
 
-    await expect(passwords.check('the password')).rejects.toMatchObject({
-      error: { kind: 'passwordSignInNeeded' },
-    })
-    expect(fetch).not.toHaveBeenCalled()
+    await passwords.check('the password', 'TYPED-KEY')
+
+    expect(crypto.prepareLogin.mock.calls[0]!.slice(0, 2)).toEqual(['the password', 'TYPED-KEY'])
   })
 
   it('says that the password is wrong when it opens nothing', async () => {

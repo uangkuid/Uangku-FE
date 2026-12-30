@@ -10,9 +10,10 @@ export interface PasswordRepository {
   /**
    * Checks the current password on this device, without sending anything about it. Resolves with the
    * proof of it that `change` takes to the server, or with null when a change that got no answer
-   * turns out to have been made: the user is then signed out, as after `change`.
+   * turns out to have been made: the user is then signed out, as after `change`. `secretKey` is
+   * needed when this tab was unlocked without it, and is checked along with the password.
    */
-  check(password: string): Promise<string | null>
+  check(password: string, secretKey?: string | null): Promise<string | null>
 
   /** Emails the code that confirms the change. Its predecessor stops working. */
   requestCode(): Promise<PinCode>

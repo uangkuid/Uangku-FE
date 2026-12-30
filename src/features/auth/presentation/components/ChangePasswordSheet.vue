@@ -9,6 +9,7 @@ import { useSessionStore } from '@/core/session/sessionStore'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import { useChangePassword } from '@/features/auth/presentation/composables/useChangePassword'
 import AccountStepsSheet from './AccountStepsSheet.vue'
+import CredentialFields from './CredentialFields.vue'
 import EmailedCodeField from './EmailedCodeField.vue'
 import PasswordStrength from './PasswordStrength.vue'
 
@@ -18,6 +19,9 @@ const session = useSessionStore()
 const {
   step,
   current,
+  secretKey,
+  needsSecretKey,
+  secretKeyError,
   password,
   confirmation,
   code,
@@ -37,12 +41,10 @@ const {
   resend,
 } = useChangePassword()
 
-const showCurrent = ref(false)
 const showPassword = ref(false)
 const showConfirmation = ref(false)
 // A password that was shown is masked again once its step is left.
 watch(step, () => {
-  showCurrent.value = false
   showPassword.value = false
   showConfirmation.value = false
 })
@@ -74,29 +76,28 @@ const action = computed(() => {
     @submit="next"
   >
     <template v-if="step === 1">
-      <p class="text-body-medium text-on-surface-variant">Enter your current password first.</p>
-      <OraTextField
-        id="current-password"
-        key="current"
-        v-model="current"
-        label="Current password"
-        :type="showCurrent ? 'text' : 'password'"
-        autocomplete="current-password"
-        placeholder="Enter your current password"
-        required
-        :error="wrongPassword ? 'Current password is incorrect.' : ''"
-      >
-        <template #icon><IconPassword /></template>
-        <template #trailing>
-          <OraIconButton
-            :label="showCurrent ? 'Hide password' : 'Show password'"
-            :selected="showCurrent"
-            @click="showCurrent = !showCurrent"
-          >
-            <IconEye :off="showCurrent" />
-          </OraIconButton>
+      <p class="text-body-medium text-on-surface-variant">
+        <template v-if="needsSecretKey">
+          Enter your current password and Secret Key first. You signed in with a passkey, which
+          doesn't use your Secret Key.
         </template>
-      </OraTextField>
+        <template v-else>Enter your current password first.</template>
+      </p>
+      <CredentialFields
+        v-model:password="current"
+        v-model:secret-key="secretKey"
+        label="Current password"
+        placeholder="Enter your current password"
+        :needs-secret-key="needsSecretKey"
+        :password-error="
+          !wrongPassword
+            ? ''
+            : needsSecretKey
+              ? 'Current password or Secret Key is incorrect.'
+              : 'Current password is incorrect.'
+        "
+        :secret-key-error="secretKeyError"
+      />
     </template>
 
     <template v-else-if="step === 2">

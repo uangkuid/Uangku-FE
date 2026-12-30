@@ -3,7 +3,8 @@ import type { User } from '@/core/model'
 import { ApiError } from '@/core/network/ApiError'
 import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
 import type { DeviceSession } from '../../domain/model/DeviceSession'
-import type { DeviceSessionDto, UserDto } from './dto'
+import type { Passkey } from '../../domain/model/Passkey'
+import type { DeviceSessionDto, PasskeyDto, UserDto } from './dto'
 
 /** The backend's login message for a wrong email, password or Secret Key. */
 export const WRONG_CREDENTIALS = 'Wrong email or credentials!'
@@ -146,6 +147,43 @@ export function toPasskeyError(error: unknown): AuthError {
     return { kind: 'passkeyCannotUnlock' }
   }
   return toAuthError(error)
+}
+
+const MANAGE_PASSKEY_REASONS: Record<string, AuthError> = {
+  invalid_credentials: { kind: 'wrongPassword' },
+  code_invalid: { kind: 'wrongCode' },
+  code_expired: { kind: 'codeExpired' },
+  code_burned: { kind: 'codeBurned' },
+  passkey_exists: { kind: 'passkeyExists' },
+  passkey_limit: { kind: 'passkeyLimit' },
+}
+
+/** Maps a failed dialog, request or crypto call of adding, renaming or removing one (§4.13). */
+export function toManagePasskeyError(error: unknown): AuthError {
+  if (error instanceof ApiError) {
+    const reason = String((error.data as { reason?: unknown } | null)?.reason)
+    const known = MANAGE_PASSKEY_REASONS[reason]
+    if (known) return known
+    // Any other 400 is about what was sent, not the credentials it means at sign-in.
+    if (error.status === 400 && reason !== 'passkey_invalid') return { kind: 'unexpected' }
+  }
+  if (error instanceof DOMException) {
+    if (error.name === 'InvalidStateError') return { kind: 'passkeyExists' }
+    // The authenticator cannot keep a passkey, or cannot verify its user.
+    if (['ConstraintError', 'NotSupportedError'].includes(error.name)) {
+      return { kind: 'passkeyCannotUnlock' }
+    }
+  }
+  return toPasskeyError(error)
+}
+
+export function toPasskey(dto: PasskeyDto): Passkey {
+  return {
+    id: dto.id,
+    name: dto.name,
+    addedAt: toTime(dto.created_at),
+    lastUsedAt: toTime(dto.last_used_at),
+  }
 }
 
 export function toUser(dto: UserDto): User {

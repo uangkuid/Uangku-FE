@@ -30,9 +30,9 @@ export class PasswordRepositoryImpl implements PasswordRepository {
     private readonly offline: Pick<OfflineAccessRepository, 'drop'> = new OfflineVault(),
   ) {}
 
-  async check(password: string): Promise<string | null> {
+  async check(password: string, typedSecretKey: string | null = null): Promise<string | null> {
     try {
-      const { email, owner, secretKey, keys } = this.current()
+      const { email, owner, secretKey, keys } = this.current(typedSecretKey)
       const crypto = uangkuCrypto()
       const { salt, iterations } = (await authApi.salt(email)).data
       if (this.settle(owner, salt)) return null
@@ -70,13 +70,19 @@ export class PasswordRepositoryImpl implements PasswordRepository {
     }
   }
 
-  async change({ currentProof, newPassword, code, uuid }: PasswordChange): Promise<void> {
+  async change({
+    currentProof,
+    newPassword,
+    secretKey: typedSecretKey,
+    code,
+    uuid,
+  }: PasswordChange): Promise<void> {
     const session = useSessionStore()
     let email: string
     let userId: string
     let salt: string
     try {
-      const current = this.current()
+      const current = this.current(typedSecretKey)
       const { owner, secretKey } = current
       email = current.email
       userId = owner.userId
@@ -164,13 +170,13 @@ export class PasswordRepositoryImpl implements PasswordRepository {
     broadcastAuth({ type: 'logout' })
   }
 
-  /** What the signed-in user was unlocked with. */
-  private current() {
+  /** What the signed-in user was unlocked with, and the typed Secret Key if that was a passkey. */
+  private current(typedSecretKey: string | null = null) {
     const email = useSessionStore().user?.email
     const owner = currentOwner()
-    const { secretKey, wrappedKeys } = keyring
-    if (!email || !wrappedKeys) throw new Error('The keys are locked')
-    if (!secretKey) throw new AuthFailure({ kind: 'passwordSignInNeeded' })
+    const { wrappedKeys } = keyring
+    const secretKey = keyring.secretKey ?? typedSecretKey
+    if (!email || !wrappedKeys || !secretKey) throw new Error('The keys are locked')
     return { email, owner, secretKey, keys: wrappedKeys }
   }
 }

@@ -1,3 +1,5 @@
+import { AuthFailure } from './model/AuthError'
+
 // Keys made before the product became Orata start with UANGKU- and are used exactly as they are.
 const SECRET_KEY_PATTERN =
   /^(UANGKU|ORATA)-[A-Z0-9]{6}-[A-Z0-9]{6}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}$/
@@ -13,6 +15,13 @@ export function normalizeSecretKey(value: string) {
 /** Whether a normalized key has the `XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX` shape after `UANGKU-` or `ORATA-`. */
 export function isSecretKey(value: string) {
   return SECRET_KEY_PATTERN.test(value)
+}
+
+/** A typed key, normalized. Throws `AuthFailure` when it cannot be one. */
+export function checkedSecretKey(value: string): string {
+  const key = normalizeSecretKey(value)
+  if (!isSecretKey(key)) throw new AuthFailure({ kind: 'invalidSecretKey' })
+  return key
 }
 
 /** Emails compare without case or surrounding spaces. */

@@ -270,14 +270,21 @@ export interface FakeBackend {
   createdPins: Record<string, unknown>[]
   /** The devices that unlock with the PIN: the server's secret of each, by id. */
   pinDevices: Map<string, string>
-  /** The account's passkeys: its keys sealed for each, by credential id. */
-  passkeys: Map<string, Record<string, string>>
+  /** The account's passkeys, by credential id. */
+  passkeys: Map<string, FakePasskey>
   /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
   family: { id: string; role: 'Owner' | 'Admin' | 'Member' } | null
   /** What `GET /user/sessions` answers, this device first; signing one out takes it away. */
   devices: FakeDevice[]
+}
+
+export interface FakePasskey {
+  name: string
+  addedAt: string
+  /** The account's keys sealed for it. */
+  keys: { passkey_wrapped_private_key: string; passkey_wrapped_sign_private_key: string }
 }
 
 export interface FakeDevice {
@@ -404,6 +411,11 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       allowCredentials,
     },
   })
+  /** The passkey as My Account lists it; its credential id is its id here. */
+  const passkeyRow = (id: string) => {
+    const { name, addedAt } = backend.passkeys.get(id)!
+    return { id, credential_id: id, name, created_at: addedAt, last_used_at: null }
+  }
   const vault = () => ({
     salt,
     iterations: ITERATIONS,
@@ -447,6 +459,21 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       const made = String(body.name)
       subCategories.get(parent)?.push(made)
       return reply(200, { id: `${parent}-${made}`, name: made }, 'Create sub category successful')
+    }
+
+    const passkeyOf = /^\/user\/passkeys\/([\w-]{20,})(\/code)?$/.exec(path)
+    if (passkeyOf) {
+      const id = passkeyOf[1]!
+      const known = backend.passkeys.get(id)
+      if (request.method() === 'DELETE') {
+        if (known && body.otp !== SIGN_UP_CODE) return reply(400, { reason: 'code_invalid' })
+        backend.passkeys.delete(id)
+        return reply(200, null)
+      }
+      if (!known) return reply(410, { reason: 'passkey_unknown' })
+      if (passkeyOf[2]) return reply(200, { email: ACCOUNT.email, uuid: 'remove-code' })
+      known.name = String(body.name)
+      return reply(200, passkeyRow(id))
     }
 
     const snapshotOf = /^\/wallet\/([^/]+)\/snapshot$/.exec(path)
@@ -714,7 +741,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
       case 'POST /auth/passkey/login': {
         const passkey = backend.passkeys.get(String((body.credential as { id?: unknown }).id))
         if (!passkey) return reply(410, { reason: 'passkey_unknown' }, 'Not on any account')
-        if (path.endsWith('/unlock')) return reply(200, { ...vault(), ...passkey })
+        if (path.endsWith('/unlock')) return reply(200, { ...vault(), ...passkey.keys })
         if (!body.can_unlock) return reply(200, { email: ACCOUNT.email })
         backend.hasSession = true
         backend.logins += 1
@@ -724,8 +751,48 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           avatar: null,
           token: 'access-token',
           ...vault(),
-          ...passkey,
+          ...passkey.keys,
         })
+      }
+      case 'GET /user/passkeys':
+        return reply(200, { passkeys: [...backend.passkeys.keys()].map(passkeyRow), max: 10 })
+      case 'POST /user/passkeys/code':
+        return body.auth_key === authKey
+          ? reply(200, { email: ACCOUNT.email, uuid: 'passkey-code' })
+          : reply(400, { reason: 'invalid_credentials' })
+      case 'POST /user/passkeys/options':
+        if (body.grant !== 'passkey-grant' && body.otp !== SIGN_UP_CODE) {
+          return reply(400, { reason: 'code_invalid' })
+        }
+        return reply(200, {
+          challenge_id: `challenge-${++challenges}`,
+          grant: 'passkey-grant',
+          options: {
+            challenge: 'A'.repeat(43),
+            rp: { id: 'localhost', name: 'Orata' },
+            user: {
+              id: Buffer.from(ACCOUNT.id).toString('base64url'),
+              name: ACCOUNT.email,
+              displayName: ACCOUNT.name,
+            },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+            excludeCredentials: [...backend.passkeys.keys()].map((id) => ({
+              id,
+              type: 'public-key',
+            })),
+          },
+        })
+      case 'POST /user/passkeys': {
+        const { id } = body.credential as { id: string }
+        backend.passkeys.set(id, {
+          name: String(body.name),
+          addedAt: new Date().toISOString(),
+          keys: {
+            passkey_wrapped_private_key: String(body.wrapped_private_key),
+            passkey_wrapped_sign_private_key: String(body.wrapped_sign_private_key),
+          },
+        })
+        return reply(200, passkeyRow(id))
       }
       case 'POST /auth/refresh-token':
         return backend.hasSession

@@ -39,6 +39,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return 'Current password is incorrect.'
     case 'codeExpired':
       return "This code can't be used anymore. Request a new one."
+    case 'codeBurned':
+      return 'Too many wrong codes. Send a new one to continue.'
     case 'invalidCredentials':
       return usedRememberedKey
         ? 'Email, password or the Secret Key saved on this device is incorrect. If you changed your Secret Key, use another one.'
@@ -47,8 +49,6 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return 'Password or Secret Key is incorrect. If you changed them on another device, use the old ones or go online first.'
     case 'secretKeyNeeded':
       return "We couldn't reach Orata. Enter your Secret Key to unlock without a connection."
-    case 'passwordSignInNeeded':
-      return 'You signed in with a passkey. To change your password, sign out, then sign in with your password and Secret Key.'
     case 'wrongPin':
       if (error.attemptsLeft === null) return "That PIN isn't right. Try again."
       return error.attemptsLeft === 1
@@ -66,6 +66,12 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return "This passkey can't open your data here. Sign in with your email instead."
     case 'passkeyUnavailable':
       return "Passkeys aren't available right now. Use your password instead."
+    case 'passkeyExists':
+      return 'This device or password manager already has a passkey for your account.'
+    case 'passkeyLimit':
+      return 'You have as many passkeys as you can have. Remove one to add another.'
+    case 'passkeyNotSaved':
+      return "Couldn't save the passkey. Check your connection and try again."
     case 'accountDisabled':
       return error.message
     case 'rateLimited':

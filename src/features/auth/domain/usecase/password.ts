@@ -2,15 +2,20 @@ import type { PasswordRepository } from '../PasswordRepository'
 import type { PasswordChange } from '../model/Password'
 import type { PinCode } from '../model/Pin'
 import type { PinUnlockRepository } from '../PinUnlockRepository'
+import { checkedSecretKey } from '../secretKey'
+
+const checked = (secretKey?: string | null) =>
+  secretKey == null ? null : checkedSecretKey(secretKey)
 
 /** Null means that an earlier change had been made: it ends as `changePasswordUseCase` does. */
 export function checkPasswordUseCase(
   passwords: PasswordRepository,
   pinUnlock: Pick<PinUnlockRepository, 'prepareForget'>,
 ) {
-  return async (password: string): Promise<string | null> => {
+  return async (password: string, secretKey?: string | null): Promise<string | null> => {
+    const key = checked(secretKey)
     const forget = pinUnlock.prepareForget()
-    const proof = await passwords.check(password)
+    const proof = await passwords.check(password, key)
     if (proof === null) await forget()
     return proof
   }
@@ -31,7 +36,7 @@ export function changePasswordUseCase(
   return async (change: PasswordChange): Promise<void> => {
     // Asked while the session still says whose enrolment it is.
     const forget = pinUnlock.prepareForget()
-    await passwords.change(change)
+    await passwords.change({ ...change, secretKey: checked(change.secretKey) })
     await forget()
   }
 }

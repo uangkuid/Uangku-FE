@@ -4,7 +4,10 @@ import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import OtpField from './OtpField.vue'
 
 defineProps<{
-  wrongCode: boolean
+  /** The message for a code that was not taken. */
+  error?: string
+  /** Shorthand for the usual message of a wrong one. */
+  wrongCode?: boolean
   busy: boolean
   sending: boolean
   resent: boolean
@@ -20,7 +23,7 @@ const code = defineModel<string>({ required: true })
   <OtpField
     v-model="code"
     :length="PIN_LENGTH"
-    :error="wrongCode ? 'That code isn\'t right. Check your email and try again.' : ''"
+    :error="error || (wrongCode ? 'That code isn\'t right. Check your email and try again.' : '')"
   >
     <template #label>Verification code</template>
   </OtpField>

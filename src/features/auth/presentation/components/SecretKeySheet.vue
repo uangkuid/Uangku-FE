@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import IconDownload from '@/core/designsystem/icons/IconDownload.vue'
+import IconKey from '@/core/designsystem/icons/IconKey.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
@@ -63,15 +64,21 @@ async function download() {
 <template>
   <OraModalSheet title="Secret Key" overline="My Account" @close="emit('close')">
     <div class="flex flex-col gap-5 px-7 pt-2 pb-6">
-      <p class="text-body-large text-on-surface-variant">
+      <p v-if="secretKey" class="text-body-large text-on-surface-variant">
         You need your Secret Key, email and password to sign in on a new device. Orata does not
         store it, so keep a copy somewhere safe.
       </p>
       <SecretKeyField v-if="secretKey" key-name="Secret Key" :secret-key="secretKey" />
-      <p v-else role="alert" class="text-body-medium text-error">
-        You signed in with a passkey, which doesn't use your Secret Key. Find the key in your
-        Emergency Kit. To see it here, sign out, then sign in with your password.
-      </p>
+      <template v-else>
+        <p class="text-body-large text-on-surface-variant">
+          You signed in with a passkey, so we can't show your Secret Key here. You'll find it in
+          your Emergency Kit.
+        </p>
+        <OraBanner tone="neutral">
+          <template #icon><IconKey /></template>
+          To see it here, sign out, then sign in with your password and Secret Key.
+        </OraBanner>
+      </template>
       <OraBanner v-if="failed" tone="error" role="alert">
         Couldn't make your Emergency Kit. Try again, and copy your Secret Key somewhere safe.
       </OraBanner>

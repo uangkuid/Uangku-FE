@@ -44,7 +44,9 @@ import ShapeCookie from './ShapeCookie.vue'
       <p class="font-display text-headline-medium font-semibold split:text-display-medium">
         Your money,<br />your eyes only.
       </p>
-      <p class="text-body-large">Encrypted on your device. Only your secret key can open it.</p>
+      <p class="text-body-large">
+        Encrypted on your device. Only your Secret Key or a passkey you add can open it.
+      </p>
       <ul class="mt-2 flex flex-wrap gap-x-6 gap-y-2">
         <li class="inline-flex items-center gap-2 text-label-large">
           <IconLock width="20" height="20" />End-to-end encrypted
