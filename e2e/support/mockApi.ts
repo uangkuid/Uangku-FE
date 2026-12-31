@@ -272,6 +272,8 @@ export interface FakeBackend {
   pinDevices: Map<string, string>
   /** The account's passkeys, by credential id. */
   passkeys: Map<string, FakePasskey>
+  /** Whether `GET /user` counts them. Without a count the app never offers one after a sign-in. */
+  countsPasskeys: boolean
   /** The content type of each `POST /user/avatar`. WebKit does not show Playwright a file's bytes. */
   avatarUploads: { contentType: string }[]
   /** What `GET /user` says about the account's family: none unless a test signs in with one. */
@@ -352,6 +354,7 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
     createdPins: [],
     pinDevices: new Map(),
     passkeys: new Map(),
+    countsPasskeys: false,
     avatarUploads: [],
     createdFamilies: [],
     joins: [],
@@ -883,7 +886,11 @@ export async function mockBackend(page: Page): Promise<FakeBackend> {
           name,
           email: ACCOUNT.email,
           avatar,
-          config: { is_pin_enabled: isPinEnabled ? 1 : 0, start_date_month: startDate },
+          config: {
+            is_pin_enabled: isPinEnabled ? 1 : 0,
+            start_date_month: startDate,
+            ...(backend.countsPasskeys && { passkey_count: backend.passkeys.size }),
+          },
           family: backend.family,
         })
       case `GET /family/${FAMILY.id}/my-key`:

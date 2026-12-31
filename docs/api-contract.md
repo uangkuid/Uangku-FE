@@ -1221,6 +1221,17 @@ menambah, mengganti nama dan menghapus (My Account → Passkeys) di `ManagePassk
   `409 passkey_limit | passkey_exists`, `410 passkey_unknown`, `503 passkey_unavailable`.
 - Nama awal ditebak dari AAGUID (`data/passkeyName.ts`) dan bisa langsung diganti.
 
+**Tawaran setelah masuk** (`/add-passkey`, `PasskeyOfferPage`, `data/passkeyOffer.ts`):
+
+- Muncul setelah masuk atau buka kunci dengan password, dan setelah Emergency Kit saat daftar. Hanya kalau browser
+  mendukung passkey, `GET /user` → `config.passkey_count` bernilai `0` (tanpa angka itu tidak ditawarkan), dan akun itu
+  belum pernah ditawari di browser ini (`localStorage` `uangku.passkey-offered`, daftar user id).
+- Password tidak diminta lagi: `auth_key` dari login atau registrasi yang baru terjadi ditahan di `keyring` (memori saja)
+  untuk `POST /user/passkeys/code`, dan dihapus begitu layar selain Emergency Kit dan tawaran terbuka, atau sesinya
+  berakhir. Kalau tidak ada yang akan ditawarkan, `auth_key` tidak ditahan sama sekali.
+- Meninggalkan tawaran dengan cara apa pun dihitung sebagai jawaban. Memuat ulang halaman tidak. Satu tawaran per login:
+  tawaran PIN (§4.7) menunggu login berikutnya.
+
 ---
 
 ## 5. Alur end-to-end

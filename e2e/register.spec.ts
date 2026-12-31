@@ -63,6 +63,10 @@ test('creates an account, saves the Emergency Kit and opens home unlocked', asyn
 
   await expect(page.getByRole('checkbox', { name: /Remember Secret Key/ })).toBeChecked()
   await page.getByRole('link', { name: 'Continue to Orata' }).click()
+  // eslint-disable-next-line playwright/no-conditional-in-test
+  if (await page.evaluate(() => 'PublicKeyCredential' in window)) {
+    await page.getByRole('link', { name: 'Not now' }).click()
+  }
 
   await expect(page).toHaveURL((url) => url.pathname === '/')
   await expect(page.getByLabel(`Account, ${NEW_USER.name}`)).toBeVisible()

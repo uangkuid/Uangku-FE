@@ -14,6 +14,7 @@ let session: UnlockedSession | null = null
 let wrappedKeys: WrappedKeys | null = null
 let userId: string | null = null
 let secretKey: string | null = null
+let passwordProof: string | null = null
 
 /**
  * Holds the unlocked keys of the signed-in user, in memory only, like a singleton that dies with the
@@ -44,6 +45,7 @@ export const keyring = {
     userId = nextUserId
     secretKey = nextSecretKey
     wrappedKeys = nextWrappedKeys
+    passwordProof = null
   },
 
   get session(): UnlockedSession | null {
@@ -63,6 +65,22 @@ export const keyring = {
     return wrappedKeys
   },
 
+  /**
+   * What proved the password to the server at the sign-in just made, for the one offer that follows it
+   * (`features/auth/data/passkeyOffer.ts`). It signs in like the password does: drop it right after.
+   */
+  get passwordProof(): string | null {
+    return passwordProof
+  },
+
+  keepPasswordProof(proof: string) {
+    passwordProof = proof
+  },
+
+  dropPasswordProof() {
+    passwordProof = null
+  },
+
   get isUnlocked() {
     return session !== null && !session.isDestroyed
   },
@@ -76,5 +94,6 @@ export const keyring = {
     userId = null
     secretKey = null
     wrappedKeys = null
+    passwordProof = null
   },
 }

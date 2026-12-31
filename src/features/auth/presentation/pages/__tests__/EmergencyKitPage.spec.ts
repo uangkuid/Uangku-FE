@@ -19,7 +19,8 @@ const useCases = vi.hoisted(() => ({
   finish: vi.fn<(input: unknown) => Promise<void>>(async () => {}),
   discard: vi.fn<() => void>(),
 }))
-vi.mock('@/features/auth/di', () => ({ registrationUseCases: useCases }))
+const passkeyOfferUseCases = vi.hoisted(() => ({ isDue: vi.fn<() => boolean>(() => false) }))
+vi.mock('@/features/auth/di', () => ({ passkeyOfferUseCases, registrationUseCases: useCases }))
 
 const files = vi.hoisted(() => ({
   downloadFile: vi.fn<(blob: Blob, name: string) => void>(),
@@ -81,6 +82,17 @@ describe('EmergencyKitPage', () => {
     await guard.leave!()
 
     expect(useCases.finish).toHaveBeenCalledWith(expect.objectContaining({ remember: false }))
+  })
+
+  it.each([
+    [false, 'home'],
+    [true, 'passkey-offer'],
+  ])('with a passkey to offer: %s, goes on to %s', async (due, name) => {
+    passkeyOfferUseCases.isDue.mockReturnValueOnce(due)
+    const wrapper = await open()
+    await save(wrapper)
+
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toMatchObject({ name })
   })
 
   it('holds the user until the kit is saved', async () => {

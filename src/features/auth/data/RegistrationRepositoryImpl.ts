@@ -13,6 +13,7 @@ import type {
   RegistrationRepository,
 } from '../domain/RegistrationRepository'
 import { OfflineVault } from './local/OfflineVault'
+import { keepProofForOffer } from './passkeyOffer'
 import { authApi } from './remote/authApi'
 import type { RegisterDto, RegisterRequestDto } from './remote/dto'
 import { EMAIL_TAKEN, SIGN_UP_EXPIRED, toAuthError, toRegistrationError } from './remote/mappers'
@@ -129,6 +130,7 @@ export class RegistrationRepositoryImpl implements RegistrationRepository {
       this.keys = null
       session.setAccessToken(created.token)
       session.unlock(user)
+      keepProofForOffer(user.id, keys.authKey, 0)
       this.offline.keep(user, { salt: keys.saltBase64, iterations: keys.iterations, ...wrapped })
       broadcastAuth({ type: 'login', userId: user.id })
       return user

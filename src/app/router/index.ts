@@ -8,6 +8,10 @@ import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import '@/core/layout/navSection'
 import { authGuard } from '@/features/auth/presentation/guards/authGuard'
 import {
+  dropPasskeyOffer,
+  passkeyOfferGuard,
+} from '@/features/auth/presentation/guards/passkeyOfferGuard'
+import {
   dropAbandonedRegistration,
   registrationGuard,
 } from '@/features/auth/presentation/guards/registrationGuard'
@@ -49,6 +53,11 @@ const routes: RouteRecordRaw[] = [
     name: 'emergency-kit',
     component: () => import('@/features/auth/presentation/pages/EmergencyKitPage.vue'),
     meta: { public: true },
+  },
+  {
+    path: '/add-passkey',
+    name: 'passkey-offer',
+    component: () => import('@/features/auth/presentation/pages/PasskeyOfferPage.vue'),
   },
   {
     path: '/transactions',
@@ -167,10 +176,15 @@ router.beforeEach(authGuard)
 // The sign-up steps open in order, and leaving them before the account exists drops the draft.
 router.beforeEach(registrationGuard)
 
+// A passkey is offered once, right after signing in with the password or signing up.
+router.beforeEach(passkeyOfferGuard)
+
 // `/family` needs a family; the screens that make or join one need none.
 router.beforeEach(familyGuard)
 router.afterEach((to, _from, failure) => {
-  if (!failure) dropAbandonedRegistration(to)
+  if (failure) return
+  dropAbandonedRegistration(to)
+  dropPasskeyOffer(to)
 })
 
 export default router
