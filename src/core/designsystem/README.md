@@ -98,6 +98,7 @@ Side sheets and dialogs are overlays, not routes. A screen keeps one `useOverlay
 is open, `App.vue` makes the page inert and Back closes the top one. A component placed in
 `OraOverlay` must have a single root element, or the transition cannot animate it: nest a dialog's
 `OraOverlay` inside the sheet, not beside it.
+It emits `left` once the overlay has played its exit and is gone, e.g. to give the focus back.
 
 `OraBottomSheet`, `OraFullScreenDialog`, `OraDatePickerDialog` and `OraTimePickerDialog` go in an
 `OraOverlay` too. Their Escape and focus handling is `shared/useModalFocus.ts`.

@@ -113,25 +113,26 @@ watch([usesPin, usesPasskey], async ([pinShown, passkeyShown]) => {
   banner.value?.$el.scrollIntoView?.({ block: 'nearest' })
 })
 
-const removal = useOverlay<{ userId: string; opener: HTMLElement | null }>()
+const removal = useOverlay<string>()
+/** What the dialog was opened from, which takes the focus back once the dialog is gone. */
+let opener: HTMLElement | null = null
 
 function onAskRemoval() {
-  const opener = document.activeElement as HTMLElement | null
-  if (removableId.value) removal.open({ userId: removableId.value, opener })
+  if (!removableId.value) return
+  opener = document.activeElement as HTMLElement | null
+  removal.open(removableId.value)
 }
 
 // The question is about the account on the screen: it goes with it.
 watch(removableId, () => removal.close())
 
-async function onKeepAccount() {
-  const opener = removal.payload?.opener
-  removal.close()
-  await nextTick() // The page is inert until then.
-  opener?.focus()
+// Not while it is leaving, still a modal. Focus that has moved on since is left where it is.
+function onRemovalGone() {
+  if (document.activeElement === document.body) opener?.focus()
 }
 
 function onRemove() {
-  const userId = removal.payload?.userId
+  const userId = removal.payload
   removal.close()
   if (userId) void removeAccount(userId)
 }
@@ -444,8 +445,8 @@ function onUnlock() {
       </RouterLink>
     </p>
 
-    <OraOverlay>
-      <RemoveAccountDialog v-if="removal.isOpen" @close="onKeepAccount" @confirm="onRemove" />
+    <OraOverlay @left="onRemovalGone">
+      <RemoveAccountDialog v-if="removal.isOpen" @close="removal.close" @confirm="onRemove" />
     </OraOverlay>
 
     <OraSnackbar

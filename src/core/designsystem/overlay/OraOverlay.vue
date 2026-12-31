@@ -2,6 +2,9 @@
 import { onUnmounted } from 'vue'
 import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 
+/** The overlay has played its exit and is off the page. */
+const emit = defineEmits<{ left: [] }>()
+
 const overlays = useOverlayStore()
 
 /* Held until the overlay is gone, so that no scrollbar returns and nudges it while it slides out. */
@@ -16,6 +19,11 @@ function unlockScroll() {
 }
 
 onUnmounted(unlockScroll)
+
+function onLeft() {
+  unlockScroll()
+  emit('left')
+}
 </script>
 
 <!--
@@ -30,7 +38,7 @@ onUnmounted(unlockScroll)
       leave-to-class="sheet-leaving"
       :duration="500"
       @before-enter="lockScroll"
-      @after-leave="unlockScroll"
+      @after-leave="onLeft"
     >
       <slot />
     </Transition>

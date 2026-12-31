@@ -803,7 +803,8 @@ describe('LoginPage with a remembered account', () => {
   it('gives the focus back to Remove when the account is kept', async () => {
     const wrapper = mount(LoginPage, {
       attachTo: document.body,
-      global: { stubs: { RouterLink: RouterLinkStub } },
+      // The focus comes back once the dialog's exit transition has run.
+      global: { stubs: { RouterLink: RouterLinkStub, transition: false } },
     })
     const remove = wrapper.get<HTMLButtonElement>('[aria-label="Remove account"]')
     remove.element.focus()
@@ -814,8 +815,10 @@ describe('LoginPage with a remembered account', () => {
 
     dialogButton('Cancel').click()
     await flushPromises()
+    // Not while the dialog is still there.
+    expect(document.activeElement).not.toBe(remove.element)
 
-    expect(document.activeElement).toBe(remove.element)
+    await vi.waitFor(() => expect(document.activeElement).toBe(remove.element))
     wrapper.unmount()
   })
 
