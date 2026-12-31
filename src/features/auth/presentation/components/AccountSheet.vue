@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, useTemplateRef, type Component } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import ComingSoonLink from '@/core/designsystem/coming-soon-link/ComingSoonLink.vue'
 import IconCamera from '@/core/designsystem/icons/IconCamera.vue'
 import IconCalendar from '@/core/designsystem/icons/IconCalendar.vue'
 import IconChevronRight from '@/core/designsystem/icons/IconChevronRight.vue'
@@ -33,6 +32,7 @@ import { decodePhoto, PHOTO_TYPES } from '@/features/auth/presentation/photoCanv
 import { useChangeName } from '@/features/auth/presentation/composables/useChangeName'
 import { isChangingPassword } from '@/features/auth/presentation/composables/useChangePassword'
 import { useChangePhoto } from '@/features/auth/presentation/composables/useChangePhoto'
+import { isChangingSecretKey } from '@/features/auth/presentation/composables/useChangeSecretKey'
 import { useIncomeDay } from '@/features/auth/presentation/composables/useIncomeDay'
 import { useLogout } from '@/features/auth/presentation/composables/useLogout'
 import { isTurningOnPin } from '@/features/auth/presentation/composables/useSetPin'
@@ -45,6 +45,7 @@ import { useSavedCopiesStore } from '@/core/cache/savedCopies'
 import CategoryListSheet from '@/features/category/presentation/components/CategoryListSheet.vue'
 import { useOutboxStore } from '@/features/transaction/presentation/stores/outbox'
 import ChangePasswordSheet from './ChangePasswordSheet.vue'
+import ChangeSecretKeySheet from './ChangeSecretKeySheet.vue'
 import DateSettingsSheet from './DateSettingsSheet.vue'
 import DevicesSheet from './DevicesSheet.vue'
 import EditNameSheet from './EditNameSheet.vue'
@@ -84,7 +85,6 @@ const user = computed(() => session.user)
 const { failure: nameFailure } = useChangeName()
 const { failure: dateFailure } = useIncomeDay()
 
-// A row with neither `to` nor `open` is a placeholder until its screen exists.
 const cards = computed<Row[][]>(() => [
   [
     { label: 'Family', icon: IconFamily, to: { name: 'family' } },
@@ -102,6 +102,7 @@ const cards = computed<Row[][]>(() => [
   ],
 ])
 const changePassword = useOverlay(isChangingPassword)
+const changeSecretKey = useOverlay(isChangingSecretKey)
 const devices = useOverlay()
 const passkeys = useOverlay()
 /** Sheets stacked over the passkeys. */
@@ -109,7 +110,7 @@ const abovePasskeys = ref(0)
 const securityRows: Row[] = [
   { label: 'Passkeys', icon: IconPasskey, open: () => passkeys.open() },
   { label: 'Change Password', icon: IconPassword, open: () => changePassword.open() },
-  { label: 'Change Secret Key', icon: IconKey },
+  { label: 'Change Secret Key', icon: IconKey, open: () => changeSecretKey.open() },
   { label: 'Devices', icon: IconDevices, open: () => devices.open() },
 ]
 
@@ -118,8 +119,7 @@ function rowAttrs({ to, open }: Row) {
   // The sheet closes in the same click, before the router's guards run: they cancel a navigation
   // while an overlay is open.
   if (to) return { as: RouterLink, to, onClick: () => emit('close') }
-  if (open) return { as: 'button', class: 'w-full', 'aria-haspopup': 'dialog', onClick: open }
-  return { as: ComingSoonLink }
+  return { as: 'button', class: 'w-full', 'aria-haspopup': 'dialog', onClick: open }
 }
 
 // The Require PIN switch only changes once the server has taken the change, made in a sheet.
@@ -209,7 +209,7 @@ async function onPhotoPicked(event: Event) {
 
 <!--
   My Account: the signed-in user and the account's settings, a side sheet (a bottom sheet on a
-  phone) that the header's account button opens. Rows whose screen does not exist yet go nowhere.
+  phone) that the header's account button opens.
 -->
 <template>
   <OraModalSheet
@@ -226,6 +226,7 @@ async function onPhotoPicked(event: Event) {
       category.isOpen ||
       privacyPolicy.isOpen ||
       changePassword.isOpen ||
+      changeSecretKey.isOpen ||
       devices.isOpen ||
       passkeys.isOpen ||
       askLogout.isOpen
@@ -244,6 +245,7 @@ async function onPhotoPicked(event: Event) {
             secretKey.isOpen ||
             privacyPolicy.isOpen ||
             changePassword.isOpen ||
+            changeSecretKey.isOpen ||
             devices.isOpen
     "
     @close="emit('close')"
@@ -461,6 +463,9 @@ async function onPhotoPicked(event: Event) {
     </OraOverlay>
     <OraOverlay>
       <ChangePasswordSheet v-if="changePassword.isOpen" @close="changePassword.close()" />
+    </OraOverlay>
+    <OraOverlay>
+      <ChangeSecretKeySheet v-if="changeSecretKey.isOpen" @close="changeSecretKey.close()" />
     </OraOverlay>
     <OraOverlay>
       <DevicesSheet v-if="devices.isOpen" @close="devices.close()" />

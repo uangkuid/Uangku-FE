@@ -706,6 +706,13 @@ dibaca, FE mengingat salt barunya selama sesi unlock itu dan mengeceknya dulu se
 Setelah berhasil FE tidak memanggil logout, hanya membuang state lokal (§2.6); antrean outbox dibiarkan
 karena keypair-nya sama.
 
+Ganti Secret Key (`changeSecretKey`) memakai alur yang sama dengan password tetap. Key baru dibuat di
+perangkat (`generateSecretKey`) dan ditampilkan untuk disimpan **sebelum** dikirim, karena setelahnya key
+lama tidak berlaku. Setelah berhasil, Secret Key yang diingat di perangkat dilupakan. Kalau jawabannya tidak
+jelas dan salt tidak bisa dibaca, FE menyuruh user menyimpan kedua key (`changeUnconfirmed`) dan juga
+melupakan yang diingat, karena bisa jadi itu key lama. Email kodenya masih sama dengan ganti password
+(subjek `Change Password Verification`).
+
 ### 4.6 Lupa password (data lama hilang)
 
 Urutan: `forgot-password` → `otp/send/forgot-password` → `reset-password`. Semua publik.

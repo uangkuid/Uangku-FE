@@ -31,7 +31,9 @@ function close() {
 
 // Each step's field takes the focus, and it returns to the switch that opened the sheet on close.
 const opener = document.activeElement as HTMLElement | null
-const focusField = () => root.value?.querySelector('input')?.focus({ preventScroll: true })
+// The first one in reading order: a read-only key is a textarea.
+const focusField = () =>
+  root.value?.querySelector<HTMLElement>('textarea, input')?.focus({ preventScroll: true })
 onMounted(focusField)
 watch(() => props.step, focusField, { flush: 'post' })
 onUnmounted(() => {
@@ -41,7 +43,7 @@ onUnmounted(() => {
 
 <!--
   A sheet of a few steps over My Account, for setting the PIN, turning it off and changing the
-  password. The slot holds the current step's fields. On a phone it is as tall as My Account's other
+  password or Secret Key. The slot holds the current step's fields. On a phone it is as tall as My Account's other
   sub sheets.
 -->
 <template>

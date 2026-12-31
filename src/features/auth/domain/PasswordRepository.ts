@@ -1,10 +1,10 @@
-import type { PasswordChange } from './model/Password'
+import type { PasswordChange, SecretKeyChange } from './model/Password'
 import type { PinCode } from './model/Pin'
 
 /**
- * Changing the signed-in user's password (`docs/api-contract.md` §4.5). The keys stay the same and
- * are only wrapped anew, so no data is lost; the Secret Key stays too. Every method throws
- * `AuthFailure`.
+ * Changing the signed-in user's password or Secret Key (`docs/api-contract.md` §4.5). The keys stay
+ * the same and are only wrapped anew, so no data is lost. One backend call does both, so they share
+ * the check of the current password and the emailed code. Every method throws `AuthFailure`.
  */
 export interface PasswordRepository {
   /**
@@ -23,4 +23,14 @@ export interface PasswordRepository {
    * user is signed out and has to sign in with the new password.
    */
   change(change: PasswordChange): Promise<void>
+
+  /** A Secret Key made on this device, to change to. Nothing is sent or kept. */
+  createSecretKey(): Promise<string>
+
+  /**
+   * Changes the Secret Key, and signs out like `change`. The key remembered on this device is
+   * forgotten. Throws `changeUnconfirmed` when nobody can tell whether it was made: the remembered
+   * key is forgotten then too, since it may be the old one.
+   */
+  changeSecretKey(change: SecretKeyChange): Promise<void>
 }

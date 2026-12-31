@@ -51,7 +51,9 @@ import {
 } from './domain/usecase/pin'
 import {
   changePasswordUseCase,
+  changeSecretKeyUseCase,
   checkPasswordUseCase,
+  createSecretKeyUseCase,
   requestPasswordCodeUseCase,
 } from './domain/usecase/password'
 import {
@@ -93,7 +95,7 @@ const pinRepository = new PinRepositoryImpl(offlineVault)
 const secretKeyStorage = new SecretKeyStorage()
 const pinUnlockRepository = new PinUnlockRepositoryImpl(secretKeyStorage)
 const registrationRepository = new RegistrationRepositoryImpl(offlineVault)
-const passwordRepository = new PasswordRepositoryImpl(offlineVault)
+const passwordRepository = new PasswordRepositoryImpl(offlineVault, secretKeyStorage)
 const passkeyRepository = new PasskeyRepositoryImpl(offlineVault)
 const managePasskeyRepository = new ManagePasskeyRepositoryImpl()
 const deviceSessionRepository = new DeviceSessionRepositoryImpl()
@@ -147,6 +149,8 @@ export const passwordUseCases = {
   check: checkPasswordUseCase(passwordRepository, pinUnlockRepository),
   requestCode: requestPasswordCodeUseCase(passwordRepository),
   change: changePasswordUseCase(passwordRepository, pinUnlockRepository),
+  createSecretKey: createSecretKeyUseCase(passwordRepository),
+  changeSecretKey: changeSecretKeyUseCase(passwordRepository, pinUnlockRepository),
 }
 
 export const registrationUseCases = {

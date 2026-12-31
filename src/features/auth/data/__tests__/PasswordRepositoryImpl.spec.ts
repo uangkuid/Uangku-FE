@@ -5,7 +5,11 @@ import { keyring } from '@/core/crypto/keyring'
 import type { User } from '@/core/model'
 import { envelope, stubFetch, type FakeResponse } from '@/core/network/__tests__/fakeFetch'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { PASSWORD_CHANGED_NOTICE, PasswordRepositoryImpl } from '../PasswordRepositoryImpl'
+import {
+  PASSWORD_CHANGED_NOTICE,
+  PasswordRepositoryImpl,
+  SECRET_KEY_CHANGED_NOTICE,
+} from '../PasswordRepositoryImpl'
 
 const { crypto } = vi.hoisted(() => ({
   crypto: {
@@ -13,6 +17,7 @@ const { crypto } = vi.hoisted(() => ({
     prepareLogin: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     completeLogin: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     changeCredentials: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+    generateSecretKey: vi.fn<() => Promise<string>>(),
   },
 }))
 vi.mock('@/core/crypto/uangkuCrypto', () => ({ uangkuCrypto: () => crypto }))
@@ -66,6 +71,7 @@ function server(answers: {
 }
 
 const drop = vi.fn<(userId?: string) => void>()
+const forget = vi.fn<(email: string) => Promise<void>>()
 let passwords: PasswordRepositoryImpl
 let unlocked: UnlockedSession
 
@@ -77,7 +83,9 @@ beforeEach(() => {
   unlocked = session()
   keyring.set(unlocked, USER.id, 'ORATA-KEY', KEYS)
   drop.mockReset()
-  passwords = new PasswordRepositoryImpl({ drop })
+  forget.mockReset().mockResolvedValue()
+  passwords = new PasswordRepositoryImpl({ drop }, { forget })
+  crypto.generateSecretKey.mockReset().mockResolvedValue('ORATA-NEW')
   crypto.prepareLogin.mockReset().mockResolvedValue({ authKey: 'old-auth', preparation: {} })
   crypto.completeLogin.mockReset().mockResolvedValue(session())
   crypto.changeCredentials.mockReset().mockResolvedValue({
@@ -300,5 +308,80 @@ describe('PasswordRepositoryImpl.change', () => {
 
     expect(useSessionStore().user?.id).toBe('u2')
     expect(useSessionStore().confirmation).toBeNull()
+  })
+})
+
+describe('PasswordRepositoryImpl.changeSecretKey', () => {
+  const KEY_CHANGE = {
+    currentProof: 'old-auth',
+    password: 'the password',
+    newSecretKey: 'ORATA-NEW',
+    code: '654321',
+    uuid: 'code-1',
+  }
+
+  it('makes a new key on the device', async () => {
+    await expect(passwords.createSecretKey()).resolves.toBe('ORATA-NEW')
+  })
+
+  it('wraps the keys under the same password and the new key, and forgets the old one', async () => {
+    server({})
+
+    await passwords.changeSecretKey(KEY_CHANGE)
+
+    expect(crypto.changeCredentials).toHaveBeenCalledWith(
+      unlocked,
+      'the password',
+      'ORATA-NEW',
+      600_000,
+    )
+    expect(forget).toHaveBeenCalledWith(USER.email)
+    expect(drop).toHaveBeenCalledWith(USER.id)
+    expect(useSessionStore().status).toBe('signedOut')
+    expect(useSessionStore().confirmation).toBe(SECRET_KEY_CHANGED_NOTICE)
+  })
+
+  it('keeps the remembered key when the change is refused', async () => {
+    server({ change: refused('Invalid OTP!') })
+
+    await expect(passwords.changeSecretKey(KEY_CHANGE)).rejects.toMatchObject({
+      error: { kind: 'wrongCode' },
+    })
+
+    expect(forget).not.toHaveBeenCalled()
+    expect(useSessionStore().status).toBe('unlocked')
+  })
+
+  it('keeps the remembered key when a lost answer turns out not to have changed it', async () => {
+    server({ change: new TypeError('connection reset') })
+
+    await expect(passwords.changeSecretKey(KEY_CHANGE)).rejects.toMatchObject({
+      error: { kind: 'unreachable' },
+    })
+
+    expect(forget).not.toHaveBeenCalled()
+  })
+
+  it('says that either key may work when nobody can tell, and forgets the remembered one', async () => {
+    let reachable = false
+    stubFetch((path) => {
+      if (path === '/api/auth/change-password') return new TypeError('connection reset')
+      if (path !== '/api/auth/salt') return ok
+      if (!reachable) return new TypeError('connection reset')
+      return { body: envelope({ salt: 'new-salt', iterations: 600_000 }) }
+    })
+    const unconfirmed = { error: { kind: 'changeUnconfirmed' } }
+
+    await expect(passwords.changeSecretKey(KEY_CHANGE)).rejects.toMatchObject(unconfirmed)
+    expect(forget).toHaveBeenCalledWith(USER.email)
+    await expect(passwords.changeSecretKey(KEY_CHANGE)).rejects.toMatchObject(unconfirmed)
+    expect(useSessionStore().status).toBe('unlocked')
+
+    // Found out later, also from Change Password: the notice is about the Secret Key.
+    reachable = true
+    await expect(passwords.check('the password')).resolves.toBeNull()
+
+    expect(crypto.changeCredentials).toHaveBeenCalledOnce()
+    expect(useSessionStore().confirmation).toBe(SECRET_KEY_CHANGED_NOTICE)
   })
 })

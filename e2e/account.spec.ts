@@ -271,3 +271,41 @@ test('changes the password, and signs in again with the new one', async ({ page 
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/')
 })
+
+test('changes the Secret Key, and signs in again with the new one', async ({ page }) => {
+  const backend = await signIn(page, '/')
+  await page.getByRole('button', { name: `Account, ${ACCOUNT.name}` }).click()
+  await page
+    .getByRole('dialog', { name: 'My Account' })
+    .getByRole('button', { name: 'Change Secret Key' })
+    .click()
+
+  const sheet = page.getByRole('dialog', { name: 'Change Secret Key' })
+  await sheet.getByPlaceholder('Enter your current password').fill(ACCOUNT.password)
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+
+  await sheet.getByRole('button', { name: 'Show new Secret Key' }).click()
+  const key = sheet.getByRole('textbox', { name: 'Your new Secret Key' })
+  await expect(key).toHaveValue(/^ORATA-[A-Z0-9-]+$/)
+  const newKey = await key.evaluate((field: HTMLTextAreaElement) => field.value)
+  expect(newKey).not.toBe((await accountKeys()).secretKey)
+  const download = page.waitForEvent('download')
+  await sheet.getByRole('button', { name: 'Download Emergency Kit' }).click()
+  await download
+  await sheet.getByRole('checkbox').check()
+  await sheet.getByRole('button', { name: 'Continue' }).click()
+
+  await sheet.getByRole('textbox', { name: 'Verification code' }).fill(SIGN_UP_CODE)
+  await sheet.getByRole('button', { name: 'Change Secret Key' }).click()
+
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Secret Key changed. Sign in again.')).toBeVisible()
+  expect(backend.passwordChanges).toHaveLength(1)
+
+  // The real library opens the keys wrapped under the new key.
+  await page.getByPlaceholder('Enter your password').fill(ACCOUNT.password)
+  await page.getByRole('textbox', { name: 'Secret Key' }).fill(newKey)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/')
+})
