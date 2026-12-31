@@ -79,7 +79,7 @@ test('signing out ends unlocking with the PIN', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Not you? Sign out' }).click()
 
-  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('')
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
   expect(backend.pinDevices.size).toBe(0)
   expect(await page.evaluate(() => localStorage.getItem('uangku.pin-unlock'))).toBeNull()
 })

@@ -7,6 +7,7 @@ import { PasskeyRepositoryImpl } from './data/PasskeyRepositoryImpl'
 import { PasswordRepositoryImpl } from './data/PasswordRepositoryImpl'
 import { PinRepositoryImpl } from './data/PinRepositoryImpl'
 import { PinUnlockRepositoryImpl } from './data/PinUnlockRepositoryImpl'
+import { RememberedAccountStorage } from './data/local/RememberedAccountStorage'
 import { SecretKeyStorage } from './data/local/SecretKeyStorage'
 import { RegistrationRepositoryImpl } from './data/RegistrationRepositoryImpl'
 import {
@@ -54,6 +55,11 @@ import {
   requestPasswordCodeUseCase,
 } from './domain/usecase/password'
 import {
+  forgetAccountUseCase,
+  rememberAccountUseCase,
+  rememberedAccountUseCase,
+} from './domain/usecase/rememberedAccount'
+import {
   createAccountUseCase,
   discardRegistrationUseCase,
   finishRegistrationUseCase,
@@ -91,6 +97,7 @@ const passwordRepository = new PasswordRepositoryImpl(offlineVault)
 const passkeyRepository = new PasskeyRepositoryImpl(offlineVault)
 const managePasskeyRepository = new ManagePasskeyRepositoryImpl()
 const deviceSessionRepository = new DeviceSessionRepositoryImpl()
+const rememberedAccounts = new RememberedAccountStorage()
 
 export const pinUseCases = {
   requestCode: requestPinCodeUseCase(pinRepository),
@@ -167,6 +174,14 @@ export const authUseCases = {
   offlineAccess: offlineAccessUseCase(offlineVault),
   recordContact: recordContactUseCase(offlineVault),
   dropOfflineAccess: dropOfflineAccessUseCase(offlineVault),
+  rememberedAccount: rememberedAccountUseCase(rememberedAccounts),
+  rememberAccount: rememberAccountUseCase(rememberedAccounts),
+  forgetAccount: forgetAccountUseCase(
+    rememberedAccounts,
+    secretKeyStorage,
+    pinUnlockRepository,
+    offlineVault,
+  ),
 }
 
 export type AuthUseCases = typeof authUseCases

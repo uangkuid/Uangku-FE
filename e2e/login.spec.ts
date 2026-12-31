@@ -53,7 +53,7 @@ test('explains a wrong password and stays on login', async ({ page }) => {
   await page
     .getByRole('textbox', { name: 'Secret Key' })
     .fill('UANGKU-ABC123-DEF456-GH789-JK012-MN345')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
   await expect(page.getByRole('alert')).toHaveText('Email, password or Secret Key is incorrect.')
   await expect(page).toHaveURL((url) => url.pathname === '/login')
@@ -68,7 +68,7 @@ test('keeps the session on reload but locks the data until the password is enter
 
   await expect(page).toHaveURL((url) => url.pathname === '/login')
   await expect(page.getByRole('heading', { name: 'Unlock your data' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(ACCOUNT.email)
+  await expect(page.getByText(ACCOUNT.email)).toBeVisible()
   await unlock(page)
   await expect(page).toHaveURL((url) => url.pathname === '/report')
 })
@@ -100,6 +100,39 @@ test('signs out from the locked screen to use another account', async ({ page })
 
   await page.getByRole('button', { name: 'Not you? Sign out' }).click()
 
-  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('')
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
   expect(backend.hasSession).toBe(false)
+  await page.getByRole('button', { name: 'Use another account' }).click()
+  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('')
+})
+
+test('remembers the account on the device until it is removed', async ({ page }) => {
+  await signIn(page, '/')
+  await page.reload()
+  await page.getByRole('button', { name: 'Not you? Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
+  await page.reload()
+
+  // No email to type, and only a masked one to read.
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
+  await expect(page.getByText(ACCOUNT.name)).toBeVisible()
+  await expect(page.getByText(ACCOUNT.email)).toBeHidden()
+  await unlock(page)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting)
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Not you? Sign out' }).click()
+  const remove = page.getByRole('button', { name: 'Remove account' })
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(remove).toBeFocused()
+
+  await remove.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+
+  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
 })

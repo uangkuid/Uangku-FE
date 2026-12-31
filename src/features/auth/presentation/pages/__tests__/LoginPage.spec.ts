@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../../domain/model/AuthError'
+import type { RememberedAccount } from '../../../domain/RememberedAccountRepository'
 import type { PasskeyPrompt, PasskeySignIn } from '../../../domain/PasskeyRepository'
 import { usePinUnlockOfferStore } from '../../stores/pinUnlockOffer'
 import LoginPage from '../LoginPage.vue'
@@ -27,6 +28,8 @@ const useCases = vi.hoisted(() => ({
   signOut: vi.fn<() => Promise<void>>(async () => {}),
   hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
   savedKeyOfflineUse: vi.fn<(email: string) => boolean | null>(() => true),
+  rememberedAccount: vi.fn<() => RememberedAccount | null>(() => null),
+  forgetAccount: vi.fn<(userId: string) => Promise<void>>(async () => {}),
 }))
 const pinUseCases = vi.hoisted(() => ({
   canUnlock: vi.fn<() => boolean>(() => false),
@@ -56,6 +59,7 @@ afterEach(() => {
   vi.clearAllMocks()
   useCases.hasRememberedSecretKey.mockReturnValue(false)
   useCases.savedKeyOfflineUse.mockReturnValue(true)
+  useCases.rememberedAccount.mockReturnValue(null)
   pinUseCases.canUnlock.mockReturnValue(false)
   pinUseCases.shouldOfferUnlock.mockReturnValue(false)
   passkeyOfferUseCases.isDue.mockReturnValue(false)
@@ -222,9 +226,14 @@ describe('LoginPage', () => {
       isPinEnabled: false,
       family: null,
     })
+    useCases.signOut.mockImplementationOnce(async () => useSessionStore().clear())
     const wrapper = mountLogin()
 
-    expect(wrapper.get<HTMLInputElement>('#locked-email').element.value).toBe('budi@uangku.id')
+    expect(wrapper.text()).toContain('budi@uangku.id')
+    expect(wrapper.find('#locked-email').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('input[name="username"]').element.value).toBe(
+      'budi@uangku.id',
+    )
     expect(wrapper.find('[aria-label="Back to email"]').exists()).toBe(false)
 
     await wrapper.get('[aria-label="Not you? Sign out"]').trigger('click')
@@ -712,5 +721,233 @@ describe('unlocking with a passkey', () => {
     expect(wrapper.find('#password').exists()).toBe(true)
     expect(wrapper.get('[role="alert"]').text()).toContain('no longer works with Orata')
     expect(buttonNamed(wrapper, 'Use passkey instead')).toBeUndefined()
+  })
+})
+
+describe('LoginPage with a remembered account', () => {
+  const ACCOUNT = { userId: 'u1', name: 'Budi Santoso', email: 'budi@uangku.id' }
+  beforeEach(() => useCases.rememberedAccount.mockReturnValue(ACCOUNT))
+
+  const dialogButton = (text: string) =>
+    [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+      (button) => button.textContent?.trim() === text,
+    )!
+
+  it('asks only for what unlocks it, with the email masked', async () => {
+    const wrapper = mountLogin()
+
+    expect(wrapper.get('h1').text()).toBe('Welcome back')
+    expect(wrapper.get('h1 + p').text()).toBe(
+      'Enter your password and Secret Key to open your data.',
+    )
+    expect(wrapper.text()).toContain('Budi Santoso')
+    expect(wrapper.text()).toContain('bu•••@uangku.id')
+    expect(wrapper.text()).not.toContain('budi@uangku.id')
+    expect(wrapper.find('#email').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Back to email"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Step 2 of 2')
+
+    await signIn(wrapper)
+
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'budi@uangku.id', secretKey: KEY }),
+    )
+  })
+
+  it('asks only for the password when the Secret Key is saved', async () => {
+    useCases.hasRememberedSecretKey.mockReturnValue(true)
+    const wrapper = mountLogin()
+
+    expect(wrapper.text()).toContain('Enter your password to open your data.')
+    await signIn(wrapper, '')
+
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'budi@uangku.id', secretKey: null }),
+    )
+  })
+
+  it('leaves it kept when another account signs in', async () => {
+    const wrapper = mountLogin()
+    await wrapper.get('#password').setValue('half-a-pass')
+
+    await buttonNamed(wrapper, 'Use another account')!.trigger('click')
+
+    expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('')
+    expect(useCases.forgetAccount).not.toHaveBeenCalled()
+    await wrapper.get('#email').setValue('other@email.com')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('')
+    expect(wrapper.get<HTMLInputElement>('#locked-email').element.value).toBe('other@email.com')
+  })
+
+  it('removes it only once confirmed', async () => {
+    const wrapper = mountLogin()
+
+    await wrapper.get('[aria-label="Remove account"]').trigger('click')
+    dialogButton('Cancel').click()
+    await flushPromises()
+    expect(useCases.forgetAccount).not.toHaveBeenCalled()
+
+    useCases.forgetAccount.mockImplementationOnce(async () => {
+      useCases.rememberedAccount.mockReturnValue(null)
+    })
+    await wrapper.get('[aria-label="Remove account"]').trigger('click')
+    dialogButton('Remove').click()
+    await flushPromises()
+
+    expect(useCases.forgetAccount).toHaveBeenCalledExactlyOnceWith('u1')
+    expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('gives the focus back to Remove when the account is kept', async () => {
+    const wrapper = mount(LoginPage, {
+      attachTo: document.body,
+      // The focus comes back once the dialog's exit transition has run.
+      global: { stubs: { RouterLink: RouterLinkStub, transition: false } },
+    })
+    const remove = wrapper.get<HTMLButtonElement>('[aria-label="Remove account"]')
+    remove.element.focus()
+
+    await remove.trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(dialogButton('Cancel'))
+
+    dialogButton('Cancel').click()
+    await flushPromises()
+    // Not while the dialog is still there.
+    expect(document.activeElement).not.toBe(remove.element)
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(remove.element))
+    wrapper.unmount()
+  })
+
+  it('shows the account that is remembered by the time Remove is confirmed', async () => {
+    const wrapper = mountLogin()
+    useCases.forgetAccount.mockImplementationOnce(async () => {
+      useCases.rememberedAccount.mockReturnValue({
+        userId: 'u2',
+        name: 'Sari',
+        email: 'sari@uangku.id',
+      })
+    })
+
+    await wrapper.get('[aria-label="Remove account"]').trigger('click')
+    dialogButton('Remove').click()
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Welcome back')
+    expect(wrapper.text()).toContain('Sari')
+    expect(wrapper.text()).not.toContain('Budi Santoso')
+    wrapper.unmount()
+  })
+
+  it('closes a waiting passkey dialog before removing the account', async () => {
+    passkeyUseCases.isSupported.mockReturnValue(true)
+    let signal!: AbortSignal
+    passkeyUseCases.signIn.mockImplementation((prompt) => {
+      signal = prompt.signal!
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(failWith({ kind: 'passkeyFailed' }))),
+      )
+    })
+    let abortedFirst = false
+    useCases.forgetAccount.mockImplementationOnce(async () => {
+      abortedFirst = signal.aborted
+      useCases.rememberedAccount.mockReturnValue(null)
+    })
+    const wrapper = mountLogin()
+    await buttonNamed(wrapper, 'Sign in with passkey')!.trigger('click')
+
+    await wrapper.get('[aria-label="Remove account"]').trigger('click')
+    dialogButton('Remove').click()
+    await flushPromises()
+
+    expect(abortedFirst).toBe(true)
+    expect(wrapper.find('#email').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('says why the last session ended, above the form', () => {
+    useSessionStore().clear('Akun Anda telah dinonaktifkan.')
+
+    expect(
+      mountLogin()
+        .findAll('[role="alert"]')
+        .map((alert) => alert.text()),
+    ).toEqual(['Akun Anda telah dinonaktifkan.'])
+  })
+
+  it('is shown again after signing out of a locked session', async () => {
+    useSessionStore().lock({ ...LOCKED_USER })
+    useCases.signOut.mockImplementationOnce(async () => useSessionStore().clear())
+    const wrapper = mountLogin()
+    expect(wrapper.text()).toContain('budi@uangku.id')
+
+    await wrapper.get('[aria-label="Not you? Sign out"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Welcome back')
+    expect(wrapper.text()).toContain('bu•••@uangku.id')
+  })
+
+  it('takes over from a lock screen signed out in another tab', async () => {
+    useSessionStore().lock({ ...LOCKED_USER })
+    const wrapper = mountLogin()
+    await wrapper.get('#password').setValue('half-a-pass')
+
+    useSessionStore().clear()
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Welcome back')
+    expect(wrapper.text()).toContain('bu•••@uangku.id')
+    expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('')
+  })
+
+  it('gives way to the lock screen of an account that signs in elsewhere', async () => {
+    const wrapper = mountLogin()
+    await wrapper.get('#password').setValue('half-a-pass')
+
+    useSessionStore().lock({ ...LOCKED_USER, id: 'u2', name: 'Sari', email: 'sari@uangku.id' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('sari@uangku.id')
+    expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('')
+    await signIn(wrapper)
+    expect(useCases.signIn).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'sari@uangku.id' }),
+    )
+  })
+
+  it('signs in with a passkey too, and leaves the card for another account', async () => {
+    passkeyUseCases.isSupported.mockReturnValue(true)
+    passkeyUseCases.signIn.mockResolvedValue({ kind: 'passwordNeeded', email: 'sari@uangku.id' })
+    const wrapper = mountLogin()
+    expect(passkeyUseCases.prepare).toHaveBeenCalledWith('signIn')
+
+    await buttonNamed(wrapper, 'Sign in with passkey')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Budi Santoso')
+    expect(wrapper.get<HTMLInputElement>('#locked-email').element.value).toBe('sari@uangku.id')
+  })
+
+  it('closes the passkey dialog when the password is used instead', async () => {
+    passkeyUseCases.isSupported.mockReturnValue(true)
+    let signal!: AbortSignal
+    passkeyUseCases.signIn.mockImplementation((prompt) => {
+      signal = prompt.signal!
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(failWith({ kind: 'passkeyFailed' }))),
+      )
+    })
+    const wrapper = mountLogin()
+    await buttonNamed(wrapper, 'Sign in with passkey')!.trigger('click')
+    expect(wrapper.get('[role="status"]').text()).toBe('Waiting for your passkey…')
+
+    await signIn(wrapper)
+
+    expect(signal.aborted).toBe(true)
+    expect(useCases.signIn).toHaveBeenCalledOnce()
   })
 })

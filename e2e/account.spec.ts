@@ -265,10 +265,9 @@ test('changes the password, and signs in again with the new one', async ({ page 
   expect(backend.passwordChanges).toHaveLength(1)
 
   // The real library opens the keys wrapped under the new password.
-  await page.getByRole('textbox', { name: 'Email' }).fill(ACCOUNT.email)
-  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
   await page.getByPlaceholder('Enter your password').fill(password)
   await page.getByRole('textbox', { name: 'Secret Key' }).fill((await accountKeys()).secretKey)
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/')
 })

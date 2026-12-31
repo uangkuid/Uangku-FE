@@ -1,5 +1,6 @@
-// The Privacy Policy, word for word as in the design (`Side Sheet/Privacy Policy`). The landing
-// page shows the same text, so change them together.
+// The Privacy Policy, word for word as in the design (`Side Sheet/Privacy Policy`), except the
+// line on the remembered name and email, which the design does not have yet. The landing page
+// shows the same text, so change them together.
 
 export type PolicyBlock =
   | { type: 'text'; text: string }
@@ -15,7 +16,7 @@ export interface PolicySection {
 export const POLICY_INTRO =
   'This page says what data Orata collects, what is locked on your device, what we can see, and what your rights are.'
 
-export const POLICY_UPDATED = 'Last updated: 30 December 2026'
+export const POLICY_UPDATED = 'Last updated: 31 December 2026'
 
 export const POLICY_SECTIONS: PolicySection[] = [
   {
@@ -123,6 +124,7 @@ export const POLICY_SECTIONS: PolicySection[] = [
         items: [
           "One cookie that keeps you signed in on the web. Scripts on the page can't read it, and it lasts 7 days from its last renewal.",
           'If you ask the device to remember your Secret Key, your email and the locked Secret Key are kept in the browser.',
+          'Your name and email are kept in the browser after you sign in, also once you sign out, until you choose Remove on the sign-in page.',
           'Public keys of accounts you have met, to detect if one gets replaced.',
           'Display choices, such as dark mode.',
         ],

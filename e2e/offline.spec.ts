@@ -111,7 +111,7 @@ test('unlocks without a connection, until the server ends the session', async ({
   await page.reload()
 
   await expect(page.getByText('unlock Orata on this device without a connection')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(ACCOUNT.email)
+  await expect(page.getByText(ACCOUNT.email)).toBeVisible()
   await page.getByPlaceholder('Enter your password').fill('wrong-password')
   await page.getByRole('textbox', { name: 'Secret Key' }).fill((await accountKeys()).secretKey)
   await page.getByRole('button', { name: 'Sign in' }).click()
@@ -149,13 +149,13 @@ test('unlocks without a connection, until the server ends the session', async ({
   // Once the server says the session is over, a password is not enough without it.
   backend.hasSession = false
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
   // Nor does this device keep anything of theirs.
   await expect.poll(() => savedCopies(page)).toEqual([])
   await page.unroute('**/api/**')
   await context.setOffline(true)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Welcome Back to Orata' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
 })
 
 test('asks for the Secret Key too without a connection, where it is not remembered', async ({
