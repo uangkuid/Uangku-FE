@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { nextTick, onUnmounted, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import AccountCard from '@/features/auth/presentation/components/AccountCard.vue'
 import AuthLayout from '@/features/auth/presentation/components/AuthLayout.vue'
 import OtpField from '@/features/auth/presentation/components/OtpField.vue'
+import PasskeySignInButton from '@/features/auth/presentation/components/PasskeySignInButton.vue'
+import RemoveAccountDialog from '@/features/auth/presentation/components/RemoveAccountDialog.vue'
 import StepProgress from '@/features/auth/presentation/components/StepProgress.vue'
 import { useLoginForm } from '@/features/auth/presentation/composables/useLoginForm'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
@@ -19,6 +22,8 @@ import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 import OraDivider from '@/core/designsystem/divider/OraDivider.vue'
 import OraIconButton from '@/core/designsystem/icon-button/OraIconButton.vue'
+import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
+import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import OraSnackbar from '@/core/designsystem/snackbar/OraSnackbar.vue'
 import OraTextField from '@/core/designsystem/text-field/OraTextField.vue'
 import { useSessionStore } from '@/core/session/sessionStore'
@@ -26,6 +31,10 @@ import { useSessionStore } from '@/core/session/sessionStore'
 const {
   step,
   email,
+  account,
+  usesRememberedAccount,
+  useAnotherAccount,
+  removeAccount,
   password,
   secretKey,
   remember,
@@ -103,6 +112,12 @@ watch([usesPin, usesPasskey], async ([pinShown, passkeyShown]) => {
   banner.value?.$el.scrollIntoView?.({ block: 'nearest' })
 })
 
+const removal = useOverlay()
+function onRemove() {
+  removal.close()
+  void removeAccount()
+}
+
 function onUnlock() {
   if (usesPasskey.value) return onUnlockWithPasskey()
   return usesPin.value ? onUnlockWithPin() : onSignIn()
@@ -111,17 +126,24 @@ function onUnlock() {
 
 <template>
   <AuthLayout>
-    <OraBanner v-if="message && step === 'email'" tone="error" role="alert">{{
-      message
-    }}</OraBanner>
+    <OraBanner
+      v-if="message && (step === 'email' || (usesRememberedAccount && !hasFailure))"
+      tone="error"
+      role="alert"
+      >{{ message }}</OraBanner
+    >
 
-    <template v-if="step === 'unlock' && !isLocked" #back>
+    <template v-if="step === 'unlock' && !isLocked && !usesRememberedAccount" #back>
       <OraIconButton label="Back to email" class="text-on-surface!" @click="backToEmail">
         <IconArrowLeft />
       </OraIconButton>
     </template>
 
-    <StepProgress v-if="!usesPasskey" :current="step === 'email' ? 1 : 2" :total="2" />
+    <StepProgress
+      v-if="!usesPasskey && !usesRememberedAccount"
+      :current="step === 'email' ? 1 : 2"
+      :total="2"
+    />
 
     <form
       v-if="step === 'email'"
@@ -138,20 +160,12 @@ function onUnlock() {
       </p>
 
       <template v-if="isPasskeySupported">
-        <OraBusyStatus v-if="passkeyStage !== 'idle'">
-          {{ passkeyStage === 'waiting' ? 'Waiting for your passkey…' : 'Unlocking your data…' }}
-        </OraBusyStatus>
-        <OraButton
-          v-else
-          variant="outlined"
-          size="m"
+        <PasskeySignInButton
+          :stage="passkeyStage"
           :disabled="isPasskeyResting"
-          @click="onSignInWithPasskey"
-        >
-          <IconPasskey />
-          Sign in with passkey
-        </OraButton>
-        <OraBanner v-if="passkeyFailure" tone="error" role="alert">{{ passkeyFailure }}</OraBanner>
+          :failure="passkeyFailure"
+          @use="onSignInWithPasskey"
+        />
 
         <OraDivider>OR</OraDivider>
       </template>
@@ -175,10 +189,13 @@ function onUnlock() {
 
     <form v-else class="flex flex-col gap-4.5" novalidate @submit.prevent="onUnlock">
       <h1 class="text-headline-medium font-medium max-sm:text-headline-small max-sm:font-medium">
-        Unlock your data
+        {{ usesRememberedAccount ? 'Welcome back' : 'Unlock your data' }}
       </h1>
       <p class="text-body-large text-on-surface-variant">
-        <template v-if="usesPasskey">
+        <template v-if="usesRememberedAccount && !passkeyVerified">
+          Enter your password{{ usesRememberedKey ? '' : ' and Secret Key' }} to open your data.
+        </template>
+        <template v-else-if="usesPasskey">
           You're still signed in. Use your passkey to unlock your data.
         </template>
         <template v-else-if="isOffline">
@@ -193,12 +210,34 @@ function onUnlock() {
             usesRememberedKey ? '' : ' and Secret Key'
           }}.
         </template>
-        <template v-else-if="!usesPasskey">
+        <template v-else-if="!usesPasskey && !usesRememberedAccount">
           Enter your password and secret key. Both stay on this device and are never sent to us.
         </template>
       </p>
 
+      <template v-if="account">
+        <AccountCard
+          :name="account.name"
+          :email="account.email"
+          :action="isLocked ? 'Sign out' : 'Remove'"
+          :action-label="isLocked ? 'Not you? Sign out' : 'Remove account'"
+          :disabled="busy || passkeyStage === 'opening' || (isLocked && passkeyStage !== 'idle')"
+          @action="isLocked ? changeAccount() : removal.open()"
+        />
+        <!-- Tells a password manager whose password this is. -->
+        <input
+          class="sr-only"
+          type="email"
+          name="username"
+          autocomplete="username"
+          :value="email"
+          readonly
+          tabindex="-1"
+          aria-hidden="true"
+        />
+      </template>
       <OraTextField
+        v-else
         id="locked-email"
         :model-value="email.trim()"
         label="Email"
@@ -210,16 +249,7 @@ function onUnlock() {
         <template #icon><IconMail /></template>
         <template #trailing>
           <OraDivider vertical />
-          <OraButton
-            v-if="isLocked"
-            variant="text"
-            aria-label="Not you? Sign out"
-            :disabled="busy || passkeyStage !== 'idle'"
-            @click="changeAccount"
-          >
-            Sign out
-          </OraButton>
-          <OraButton v-else variant="text" aria-label="Change email" @click="backToEmail">
+          <OraButton variant="text" aria-label="Change email" @click="backToEmail">
             Change
           </OraButton>
         </template>
@@ -308,7 +338,13 @@ function onUnlock() {
         </div>
       </template>
 
-      <OraBusyStatus v-if="busy || passkeyStage !== 'idle'">Unlocking your data…</OraBusyStatus>
+      <OraBusyStatus
+        v-if="
+          busy || passkeyStage === 'opening' || (!usesRememberedAccount && passkeyStage !== 'idle')
+        "
+      >
+        Unlocking your data…
+      </OraBusyStatus>
       <OraButton v-else-if="usesPasskey" type="submit" size="m" :disabled="isPasskeyResting">
         <IconPasskey />
         Unlock with passkey
@@ -327,9 +363,24 @@ function onUnlock() {
         Use passkey instead
       </OraButton>
 
-      <OraBanner v-if="message" ref="banner" tone="error" :role="hasFailure ? 'alert' : undefined">
+      <OraBanner
+        v-if="message && !(usesRememberedAccount && !hasFailure)"
+        ref="banner"
+        tone="error"
+        :role="hasFailure ? 'alert' : undefined"
+      >
         {{ message }}
       </OraBanner>
+
+      <template v-if="usesRememberedAccount && isPasskeySupported && passkeyStage !== 'opening'">
+        <OraDivider>OR</OraDivider>
+        <PasskeySignInButton
+          :stage="passkeyStage"
+          :disabled="busy || isPasskeyResting"
+          :failure="passkeyFailure"
+          @use="onSignInWithPasskey"
+        />
+      </template>
     </form>
 
     <p v-if="usesPasskey" class="mt-1 text-center text-body-medium text-on-surface-variant">
@@ -341,6 +392,20 @@ function onUnlock() {
         @click="togglePasskey"
       >
         {{ canUsePin ? 'Use PIN instead' : 'Use password instead' }}
+      </button>
+    </p>
+    <p
+      v-else-if="usesRememberedAccount"
+      class="mt-1 text-center text-body-medium text-on-surface-variant"
+    >
+      Not you?
+      <button
+        type="button"
+        class="focus-ring cursor-pointer rounded-corner-xs text-label-large font-semibold text-primary hover:underline disabled:cursor-default disabled:opacity-60"
+        :disabled="busy || passkeyStage === 'opening'"
+        @click="useAnotherAccount"
+      >
+        Use another account
       </button>
     </p>
     <p v-else class="mt-1 text-center text-body-medium text-on-surface-variant">
@@ -360,6 +425,10 @@ function onUnlock() {
         Create account
       </RouterLink>
     </p>
+
+    <OraOverlay>
+      <RemoveAccountDialog v-if="removal.isOpen" @close="removal.close" @confirm="onRemove" />
+    </OraOverlay>
 
     <OraSnackbar
       v-if="session.confirmation"

@@ -22,7 +22,8 @@ const LONGEST_RECHECK_MS = 5 * 60_000
  * - a session opened without the server asks for it once the connection is back, and keeps asking
  *   while the server answers without deciding (5xx);
  * - what lets this device unlock without the server follows its answers: a confirmed session counts
- *   the days anew, and one it ended takes that away.
+ *   the days anew, and one it ended takes that away;
+ * - the account of the session is remembered for the login screen, however it was opened.
  */
 export function wireSession(router: Router): () => void {
   const session = useSessionStore()
@@ -88,6 +89,15 @@ export function wireSession(router: Router): () => void {
     { immediate: true, flush: 'sync' },
   )
 
+  // At once: a session may end again before the next tick.
+  const stopRemembering = watch(
+    () => session.user,
+    (user) => {
+      if (user) authUseCases.rememberAccount(user)
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
   return () => {
     stopListening()
     stopWatching()
@@ -96,5 +106,6 @@ export function wireSession(router: Router): () => void {
     stopReconnecting()
     stopRecording()
     stopDropping()
+    stopRemembering()
   }
 }

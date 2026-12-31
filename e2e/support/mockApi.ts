@@ -921,7 +921,7 @@ export async function unlock(page: Page, { secretKey = true, remember = false } 
       await page.getByRole('checkbox', { name: 'Remember Secret Key on this device' }).check()
     }
   }
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
 /** Opens `path`, which sends the signed-out browser to login, and signs in to come back to it. */

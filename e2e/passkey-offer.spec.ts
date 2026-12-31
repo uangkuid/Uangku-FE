@@ -69,7 +69,9 @@ test.describe('with an authenticator', () => {
 
     // Neither by its address, nor after the next sign-in.
     backend.hasSession = false
-    await signInWithPassword(page)
+    await page.goto('/wallets')
+    // The account is remembered, so only the password and Secret Key are asked.
+    await unlock(page)
     await expect(wallet(page)).toBeVisible()
     await expect(page).toHaveURL((url) => url.pathname === '/wallets')
   })

@@ -1,14 +1,15 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { authUseCases, passkeyOfferUseCases, passkeyUseCases, pinUseCases } from '../../di'
 import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
 import { PIN_LENGTH } from '../../domain/model/Pin'
-import { isSecretKey, normalizeSecretKey } from '../../domain/secretKey'
+import { isSecretKey, normalizeEmail, normalizeSecretKey } from '../../domain/secretKey'
 import { authErrorMessage, passkeyErrorMessage, reasonOf } from '../authErrorCopy'
 import { safeRedirect } from '../guards/authGuard'
 import { passkeyOfferRoute } from '../guards/passkeyOfferGuard'
+import { maskEmail } from '../maskEmail'
 import { usePinUnlockOfferStore } from '../stores/pinUnlockOffer'
 import { usePasskeyPrompt } from './usePasskeyPrompt'
 
@@ -19,7 +20,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
  * password and Secret Key that unlock the data. When the session is `locked` (it survived a reload
  * but the keys did not), the form opens on the second step for the signed-in email, and asks for the
  * PIN instead on a device that may unlock with it. A passkey does both steps at once, and is asked for
- * first to unlock where one was used before.
+ * first to unlock where one was used before. Signed out on a device that remembers the last account,
+ * it opens on the second step for that one.
  */
 export function useLoginForm() {
   const router = useRouter()
@@ -30,8 +32,25 @@ export function useLoginForm() {
   const isLocked = computed(() => session.status === 'locked')
   /** Unlocking without the server, which has not answered. */
   const isOffline = computed(() => isLocked.value && session.offline)
-  const step = ref<'email' | 'unlock'>(isLocked.value ? 'unlock' : 'email')
-  const email = ref(isLocked.value ? (session.user?.email ?? '') : '')
+  /** Who signed in here last, offered again while signed out. */
+  const remembered = shallowRef(authUseCases.rememberedAccount())
+  const wantsRemembered = ref(!isLocked.value && remembered.value !== null)
+  const step = ref<'email' | 'unlock'>(isLocked.value || wantsRemembered.value ? 'unlock' : 'email')
+  const email = ref(isLocked.value ? (session.user?.email ?? '') : (remembered.value?.email ?? ''))
+  /** Signing in as the remembered account, whose email is not typed. */
+  const usesRememberedAccount = computed(
+    () => !isLocked.value && step.value === 'unlock' && wantsRemembered.value,
+  )
+  /** Who the second step is for, unless the email was just typed. */
+  const account = computed(() => {
+    if (step.value !== 'unlock') return null
+    if (isLocked.value) {
+      const user = session.user
+      return user && { name: user.name, email: user.email }
+    }
+    const last = wantsRemembered.value ? remembered.value : null
+    return last && { name: last.name, email: maskEmail(last.email) }
+  })
   const password = ref('')
   const secretKey = ref('')
   // Typing another key where one is saved replaces it, unless the user says otherwise.
@@ -69,7 +88,9 @@ export function useLoginForm() {
 
   const isPasskeySupported = passkeyUseCases.isSupported()
   const passkey = usePasskeyPrompt(() => {
-    if (step.value === 'email') return isPasskeySupported ? 'signIn' : null
+    if (step.value === 'email' || usesRememberedAccount.value) {
+      return isPasskeySupported ? 'signIn' : null
+    }
     return usesPasskey.value ? 'unlock' : null
   })
   /** Why signing in with a passkey failed, shown at its button. */
@@ -185,6 +206,11 @@ export function useLoginForm() {
   /** Return to step 1 and drop the credentials typed in step 2. */
   function backToEmail() {
     step.value = 'email'
+    wantsRemembered.value = false
+    clearCredentials()
+  }
+
+  function clearCredentials() {
     password.value = ''
     secretKey.value = ''
     remember.value = false
@@ -203,14 +229,55 @@ export function useLoginForm() {
     busy.value = true
     try {
       await authUseCases.signOut()
-      email.value = ''
-      backToEmail()
+      remembered.value = authUseCases.rememberedAccount()
+      if (remembered.value) {
+        clearCredentials()
+        wantsRemembered.value = true
+        email.value = remembered.value.email
+        askForPassword()
+      } else {
+        email.value = ''
+        backToEmail()
+      }
     } catch (error) {
       failure.value = messageFor(error)
     } finally {
       busy.value = false
     }
   }
+
+  /** Away from the remembered account, which stays for next time. */
+  function useAnotherAccount() {
+    if (busy.value || passkey.stage.value === 'opening') return
+    passkey.cancel()
+    passkeyFailure.value = ''
+    triedContinue.value = false
+    email.value = ''
+    backToEmail()
+  }
+
+  async function removeAccount() {
+    busy.value = true
+    try {
+      await authUseCases.forgetAccount()
+      remembered.value = null
+    } catch (error) {
+      failure.value = messageFor(error)
+      return
+    } finally {
+      busy.value = false
+    }
+    useAnotherAccount()
+  }
+
+  // Another tab may sign in while this screen is open: the form is then that account's lock screen.
+  watch(isLocked, (locked) => {
+    if (!locked || !session.user) return
+    wantsRemembered.value = false
+    clearCredentials()
+    email.value = session.user.email
+    askForPassword()
+  })
 
   /** Between the PIN and the password, which the user may prefer or have forgotten. */
   function togglePin() {
@@ -240,6 +307,11 @@ export function useLoginForm() {
     })
     if (result?.kind === 'signedIn') await goOn()
     if (result?.kind === 'passwordNeeded') {
+      // The passkey may be another account's than the one on the card.
+      if (normalizeEmail(result.email) !== normalizeEmail(email.value)) {
+        wantsRemembered.value = false
+        clearCredentials()
+      }
       email.value = result.email
       passkeyVerified.value = true
       askForPassword()
@@ -281,6 +353,10 @@ export function useLoginForm() {
   async function onSignIn() {
     triedSignIn.value = true
     if (passwordError.value || secretKeyError.value || busy.value) return
+    // The remembered account's screen offers a passkey beside the password.
+    if (passkey.stage.value === 'opening') return
+    passkey.cancel()
+    passkeyFailure.value = ''
 
     busy.value = true
     failure.value = ''
@@ -324,6 +400,10 @@ export function useLoginForm() {
   return {
     step,
     email,
+    account,
+    usesRememberedAccount,
+    useAnotherAccount,
+    removeAccount,
     password,
     secretKey,
     remember,

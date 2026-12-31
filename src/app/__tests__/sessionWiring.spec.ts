@@ -16,6 +16,7 @@ const useCases = vi.hoisted(() => ({
   restoreSession: vi.fn<() => Promise<null>>(async () => null),
   recordContact: vi.fn<(user: unknown) => void>(),
   dropOfflineAccess: vi.fn<() => void>(),
+  rememberAccount: vi.fn<(user: unknown) => void>(),
 }))
 vi.mock('@/features/auth/di', () => ({ authUseCases: useCases }))
 
@@ -132,4 +133,26 @@ it('keeps asking, less and less often, while the server answers without deciding
   await vi.advanceTimersByTimeAsync(100 * RECHECK_MS)
   expect(useCases.restoreSession).toHaveBeenCalledTimes(6)
   useCases.restoreSession.mockReset().mockResolvedValue(null)
+})
+
+it('remembers the account of every session, also one that ends at once', () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', name: 'home', component: page, meta: { public: true } }],
+  })
+  const session = useSessionStore()
+  const user = {
+    id: 'a',
+    name: 'A',
+    email: 'a@email.com',
+    avatar: null,
+    isPinEnabled: false,
+    family: null,
+  }
+  stop = wireSession(router)
+
+  session.lock(user)
+  session.clear()
+
+  expect(useCases.rememberAccount).toHaveBeenCalledExactlyOnceWith(user)
 })
