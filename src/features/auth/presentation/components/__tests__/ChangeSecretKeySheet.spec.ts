@@ -186,6 +186,24 @@ describe('ChangeSecretKeySheet', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Keep both Secret Keys for now.')
     expect(primary(wrapper).attributes('disabled')).toBeUndefined()
+    expect(useSessionStore().notice).toBeNull()
+  })
+
+  it('says it on the login screen when the session ended before the answer', async () => {
+    const session = useSessionStore()
+    let fail!: (error: AuthFailure) => void
+    changeSecretKey.mockReturnValueOnce(new Promise<void>((_, reject) => (fail = reject)))
+    const wrapper = mountSheet()
+    await toCode(wrapper)
+    await changeWith(wrapper)
+
+    // The server ended the session, which closes the sheet.
+    session.clear(null, true)
+    wrapper.unmount()
+    fail(new AuthFailure({ kind: 'changeUnconfirmed' }))
+    await flushPromises()
+
+    expect(session.notice).toContain('Keep both Secret Keys for now.')
   })
 
   it('cannot be left while the key is being changed', async () => {

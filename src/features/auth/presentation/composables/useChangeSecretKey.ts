@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useSessionStore } from '@/core/session/sessionStore'
 import { authUseCases, passwordUseCases } from '@/features/auth/di'
 import { PIN_LENGTH } from '@/features/auth/domain/model/Pin'
 import { authErrorMessage, reasonOf } from '@/features/auth/presentation/authErrorCopy'
@@ -16,6 +17,7 @@ export const isChangingSecretKey = () => changing.value
  * The new key is made once per sheet, so going back never replaces one the user has already saved.
  */
 export function useChangeSecretKey() {
+  const session = useSessionStore()
   const step = ref<1 | 2 | 3>(1)
   const password = ref('')
   /** The current one, typed only when this tab was unlocked with a passkey, which does not use it. */
@@ -103,7 +105,10 @@ export function useChangeSecretKey() {
         uuid: target.uuid,
       })
     } catch (error) {
-      refuse(reasonOf(error))
+      const reason = reasonOf(error)
+      // A session the server ended during the request has closed this sheet: the login screen says it.
+      if (reason.kind === 'changeUnconfirmed') session.explain(authErrorMessage(reason))
+      refuse(reason)
     } finally {
       changing.value = false
     }

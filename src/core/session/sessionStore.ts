@@ -88,6 +88,14 @@ export const useSessionStore = defineStore('session', () => {
     status.value = 'signedOut'
   }
 
+  /**
+   * Says why on the login screen when the session ended before the reason was known. Ignored while
+   * there is a session, whose screen says it itself.
+   */
+  function explain(reason: string) {
+    if (status.value === 'signedOut') notice.value = reason
+  }
+
   /** Says on the login screen that what ended the session worked. */
   function confirm(message: string) {
     confirmation.value = message
@@ -119,6 +127,7 @@ export const useSessionStore = defineStore('session', () => {
     setPinEnabled,
     setFamily,
     clear,
+    explain,
     confirm,
     dismissConfirmation,
     reset,
