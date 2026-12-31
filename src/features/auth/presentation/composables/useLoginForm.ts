@@ -41,6 +41,10 @@ export function useLoginForm() {
   const usesRememberedAccount = computed(
     () => !isLocked.value && step.value === 'unlock' && wantsRemembered.value,
   )
+  /** The account the screen offers to remove, if any. */
+  const removableId = computed(() =>
+    usesRememberedAccount.value ? (remembered.value?.userId ?? null) : null,
+  )
   /** Who the second step is for, unless the email was just typed. */
   const account = computed(() => {
     if (step.value !== 'unlock') return null
@@ -229,16 +233,7 @@ export function useLoginForm() {
     busy.value = true
     try {
       await authUseCases.signOut()
-      remembered.value = authUseCases.rememberedAccount()
-      if (remembered.value) {
-        clearCredentials()
-        wantsRemembered.value = true
-        email.value = remembered.value.email
-        askForPassword()
-      } else {
-        email.value = ''
-        backToEmail()
-      }
+      if (!isLocked.value) showSignedOut()
     } catch (error) {
       failure.value = messageFor(error)
     } finally {
@@ -256,28 +251,63 @@ export function useLoginForm() {
     backToEmail()
   }
 
-  async function removeAccount() {
+  /** The first screen of someone signed out: the remembered account's, or the email step. */
+  function showSignedOut() {
+    remembered.value = authUseCases.rememberedAccount()
+    passkey.cancel()
+    passkeyFailure.value = ''
+    triedContinue.value = false
+    pin.value = ''
+    wrongPin.value = ''
+    clearCredentials()
+    if (remembered.value) {
+      wantsRemembered.value = true
+      email.value = remembered.value.email
+      askForPassword()
+    } else {
+      email.value = ''
+      backToEmail()
+    }
+  }
+
+  async function removeAccount(userId: string) {
+    // A passkey in use cannot be stopped, and would sign in to what is being removed.
+    if (busy.value || passkey.stage.value === 'opening') return
+    passkey.cancel()
+    passkeyFailure.value = ''
     busy.value = true
     try {
-      await authUseCases.forgetAccount()
-      remembered.value = null
+      await authUseCases.forgetAccount(userId)
     } catch (error) {
       failure.value = messageFor(error)
       return
     } finally {
       busy.value = false
     }
-    useAnotherAccount()
+    // Another tab may have signed in meanwhile.
+    if (!isLocked.value) showSignedOut()
   }
 
-  // Another tab may sign in while this screen is open: the form is then that account's lock screen.
-  watch(isLocked, (locked) => {
-    if (!locked || !session.user) return
-    wantsRemembered.value = false
-    clearCredentials()
-    email.value = session.user.email
-    askForPassword()
-  })
+  // Other tabs move the session while this screen is open. After a sign-in there the form is that
+  // account's lock screen; a sign-out under a lock screen leaves the screen of someone signed out.
+  let isLockScreen = isLocked.value
+  watch(
+    () => session.status,
+    (status) => {
+      if (status === 'locked' && session.user) {
+        isLockScreen = true
+        wantsRemembered.value = false
+        clearCredentials()
+        email.value = session.user.email
+        askForPassword()
+      } else if (status === 'signedOut' && isLockScreen) {
+        isLockScreen = false
+        showSignedOut()
+      } else if (status === 'unlocked') {
+        isLockScreen = false
+      }
+    },
+  )
 
   /** Between the PIN and the password, which the user may prefer or have forgotten. */
   function togglePin() {
@@ -402,6 +432,7 @@ export function useLoginForm() {
     email,
     account,
     usesRememberedAccount,
+    removableId,
     useAnotherAccount,
     removeAccount,
     password,

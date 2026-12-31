@@ -33,6 +33,7 @@ const {
   email,
   account,
   usesRememberedAccount,
+  removableId,
   useAnotherAccount,
   removeAccount,
   password,
@@ -112,10 +113,27 @@ watch([usesPin, usesPasskey], async ([pinShown, passkeyShown]) => {
   banner.value?.$el.scrollIntoView?.({ block: 'nearest' })
 })
 
-const removal = useOverlay()
-function onRemove() {
+const removal = useOverlay<{ userId: string; opener: HTMLElement | null }>()
+
+function onAskRemoval() {
+  const opener = document.activeElement as HTMLElement | null
+  if (removableId.value) removal.open({ userId: removableId.value, opener })
+}
+
+// The question is about the account on the screen: it goes with it.
+watch(removableId, () => removal.close())
+
+async function onKeepAccount() {
+  const opener = removal.payload?.opener
   removal.close()
-  void removeAccount()
+  await nextTick() // The page is inert until then.
+  opener?.focus()
+}
+
+function onRemove() {
+  const userId = removal.payload?.userId
+  removal.close()
+  if (userId) void removeAccount(userId)
 }
 
 function onUnlock() {
@@ -222,7 +240,7 @@ function onUnlock() {
           :action="isLocked ? 'Sign out' : 'Remove'"
           :action-label="isLocked ? 'Not you? Sign out' : 'Remove account'"
           :disabled="busy || passkeyStage === 'opening' || (isLocked && passkeyStage !== 'idle')"
-          @action="isLocked ? changeAccount() : removal.open()"
+          @action="isLocked ? changeAccount() : onAskRemoval()"
         />
         <!-- Tells a password manager whose password this is. -->
         <input
@@ -427,7 +445,7 @@ function onUnlock() {
     </p>
 
     <OraOverlay>
-      <RemoveAccountDialog v-if="removal.isOpen" @close="removal.close" @confirm="onRemove" />
+      <RemoveAccountDialog v-if="removal.isOpen" @close="onKeepAccount" @confirm="onRemove" />
     </OraOverlay>
 
     <OraSnackbar

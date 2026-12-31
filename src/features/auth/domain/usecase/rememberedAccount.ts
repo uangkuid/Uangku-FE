@@ -17,6 +17,9 @@ export function rememberAccountUseCase(accounts: RememberedAccountRepository) {
  * Takes the remembered account off this device, with what would still open it here: its saved Secret
  * Key, its PIN enrolment and what was kept to unlock without a connection. The account and its data
  * stay on the server.
+ *
+ * `userId` is the account the user agreed to remove: once another tab has signed in to a different
+ * one, nothing is removed.
  */
 export function forgetAccountUseCase(
   accounts: RememberedAccountRepository,
@@ -24,13 +27,14 @@ export function forgetAccountUseCase(
   pinUnlock: Pick<PinUnlockRepository, 'dropUntrusted'>,
   offline: Pick<OfflineAccessRepository, 'drop'>,
 ) {
-  return async (): Promise<void> => {
+  return async (userId: string): Promise<void> => {
     const account = accounts.find()
-    if (!account) return
+    if (account?.userId !== userId) return
     await secretKeys.forget(account.email)
     // An enrolment goes with its saved key.
     await pinUnlock.dropUntrusted()
-    offline.drop(account.userId)
-    accounts.drop()
+    offline.drop(userId)
+    // Another tab may have signed in meanwhile: its account stays.
+    if (accounts.find()?.userId === userId) accounts.drop()
   }
 }

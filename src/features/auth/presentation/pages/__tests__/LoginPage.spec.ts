@@ -29,7 +29,7 @@ const useCases = vi.hoisted(() => ({
   hasRememberedSecretKey: vi.fn<(email: string) => boolean>(() => false),
   savedKeyOfflineUse: vi.fn<(email: string) => boolean | null>(() => true),
   rememberedAccount: vi.fn<() => RememberedAccount | null>(() => null),
-  forgetAccount: vi.fn<() => Promise<void>>(async () => {}),
+  forgetAccount: vi.fn<(userId: string) => Promise<void>>(async () => {}),
 }))
 const pinUseCases = vi.hoisted(() => ({
   canUnlock: vi.fn<() => boolean>(() => false),
@@ -226,6 +226,7 @@ describe('LoginPage', () => {
       isPinEnabled: false,
       family: null,
     })
+    useCases.signOut.mockImplementationOnce(async () => useSessionStore().clear())
     const wrapper = mountLogin()
 
     expect(wrapper.text()).toContain('budi@uangku.id')
@@ -787,12 +788,80 @@ describe('LoginPage with a remembered account', () => {
     await flushPromises()
     expect(useCases.forgetAccount).not.toHaveBeenCalled()
 
+    useCases.forgetAccount.mockImplementationOnce(async () => {
+      useCases.rememberedAccount.mockReturnValue(null)
+    })
     await wrapper.get('[aria-label="Remove account"]').trigger('click')
     dialogButton('Remove').click()
     await flushPromises()
 
-    expect(useCases.forgetAccount).toHaveBeenCalledOnce()
+    expect(useCases.forgetAccount).toHaveBeenCalledExactlyOnceWith('u1')
     expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('gives the focus back to Remove when the account is kept', async () => {
+    const wrapper = mount(LoginPage, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    const remove = wrapper.get<HTMLButtonElement>('[aria-label="Remove account"]')
+    remove.element.focus()
+
+    await remove.trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(dialogButton('Cancel'))
+
+    dialogButton('Cancel').click()
+    await flushPromises()
+
+    expect(document.activeElement).toBe(remove.element)
+    wrapper.unmount()
+  })
+
+  it('shows the account that is remembered by the time Remove is confirmed', async () => {
+    const wrapper = mountLogin()
+    useCases.forgetAccount.mockImplementationOnce(async () => {
+      useCases.rememberedAccount.mockReturnValue({
+        userId: 'u2',
+        name: 'Sari',
+        email: 'sari@uangku.id',
+      })
+    })
+
+    await wrapper.get('[aria-label="Remove account"]').trigger('click')
+    dialogButton('Remove').click()
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Welcome back')
+    expect(wrapper.text()).toContain('Sari')
+    expect(wrapper.text()).not.toContain('Budi Santoso')
+    wrapper.unmount()
+  })
+
+  it('closes a waiting passkey dialog before removing the account', async () => {
+    passkeyUseCases.isSupported.mockReturnValue(true)
+    let signal!: AbortSignal
+    passkeyUseCases.signIn.mockImplementation((prompt) => {
+      signal = prompt.signal!
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(failWith({ kind: 'passkeyFailed' }))),
+      )
+    })
+    let abortedFirst = false
+    useCases.forgetAccount.mockImplementationOnce(async () => {
+      abortedFirst = signal.aborted
+      useCases.rememberedAccount.mockReturnValue(null)
+    })
+    const wrapper = mountLogin()
+    await buttonNamed(wrapper, 'Sign in with passkey')!.trigger('click')
+
+    await wrapper.get('[aria-label="Remove account"]').trigger('click')
+    dialogButton('Remove').click()
+    await flushPromises()
+
+    expect(abortedFirst).toBe(true)
+    expect(wrapper.find('#email').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -817,6 +886,19 @@ describe('LoginPage with a remembered account', () => {
 
     expect(wrapper.get('h1').text()).toBe('Welcome back')
     expect(wrapper.text()).toContain('bu•••@uangku.id')
+  })
+
+  it('takes over from a lock screen signed out in another tab', async () => {
+    useSessionStore().lock({ ...LOCKED_USER })
+    const wrapper = mountLogin()
+    await wrapper.get('#password').setValue('half-a-pass')
+
+    useSessionStore().clear()
+    await flushPromises()
+
+    expect(wrapper.get('h1').text()).toBe('Welcome back')
+    expect(wrapper.text()).toContain('bu•••@uangku.id')
+    expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('')
   })
 
   it('gives way to the lock screen of an account that signs in elsewhere', async () => {

@@ -9,7 +9,7 @@ defineEmits<{ close: []; confirm: [] }>()
 <template>
   <OraDialog title="Remove this account?" @close="$emit('close')">
     Your name, email and any saved Secret Key are deleted from this device. Your account and data
-    stay. To sign in again, you'll need your Secret Key.
+    stay. To sign in again, you may need your Secret Key.
     <template #actions>
       <OraButton variant="outlined" @click="$emit('close')">Cancel</OraButton>
       <OraButton class="bg-error! text-on-error!" @click="$emit('confirm')">Remove</OraButton>

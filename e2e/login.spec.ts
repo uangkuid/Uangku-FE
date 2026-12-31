@@ -122,7 +122,14 @@ test('remembers the account on the device until it is removed', async ({ page })
 
   await page.reload()
   await page.getByRole('button', { name: 'Not you? Sign out' }).click()
-  await page.getByRole('button', { name: 'Remove account' }).click()
+  const remove = page.getByRole('button', { name: 'Remove account' })
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(remove).toBeFocused()
+
+  await remove.click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
 
   await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('')
