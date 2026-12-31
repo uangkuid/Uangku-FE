@@ -5,7 +5,7 @@ import { passkeyOfferUseCases } from '../../di'
 import { safeRedirect } from '../guards/authGuard'
 import { isSavingPasskey, usePasskeyCreation } from './usePasskeyCreation'
 
-/** The one offer to add a passkey. Leaving it, whichever way, is an answer. */
+/** The one offer to add a passkey. Going on to another screen is an answer (`leavePasskeyOffer`). */
 export function usePasskeyOffer() {
   const route = useRoute()
   const session = useSessionStore()
@@ -31,13 +31,8 @@ export function usePasskeyOffer() {
     stage.value = 'start'
   }
 
-  onBeforeRouteLeave(() => {
-    // The session ended meanwhile: the login takes over, and nothing was answered.
-    if (session.status !== 'unlocked') return true
-    if (isSavingPasskey()) return false
-    passkeyOfferUseCases.finish()
-    return true
-  })
+  // Once the session has ended the login takes over, whatever was going on.
+  onBeforeRouteLeave(() => session.status !== 'unlocked' || !isSavingPasskey())
 
   return { ...creation, next, add, submitCode, backToOffer }
 }

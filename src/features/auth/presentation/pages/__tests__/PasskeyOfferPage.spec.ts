@@ -20,7 +20,6 @@ vi.mock('vue-router', async (importOriginal) => ({
 const { offer, manage } = vi.hoisted(() => ({
   offer: {
     requestCode: vi.fn<() => Promise<{ email: string; uuid: string }>>(),
-    finish: vi.fn<() => void>(),
   },
   manage: {
     start: vi.fn<(code: string, uuid: string) => Promise<string>>(),
@@ -196,7 +195,7 @@ describe('PasskeyOfferPage', () => {
     expect(offer.requestCode).toHaveBeenCalledTimes(2)
   })
 
-  it('counts leaving as an answer, but not while the passkey is being saved', async () => {
+  it('cannot be left while the passkey is being saved', async () => {
     let save!: (made: PasskeyCreation) => void
     manage.create.mockImplementationOnce((_, prompt) => {
       prompt.onUsed!()
@@ -205,18 +204,35 @@ describe('PasskeyOfferPage', () => {
     const page = await toDialog()
     expect(page.text()).toContain('Saving your passkey…')
     expect(router.leave!()).toBe(false)
-    expect(offer.finish).not.toHaveBeenCalled()
+    // Unless the session ends: the login takes over.
+    useSessionStore().clear()
+    expect(router.leave!()).toBe(true)
 
     save(ADDED)
     await flushPromises()
-    expect(router.leave!()).toBe(true)
-    expect(offer.finish).toHaveBeenCalledOnce()
   })
 
-  it('answers nothing when the session ends', () => {
-    open()
-    useSessionStore().clear()
+  it('stays until the save is over, also when a cancelled attempt ends meanwhile', async () => {
+    let endCancelled!: (error: unknown) => void
+    let save!: (made: PasskeyCreation) => void
+    manage.create.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (endCancelled = reject)),
+    )
+    manage.create.mockImplementationOnce((_, prompt) => {
+      prompt.onUsed!()
+      return new Promise((resolve) => (save = resolve))
+    })
+    const page = await toDialog()
+    await press(page, 'Cancel')
+    await press(page, 'Try again')
+    endCancelled(failure({ kind: 'passkeyFailed' }))
+    await flushPromises()
+    expect(page.text()).toContain('Saving your passkey…')
+    expect(router.leave!()).toBe(false)
+
+    save(ADDED)
+    await flushPromises()
+    expect(title(page)).toBe('Passkey added')
     expect(router.leave!()).toBe(true)
-    expect(offer.finish).not.toHaveBeenCalled()
   })
 })

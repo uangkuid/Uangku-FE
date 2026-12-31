@@ -1224,13 +1224,15 @@ menambah, mengganti nama dan menghapus (My Account → Passkeys) di `ManagePassk
 **Tawaran setelah masuk** (`/add-passkey`, `PasskeyOfferPage`, `data/passkeyOffer.ts`):
 
 - Muncul setelah masuk atau buka kunci dengan password, dan setelah Emergency Kit saat daftar. Hanya kalau browser
-  mendukung passkey, `GET /user` → `config.passkey_count` bernilai `0` (tanpa angka itu tidak ditawarkan), dan akun itu
-  belum pernah ditawari di browser ini (`localStorage` `uangku.passkey-offered`, daftar user id).
+  mendukung passkey, akunnya belum punya passkey, dan akun itu belum pernah menjawab tawaran di browser ini
+  (`localStorage` `uangku.passkey-offered`, daftar user id). Saat masuk, jumlahnya dari `GET /user` →
+  `config.passkey_count` (tanpa angka itu tidak ditawarkan); akun yang baru dibuat pasti belum punya.
 - Password tidak diminta lagi: `auth_key` dari login atau registrasi yang baru terjadi ditahan di `keyring` (memori saja)
   untuk `POST /user/passkeys/code`, dan dihapus begitu layar selain Emergency Kit dan tawaran terbuka, atau sesinya
   berakhir. Kalau tidak ada yang akan ditawarkan, `auth_key` tidak ditahan sama sekali.
-- Meninggalkan tawaran dengan cara apa pun dihitung sebagai jawaban. Memuat ulang halaman tidak. Satu tawaran per login:
-  tawaran PIN (§4.7) menunggu login berikutnya.
+- Pindah ke layar lain di app dihitung sebagai jawaban, setelah layar itu terbuka. Memuat ulang, menutup tab, atau
+  keluar dari app tidak: tawarannya muncul lagi di login berikutnya. Satu tawaran per login: tawaran PIN (§4.7)
+  menunggu login berikutnya.
 
 ---
 

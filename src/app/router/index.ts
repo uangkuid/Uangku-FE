@@ -8,7 +8,7 @@ import { useOverlayStore } from '@/core/designsystem/overlay/overlays'
 import '@/core/layout/navSection'
 import { authGuard } from '@/features/auth/presentation/guards/authGuard'
 import {
-  dropPasskeyOffer,
+  leavePasskeyOffer,
   passkeyOfferGuard,
 } from '@/features/auth/presentation/guards/passkeyOfferGuard'
 import {
@@ -181,10 +181,10 @@ router.beforeEach(passkeyOfferGuard)
 
 // `/family` needs a family; the screens that make or join one need none.
 router.beforeEach(familyGuard)
-router.afterEach((to, _from, failure) => {
+router.afterEach((to, from, failure) => {
   if (failure) return
   dropAbandonedRegistration(to)
-  dropPasskeyOffer(to)
+  leavePasskeyOffer(to, from)
 })
 
 export default router

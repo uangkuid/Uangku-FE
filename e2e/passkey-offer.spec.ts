@@ -60,6 +60,10 @@ test.describe('with an authenticator', () => {
     const backend = await mockBackend(page)
     backend.countsPasskeys = true
     await signInWithPassword(page)
+    await expect(title(page, 'Add a passkey')).toBeVisible()
+    // A reload is no answer, and still leads on to where the user was going.
+    await page.reload()
+    await unlock(page)
     await page.getByRole('link', { name: 'Not now' }).click()
     await expect(wallet(page)).toBeVisible()
 

@@ -20,9 +20,12 @@ export type PasskeyCreationStage =
   | 'failed'
   | 'added'
 
-/** While a passkey is being saved its screen stays: the answer says whether the account has it. */
-const saving = shallowRef(false)
-export const isSavingPasskey = () => saving.value
+/**
+ * The attempt that is saving a passkey. Its screen stays meanwhile: the answer says whether the
+ * account has it. A cancelled attempt can end later than the next one starts, so only its own ends it.
+ */
+const saving = shallowRef<AbortController | null>(null)
+export const isSavingPasskey = () => saving.value !== null
 
 /** Making a passkey once the password is proved: the emailed code, then the system's dialog. */
 export function usePasskeyCreation(
@@ -72,7 +75,7 @@ export function usePasskeyCreation(
         signal: current.signal,
         onUsed: () => {
           stage.value = 'saving'
-          saving.value = true
+          saving.value = current
         },
       })
     } catch (error) {
@@ -89,7 +92,7 @@ export function usePasskeyCreation(
       stage.value = refusal.kind === 'passkeyFailed' ? back : 'failed'
       if (stage.value === 'failed' && canRetry.value) void managePasskeyUseCases.prepare(grant)
     } finally {
-      saving.value = false
+      if (saving.value === current) saving.value = null
       if (dialog === current) dialog = null
     }
   }
