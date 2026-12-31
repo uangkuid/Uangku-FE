@@ -137,7 +137,14 @@ export class AuthRepositoryImpl implements AuthRepository {
           login.wrapped_sign_private_key,
           login.sign_public_key,
         )
-        return await openSession(this.offline, login, { salt, iterations }, unlocked, secretKey)
+        return await openSession(
+          this.offline,
+          login,
+          { salt, iterations },
+          unlocked,
+          secretKey,
+          authKey,
+        )
       } catch (error) {
         throw new AuthFailure(toAuthError(error))
       }

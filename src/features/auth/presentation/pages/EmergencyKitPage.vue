@@ -9,7 +9,7 @@ import IconMail from '@/core/designsystem/icons/IconMail.vue'
 import OraBanner from '@/core/designsystem/banner/OraBanner.vue'
 import OraCheckbox from '@/core/designsystem/checkbox/OraCheckbox.vue'
 
-const { email, secretKey, remember, offlineMode, held, save, print } = useEmergencyKit()
+const { email, secretKey, remember, offlineMode, held, next, save, print } = useEmergencyKit()
 </script>
 
 <template>
@@ -37,7 +37,7 @@ const { email, secretKey, remember, offlineMode, held, save, print } = useEmerge
       :file-name="EMERGENCY_KIT_FILE"
       saved-note="Store it somewhere only you can reach."
       hint="Save your Emergency Kit to continue. We can't recover this key for you."
-      :next="{ label: 'Continue to Orata', to: { name: 'home' } }"
+      :next="{ label: 'Continue to Orata', to: next }"
       :save="save"
       :print="print"
     >

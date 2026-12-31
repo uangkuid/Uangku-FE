@@ -7,7 +7,8 @@ import OraModalSheet from '@/core/designsystem/sheet/OraModalSheet.vue'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type { Passkey } from '../../domain/model/Passkey'
 import { PIN_LENGTH } from '../../domain/model/Pin'
-import { type AddPasskeyStage, useAddPasskey } from '../composables/useAddPasskey'
+import { useAddPasskey } from '../composables/useAddPasskey'
+import type { PasskeyCreationStage } from '../composables/usePasskeyCreation'
 import { useRenamePasskey } from '../composables/useRenamePasskey'
 import { addPasskeyFailure } from '../passkeyCopy'
 import CredentialFields from './CredentialFields.vue'
@@ -50,8 +51,8 @@ const {
 const rename = useRenamePasskey(added, (passkey) => emit('added', passkey))
 const { name, nameError, failure: renameFailure, saving: naming } = rename
 
-const STEPS: Partial<Record<AddPasskeyStage, number>> = {
-  password: 1,
+const STEPS: Partial<Record<PasskeyCreationStage, number>> = {
+  start: 1,
   code: 2,
   waiting: 3,
   saving: 3,
@@ -61,10 +62,10 @@ const step = computed(() => STEPS[stage.value])
 /** Asked once: the text must not change while a code is on its way. */
 const email = computed(() => sent.value?.email ?? session.user?.email)
 const failed = computed(() => reason.value && addPasskeyFailure(reason.value))
-const isForm = computed(() => ['password', 'code', 'added'].includes(stage.value))
+const isForm = computed(() => ['start', 'code', 'added'].includes(stage.value))
 const action = computed(() => {
   if (stage.value === 'added') return naming.value ? 'Saving…' : 'Done'
-  if (sending.value && stage.value === 'password') return 'Sending code…'
+  if (sending.value && stage.value === 'start') return 'Sending code…'
   return checking.value || verifying.value ? 'Checking…' : 'Continue'
 })
 
@@ -112,7 +113,7 @@ watch(
     >
       <StepProgress v-if="step" :current="step" :total="3" />
 
-      <template v-if="stage === 'password'">
+      <template v-if="stage === 'start'">
         <OraBanner v-if="failure" tone="error" role="alert">{{ failure }}</OraBanner>
         <p class="text-body-medium text-on-surface-variant">
           <template v-if="needsSecretKey">

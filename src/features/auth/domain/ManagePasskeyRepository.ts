@@ -45,4 +45,19 @@ export interface ManagePasskeyRepository {
 
   /** Also resolves when it was gone already. Devices that are signed in stay signed in. */
   remove(id: string, code: string, uuid: string): Promise<void>
+
+  /**
+   * Whether to offer a passkey now: the user has just signed in with the password or made the account,
+   * has none yet, and was not asked before in this browser.
+   */
+  isOfferDue(): boolean
+
+  /** `requestAddCode` with the password of the sign-in just made, which is not asked for again. */
+  requestOfferedCode(): Promise<PinCode>
+
+  /** The offer was answered: it is not made again in this browser. */
+  finishOffer(): void
+
+  /** Forgets the password's proof without an answer, e.g. when another screen opened. */
+  dropOffer(): void
 }

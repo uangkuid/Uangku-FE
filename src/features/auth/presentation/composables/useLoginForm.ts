@@ -2,12 +2,13 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { offlineModeEnabled } from '@/core/platform/offlineMode'
 import { useSessionStore } from '@/core/session/sessionStore'
-import { authUseCases, passkeyUseCases, pinUseCases } from '../../di'
+import { authUseCases, passkeyOfferUseCases, passkeyUseCases, pinUseCases } from '../../di'
 import { AuthFailure, type AuthError } from '../../domain/model/AuthError'
 import { PIN_LENGTH } from '../../domain/model/Pin'
 import { isSecretKey, normalizeSecretKey } from '../../domain/secretKey'
 import { authErrorMessage, passkeyErrorMessage, reasonOf } from '../authErrorCopy'
 import { safeRedirect } from '../guards/authGuard'
+import { passkeyOfferRoute } from '../guards/passkeyOfferGuard'
 import { usePinUnlockOfferStore } from '../stores/pinUnlockOffer'
 import { usePasskeyPrompt } from './usePasskeyPrompt'
 
@@ -292,8 +293,13 @@ export function useLoginForm() {
         remember: needsKey.value ? null : remember.value,
         offlineUse: asksOfflineUse.value ? offlineUse.value : null,
       })
-      await goOn()
-      if (pinUseCases.shouldOfferUnlock()) pinOffer.open()
+      // One offer at a time: the PIN's waits for the next sign-in.
+      if (passkeyOfferUseCases.isDue()) {
+        await router.replace(passkeyOfferRoute(safeRedirect(route.query.redirect)))
+      } else {
+        await goOn()
+        if (pinUseCases.shouldOfferUnlock()) pinOffer.open()
+      }
     } catch (error) {
       failure.value = messageFor(error)
       // The saved key is gone (and forgotten): ask for it, keeping the message on screen.

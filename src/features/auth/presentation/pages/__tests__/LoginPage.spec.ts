@@ -40,7 +40,13 @@ const passkeyUseCases = vi.hoisted(() => ({
   signIn: vi.fn<(prompt: PasskeyPrompt) => Promise<PasskeySignIn>>(),
   unlock: vi.fn<(prompt: PasskeyPrompt) => Promise<unknown>>(async () => ({})),
 }))
-vi.mock('@/features/auth/di', () => ({ authUseCases: useCases, passkeyUseCases, pinUseCases }))
+const passkeyOfferUseCases = vi.hoisted(() => ({ isDue: vi.fn<() => boolean>(() => false) }))
+vi.mock('@/features/auth/di', () => ({
+  authUseCases: useCases,
+  passkeyOfferUseCases,
+  passkeyUseCases,
+  pinUseCases,
+}))
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -52,6 +58,7 @@ afterEach(() => {
   useCases.savedKeyOfflineUse.mockReturnValue(true)
   pinUseCases.canUnlock.mockReturnValue(false)
   pinUseCases.shouldOfferUnlock.mockReturnValue(false)
+  passkeyOfferUseCases.isDue.mockReturnValue(false)
   passkeyUseCases.isSupported.mockReturnValue(false)
   passkeyUseCases.canUnlock.mockReturnValue(false)
   passkeyUseCases.signIn.mockReset()
@@ -96,6 +103,20 @@ describe('LoginPage', () => {
     const locked = wrapper.get<HTMLInputElement>('#locked-email')
     expect(locked.element.value).toBe('orata@email.com')
     expect(locked.attributes('readonly')).toBeDefined()
+  })
+
+  it('offers a passkey on the way, and leaves the PIN for another time', async () => {
+    route.query = { redirect: '/wallets' }
+    passkeyOfferUseCases.isDue.mockReturnValue(true)
+    pinUseCases.shouldOfferUnlock.mockReturnValue(true)
+
+    await signIn(await goToUnlockStep())
+
+    expect(replace).toHaveBeenCalledExactlyOnceWith({
+      name: 'passkey-offer',
+      query: { redirect: '/wallets' },
+    })
+    expect(usePinUnlockOfferStore().isOpen).toBe(false)
   })
 
   it('requires a password and a well-formed secret key', async () => {

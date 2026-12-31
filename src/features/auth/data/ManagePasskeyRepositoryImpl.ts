@@ -10,6 +10,7 @@ import { AuthFailure, type AuthError } from '../domain/model/AuthError'
 import type { Passkey, PasskeyList } from '../domain/model/Passkey'
 import type { PinCode } from '../domain/model/Pin'
 import type { PasskeyPrompt } from '../domain/PasskeyRepository'
+import { finishPasskeyOffer, isPasskeyOfferDue } from './passkeyOffer'
 import { CHALLENGE_FRESH_MS, PASSKEY_USED_STORAGE_KEY } from './PasskeyRepositoryImpl'
 import { passkeyNameFor } from './passkeyName'
 import { authApi } from './remote/authApi'
@@ -101,6 +102,26 @@ export class ManagePasskeyRepositoryImpl implements ManagePasskeyRepository {
 
   async remove(id: string, code: string, uuid: string): Promise<void> {
     await mapped(() => managePasskeyApi.remove(id, code, uuid))
+  }
+
+  isOfferDue(): boolean {
+    return isPasskeyOfferDue()
+  }
+
+  async requestOfferedCode(): Promise<PinCode> {
+    return mapped(async () => {
+      const proof = keyring.passwordProof
+      if (!proof) throw new Error('No sign-in with the password to prove it with')
+      return toCode((await managePasskeyApi.sendAddCode(proof)).data)
+    })
+  }
+
+  finishOffer(): void {
+    finishPasskeyOffer()
+  }
+
+  dropOffer(): void {
+    keyring.dropPasswordProof()
   }
 
   /** Uses the new passkey once for what opens the data. The server has no part in it. */

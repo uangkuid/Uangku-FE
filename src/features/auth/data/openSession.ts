@@ -4,13 +4,15 @@ import type { User } from '@/core/model'
 import { broadcastAuth } from '@/core/platform/authChannel'
 import { useSessionStore } from '@/core/session/sessionStore'
 import type { OfflineVault } from './local/OfflineVault'
+import { keepProofForOffer } from './passkeyOffer'
 import { userApi } from './remote/authApi'
-import type { LoginDto, SaltDto } from './remote/dto'
+import type { LoginDto, SaltDto, UserDto } from './remote/dto'
 import { toUser } from './remote/mappers'
 
 /**
  * The end of every sign-in, whatever opened the keys: reads the profile and hands the session to the
- * app. Call it inside the auth lock. Destroys `unlocked` when it fails.
+ * app. Call it inside the auth lock. Destroys `unlocked` when it fails. `authKey` is the proof of the
+ * password, where the sign-in took one.
  */
 export async function openSession(
   offline: OfflineVault,
@@ -18,15 +20,17 @@ export async function openSession(
   { salt, iterations }: SaltDto,
   unlocked: UnlockedSession,
   secretKey: string | null,
+  authKey?: string,
 ): Promise<User> {
-  let user: User
+  let profile: UserDto
   try {
-    user = toUser((await userApi.profileWith(login.token)).data)
+    profile = (await userApi.profileWith(login.token)).data
   } catch (error) {
     unlocked.destroy()
     throw error
   }
 
+  const user = toUser(profile)
   const session = useSessionStore()
   const keys = {
     publicKey: login.public_key,
@@ -37,6 +41,7 @@ export async function openSession(
   keyring.set(unlocked, user.id, secretKey, keys)
   session.setAccessToken(login.token)
   session.unlock(user)
+  if (authKey) keepProofForOffer(user.id, authKey, profile.config?.passkey_count)
   offline.keep(user, { salt, iterations, ...keys })
   broadcastAuth({ type: 'login', userId: user.id })
   return user

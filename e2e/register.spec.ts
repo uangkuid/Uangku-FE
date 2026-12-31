@@ -20,7 +20,10 @@ async function generateKey(page: Page) {
   await page.getByRole('link', { name: 'Verify your email' }).click({ timeout: 60_000 })
 }
 
-test('creates an account, saves the Emergency Kit and opens home unlocked', async ({ page }) => {
+test('creates an account, saves the Emergency Kit and opens home unlocked', async ({
+  browserName,
+  page,
+}) => {
   const backend = await mockBackend(page)
   await page.goto('/register')
   await fillDetails(page)
@@ -63,6 +66,11 @@ test('creates an account, saves the Emergency Kit and opens home unlocked', asyn
 
   await expect(page.getByRole('checkbox', { name: /Remember Secret Key/ })).toBeChecked()
   await page.getByRole('link', { name: 'Continue to Orata' }).click()
+  // A passkey is offered first, but not in every build of a browser: WebKit on Linux has none.
+  const notNow = page.getByRole('link', { name: 'Not now' })
+  await expect(notNow.or(page.getByLabel(`Account, ${NEW_USER.name}`))).toBeVisible()
+  // eslint-disable-next-line playwright/no-conditional-in-test
+  if (browserName === 'chromium' || (await notNow.isVisible())) await notNow.click()
 
   await expect(page).toHaveURL((url) => url.pathname === '/')
   await expect(page.getByLabel(`Account, ${NEW_USER.name}`)).toBeVisible()

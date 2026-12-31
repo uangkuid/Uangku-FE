@@ -106,7 +106,11 @@ export interface UserDto {
   name: string
   email: string
   avatar: string | null
-  config: { is_pin_enabled: number | boolean; start_date_month: string | null } | null
+  config: {
+    is_pin_enabled: number | boolean
+    start_date_month: string | null
+    passkey_count?: number
+  } | null
   family: { id: string; role: 'Owner' | 'Admin' | 'Member' } | null
 }
 

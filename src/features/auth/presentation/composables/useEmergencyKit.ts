@@ -2,12 +2,13 @@ import { onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { downloadFile, openFile } from '@/core/platform/files'
 import { offlineModeEnabled } from '@/core/platform/offlineMode'
-import { registrationUseCases } from '../../di'
+import { passkeyOfferUseCases, registrationUseCases } from '../../di'
 import {
   EMERGENCY_KIT_FILE,
   loadEmergencyKitWriter,
   type EmergencyKitWriter,
 } from '../emergencyKitPdf'
+import { passkeyOfferRoute } from '../guards/passkeyOfferGuard'
 import { registrationSecrets } from '../registrationSecrets'
 import { useRegistrationStore } from '../stores/registration'
 import { useUnloadWarning } from './useUnloadWarning'
@@ -30,6 +31,9 @@ export function useEmergencyKit() {
   const saved = ref(false)
   /** The user tried to leave without saving. */
   const held = ref(false)
+
+  /** On to home, by way of the offer to add a passkey. */
+  const next = passkeyOfferUseCases.isDue() ? passkeyOfferRoute() : { name: 'home' }
 
   let writer: EmergencyKitWriter | null = null
   onMounted(() => {
@@ -83,5 +87,5 @@ export function useEmergencyKit() {
     return true
   })
 
-  return { email, secretKey, remember, offlineMode: offlineModeEnabled(), held, save, print }
+  return { email, secretKey, remember, offlineMode: offlineModeEnabled(), held, next, save, print }
 }

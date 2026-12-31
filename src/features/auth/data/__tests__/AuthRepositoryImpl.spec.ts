@@ -8,6 +8,7 @@ import {
   stubFetch,
   tokenFor,
 } from '@/core/network/__tests__/fakeFetch'
+import { webauthn } from '@/core/platform/webauthn'
 import { useSessionStore } from '@/core/session/sessionStore'
 import { AuthFailure } from '../../domain/model/AuthError'
 import { OFFLINE_PREVIEW_KEY } from '@/core/platform/offlineMode'
@@ -164,6 +165,19 @@ describe('signIn', () => {
     expect(keyring.secretKey).toBe(CREDENTIALS.secretKey)
     keyring.clear()
     expect(keyring.secretKey).toBeNull()
+  })
+
+  it.each([
+    [0, 'AUTH'],
+    [2, null],
+  ])('with %i passkeys, keeps %s as the proof for the offer', async (count, proof) => {
+    vi.spyOn(webauthn, 'isSupported').mockReturnValueOnce(true)
+    const config = { ...USER_DTO.config, passkey_count: count }
+    backend({ ...happy, '/user': { body: envelope({ ...USER_DTO, config }) } })
+
+    await new AuthRepositoryImpl().signIn(CREDENTIALS)
+
+    expect(keyring.passwordProof).toBe(proof)
   })
 
   it('refuses public keys that do not match the account', async () => {

@@ -33,6 +33,12 @@ import {
   unlockWithPasskeyUseCase,
 } from './domain/usecase/passkey'
 import {
+  dropPasskeyOfferUseCase,
+  finishPasskeyOfferUseCase,
+  isPasskeyOfferDueUseCase,
+  requestOfferedPasskeyCodeUseCase,
+} from './domain/usecase/passkeyOffer'
+import {
   canUnlockWithPinUseCase,
   declinePinUnlockUseCase,
   disablePinUseCase,
@@ -115,6 +121,13 @@ export const managePasskeyUseCases = {
   create: createPasskeyUseCase(managePasskeyRepository),
   requestRemoveCode: requestRemovePasskeyCodeUseCase(managePasskeyRepository),
   remove: removePasskeyUseCase(managePasskeyRepository),
+}
+
+export const passkeyOfferUseCases = {
+  isDue: isPasskeyOfferDueUseCase(managePasskeyRepository),
+  requestCode: requestOfferedPasskeyCodeUseCase(managePasskeyRepository),
+  finish: finishPasskeyOfferUseCase(managePasskeyRepository),
+  drop: dropPasskeyOfferUseCase(managePasskeyRepository),
 }
 
 export const deviceUseCases = {
