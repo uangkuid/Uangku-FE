@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import IconPlus from '@/core/designsystem/icons/IconPlus.vue'
 import OraPageHeader from '@/core/layout/OraPageHeader.vue'
@@ -17,6 +17,7 @@ import OraOverlay from '@/core/designsystem/overlay/OraOverlay.vue'
 import OraSearchField from '@/core/designsystem/search-field/OraSearchField.vue'
 import { useOverlay } from '@/core/designsystem/shared/useOverlay'
 import { useIsPhone } from '@/core/designsystem/shared/useIsPhone'
+import { useListMotion } from '@/core/designsystem/shared/useListMotion'
 import OraLoadingIndicator from '@/core/designsystem/loading-indicator/OraLoadingIndicator.vue'
 import { useWalletsStore } from '@/features/wallet/presentation/stores/wallets'
 
@@ -65,6 +66,9 @@ const shown = computed(() => {
       return filter.value !== 'sleeping' || wallet.sleeping
     })
 })
+
+const list = useTemplateRef('list')
+useListMotion(() => list.value, shown)
 
 function showWallet(id: string) {
   create.close()
@@ -168,27 +172,40 @@ function showWallet(id: string) {
             />
           </div>
 
-          <OraCard
-            v-if="isPhone && shown.length"
-            as="div"
-            class="-mx-4 flex-1 rounded-b-none px-4 pt-4 pb-24"
-          >
-            <OraList>
-              <WalletRow v-for="item in shown" :key="item.wallet.id" v-bind="item" />
-            </OraList>
-          </OraCard>
-          <ul
-            v-else-if="shown.length"
-            class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5"
-          >
-            <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
-          </ul>
-          <p
-            v-else
-            class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
-          >
-            No wallets match this filter.
-          </p>
+          <div ref="list" class="relative flex flex-col max-sm:flex-1">
+            <OraCard
+              v-if="isPhone && shown.length"
+              as="div"
+              class="-mx-4 flex-1 rounded-b-none px-4 pt-4 pb-24"
+            >
+              <OraList>
+                <WalletRow
+                  v-for="item in shown"
+                  :key="item.wallet.id"
+                  v-bind="item"
+                  :data-motion-key="item.wallet.id"
+                />
+              </OraList>
+            </OraCard>
+            <ul
+              v-else-if="shown.length"
+              class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5"
+            >
+              <WalletCard
+                v-for="item in shown"
+                :key="item.wallet.id"
+                v-bind="item"
+                :data-motion-key="item.wallet.id"
+              />
+            </ul>
+            <p
+              v-else
+              data-motion-key="empty"
+              class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
+            >
+              No wallets match this filter.
+            </p>
+          </div>
         </template>
       </div>
     </main>
