@@ -8,6 +8,7 @@ import WalletCard from '@/features/wallet/presentation/components/WalletCard.vue
 import WalletCreateSheet from '@/features/wallet/presentation/components/WalletCreateSheet.vue'
 import WalletRow from '@/features/wallet/presentation/components/WalletRow.vue'
 import WalletTotalCard from '@/features/wallet/presentation/components/WalletTotalCard.vue'
+import OraAnimatedList from '@/core/designsystem/animated-list/OraAnimatedList.vue'
 import OraButton from '@/core/designsystem/button/OraButton.vue'
 import OraButtonGroup from '@/core/designsystem/button-group/OraButtonGroup.vue'
 import OraCard from '@/core/designsystem/card/OraCard.vue'
@@ -168,27 +169,39 @@ function showWallet(id: string) {
             />
           </div>
 
-          <OraCard
-            v-if="isPhone && shown.length"
-            as="div"
-            class="-mx-4 flex-1 rounded-b-none px-4 pt-4 pb-24"
-          >
-            <OraList>
-              <WalletRow v-for="item in shown" :key="item.wallet.id" v-bind="item" />
-            </OraList>
-          </OraCard>
-          <ul
-            v-else-if="shown.length"
-            class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5"
-          >
-            <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
-          </ul>
-          <p
-            v-else
-            class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
-          >
-            No wallets match this filter.
-          </p>
+          <!--
+            The list stays when nothing matches, so the last wallets can fade out. Empty, it takes
+            no room, and the message waits for them.
+          -->
+          <div class="flex flex-col max-sm:flex-1">
+            <OraCard
+              v-if="isPhone"
+              as="div"
+              class="-mx-4 rounded-b-none px-4"
+              :class="shown.length ? 'flex-1 pt-4 pb-24' : 'bg-transparent!'"
+            >
+              <OraList animated>
+                <WalletRow v-for="item in shown" :key="item.wallet.id" v-bind="item" />
+              </OraList>
+            </OraCard>
+            <OraAnimatedList
+              v-else
+              class="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-3.5"
+            >
+              <WalletCard v-for="item in shown" :key="item.wallet.id" v-bind="item" />
+            </OraAnimatedList>
+            <Transition
+              enter-active-class="motion-safe:[transition:opacity_var(--motion-default-effects)_150ms]"
+              enter-from-class="opacity-0"
+            >
+              <p
+                v-if="!shown.length"
+                class="rounded-corner-xl bg-surface-container-low p-6 text-center text-body-large text-on-surface-variant"
+              >
+                No wallets match this filter.
+              </p>
+            </Transition>
+          </div>
         </template>
       </div>
     </main>
