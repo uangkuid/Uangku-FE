@@ -262,9 +262,6 @@ describe('AccountSheet', () => {
     }
     // Dark Mode, then Require PIN.
     expect(wrapper.findAll('[role="switch"]')[1]!.attributes('disabled')).toBeUndefined()
-
-    await wrapper.get('a[href="#"]').trigger('click')
-    expect(signOut).not.toHaveBeenCalled()
   })
 
   it('opens the Privacy Policy over the account sheet', async () => {

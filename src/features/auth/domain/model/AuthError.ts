@@ -6,6 +6,8 @@ export type AuthError =
   | { kind: 'wrongCode' }
   /** Changing the password: the current one is not right. */
   | { kind: 'wrongPassword' }
+  /** Changing the Secret Key: there was no clear answer, so either key may work now. */
+  | { kind: 'changeUnconfirmed' }
   /** Sign-up: the code can no longer be used, so a new one must be sent. */
   | { kind: 'codeExpired' }
   /** Too many wrong guesses: a new code must be sent. */

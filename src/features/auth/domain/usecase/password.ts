@@ -1,5 +1,5 @@
 import type { PasswordRepository } from '../PasswordRepository'
-import type { PasswordChange } from '../model/Password'
+import type { PasswordChange, SecretKeyChange } from '../model/Password'
 import type { PinCode } from '../model/Pin'
 import type { PinUnlockRepository } from '../PinUnlockRepository'
 import { checkedSecretKey } from '../secretKey'
@@ -37,6 +37,22 @@ export function changePasswordUseCase(
     // Asked while the session still says whose enrolment it is.
     const forget = pinUnlock.prepareForget()
     await passwords.change({ ...change, secretKey: checked(change.secretKey) })
+    await forget()
+  }
+}
+
+export function createSecretKeyUseCase(passwords: PasswordRepository) {
+  return (): Promise<string> => passwords.createSecretKey()
+}
+
+/** Like `changePasswordUseCase`: the server drops the unlock with the PIN along with it. */
+export function changeSecretKeyUseCase(
+  passwords: PasswordRepository,
+  pinUnlock: Pick<PinUnlockRepository, 'prepareForget'>,
+) {
+  return async (change: SecretKeyChange): Promise<void> => {
+    const forget = pinUnlock.prepareForget()
+    await passwords.changeSecretKey({ ...change, secretKey: checked(change.secretKey) })
     await forget()
   }
 }

@@ -37,6 +37,8 @@ export function authErrorMessage(error: AuthError, usedRememberedKey = false): s
       return "That code isn't right. Check the email and try again."
     case 'wrongPassword':
       return 'Current password is incorrect.'
+    case 'changeUnconfirmed':
+      return "We couldn't confirm the change. Keep both Secret Keys for now. If you're signed out, try the new one first, then the old one."
     case 'codeExpired':
       return "This code can't be used anymore. Request a new one."
     case 'codeBurned':
